@@ -1,0 +1,2 @@
+# THE ONE SETTING for leaving a preloaded game off the cards: one game folder name a line (a line may name a console after it: some-game r36s).
+# Read by build/make-rto.sh (both consoles), patch-image.sh and image-gate.sh. Empty: every game stays. 19 Dec 2026.

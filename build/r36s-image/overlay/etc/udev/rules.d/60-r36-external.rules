@@ -1,0 +1,2 @@
+# a card in the second TF slot (type SD, not the card we started from): External storage at /media/external (r36-external@.service)
+SUBSYSTEM=="block", ACTION=="add", KERNEL=="mmcblk[0-9]*", ATTRS{type}=="SD", ENV{ID_FS_TYPE}=="vfat|exfat|ext4", TAG+="systemd", ENV{SYSTEMD_WANTS}+="r36-external@%k.service"

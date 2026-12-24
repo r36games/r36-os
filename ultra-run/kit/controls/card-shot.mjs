@@ -1,0 +1,7 @@
+// Checked-against: card.mjs drawDevice, 14 Dec 2026. Pictures of the controls picture at any size, on the build box:
+//   node card-shot.mjs <canvas module> <out dir>     (the runtime's own 2D canvas, so letters measure as they do on the console)
+import {writeFileSync} from 'node:fs'; import {createRequire} from 'node:module'; import {drawDevice} from './card.mjs';
+const [, , mod, out] = process.argv, {createCanvas} = createRequire(import.meta.url)(mod);
+const rows = [[['LS'], 'Move, sprint'], [['DPAD'], 'Guns, strike, knife'], [['L1'], 'Aim'], [['L2'], 'Crouch, slide'], [['SELECT'], 'Scores'], [['A', 'R1'], 'Shoot'], [['B'], 'Jump, climb'], [['X'], 'Reload or use'], [['Y'], 'Swap gun'], [['R2'], 'Grenade'], [['RS'], 'Look'], [['START'], 'Pause']].map(([b, text]) => ({b, text}));
+for (const [n, W, H, o] of [['ultra', 720, 720, {}], ['r36s', 640, 480, {device: 'r36s'}], ['kid', 720, 720, {kid: true, pulse: .4, rows: [{b: ['LS'], text: ''}, {b: ['A', 'B', 'X', 'Y', 'R1', 'L1'], text: ''}]}], ['keys-wide', 1280, 720, {source: 'keys', mouse: true}], ['touch-side', 844, 390, {source: 'touch', drag: true}], ['touch-up', 390, 600, {source: 'touch', drag: true}]]) {
+  const c = createCanvas(W, H), x = c.getContext('2d'); x.fillStyle = '#080a0f'; x.fillRect(0, 0, W, H); drawDevice(x, {W, H, rows, title: 'MY GAME', top: 12, bottom: H - 12, ...o}); writeFileSync(`${out}/card-${n}.png`, c.toBuffer('image/png')); }

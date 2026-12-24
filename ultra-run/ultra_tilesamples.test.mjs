@@ -1,0 +1,18 @@
+// Checked-against: layer-spent.test.mjs (a stand-in driver, layers only), tools/tile-samples/draw.mjs (the same calls on a real driver). 23 Dec 2026.
+// SMOOTH EDGES JOINED IN THE CHIP are offered to a game that asks, on a driver that has them, and to nobody else: three.js would take them up for every
+// render target with samples in every game.   node --test ultra_tilesamples.test.mjs
+import {test} from 'node:test'; import assert from 'node:assert/strict'; import {readFileSync} from 'node:fs'; import {makeContext} from './ultra_webgl2.mjs';
+const NAME = 'WEBGL_multisampled_render_to_texture', GLNAME = 'GL_EXT_multisampled_render_to_texture', CALLS = ['renderbufferStorageMultisampleEXT', 'framebufferTexture2DMultisampleEXT'];
+const make = ({ask, driver = true, loads = true, one = false, oldAddon = false}) => { const said = [], fn = k => (...a) => { said.push([k, ...a]); return /^create/.test(k) ? 7 : k === 'getInts' ? [4, 0, 0, 0] : 0; }, gl = {};
+  for (const k of ['bindFramebuffer', 'viewport', 'scissor', 'createTexture', 'getInts', ...(oldAddon ? [] : CALLS)]) gl[k] = fn(k);
+  const native = {gl, backbuffer: () => 3, backtex: () => 4}; if (!oldAddon) native.tilesamples = () => loads;
+  const was = process.env.ULTRA_GL_TILE_SAMPLES; if (ask) process.env.ULTRA_GL_TILE_SAMPLES = '1'; else delete process.env.ULTRA_GL_TILE_SAMPLES;
+  const c = makeContext(native, {width: 64, height: 64}, {}, {w: 64, h: 64, extensions: driver ? GLNAME : GLNAME + '2 GL_OVR_multiview_multisampled_render_to_texture', renderer: '', version: ''}, one);
+  if (was === undefined) delete process.env.ULTRA_GL_TILE_SAMPLES; else process.env.ULTRA_GL_TILE_SAMPLES = was; return {c, said}; };
+test('a game that does not ask sees nothing new', () => { const {c} = make({ask: false}); assert.equal(c.getExtension(NAME), null); assert.ok(!c.getSupportedExtensions().includes(NAME)); for (const k of CALLS) assert.equal(c[k], undefined, k + ' is not on the context'); });
+test('asked, but the driver, the functions, the add-on or WebGL 1 says no', () => { for (const o of [{driver: false}, {loads: false}, {oldAddon: true}, {one: true}]) { const {c} = make({ask: true, ...o}); assert.equal(c.getExtension(NAME), null, JSON.stringify(o)); } });
+test('asked and there: both calls reach the driver with their own numbers', () => { const {c, said} = make({ask: true}), x = c.getExtension(NAME), t = c.createTexture(); assert.ok(x && c.getSupportedExtensions().includes(NAME)); for (const k of CALLS) assert.equal(c[k], undefined); said.length = 0;
+  x.renderbufferStorageMultisampleEXT(0x8D41, 2, 0x81A6, 504, 504); x.framebufferTexture2DMultisampleEXT(0x8D40, 0x8CE0, 0x0DE1, t, 0, 2); x.framebufferTexture2DMultisampleEXT(0x8D40, 0x8CE0, 0x0DE1, null, 0, 0);
+  assert.deepEqual(said, [['renderbufferStorageMultisampleEXT', 0x8D41, 2, 0x81A6, 504, 504], ['framebufferTexture2DMultisampleEXT', 0x8D40, 0x8CE0, 0x0DE1, 7, 0, 2], ['framebufferTexture2DMultisampleEXT', 0x8D40, 0x8CE0, 0x0DE1, 0, 0, 0]]); });
+test('a measured run (--counters) chooses with ?tiles=0 or 1, ahead of the settings; a player\'s own start never does', () => { const s = readFileSync(new URL('./ultra-run.mjs', import.meta.url), 'utf8'), q = s.indexOf("if (ARG.counters !== undefined && /^[01]$/.test(Q.get('tiles') || ''))"); assert.ok(q > s.indexOf('Q = new URLSearchParams(QUERY)') && q < s.indexOf('if (cfg.gl && cfg.gl.tileSamples')); });
+test('a game asks in its settings', () => assert.match(readFileSync(new URL('./ultra-run.mjs', import.meta.url), 'utf8'), /cfg\.gl && cfg\.gl\.tileSamples && process\.env\.ULTRA_GL_TILE_SAMPLES === undefined\) process\.env\.ULTRA_GL_TILE_SAMPLES = '1'/));

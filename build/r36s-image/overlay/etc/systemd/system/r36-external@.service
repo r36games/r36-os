@@ -1,0 +1,9 @@
+[Unit]
+Description=External card %I at /media/external
+BindsTo=dev-%i.device
+After=dev-%i.device local-fs.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /usr/local/lib/r36/external.sh mount %I
+ExecStop=/bin/bash /usr/local/lib/r36/external.sh umount %I

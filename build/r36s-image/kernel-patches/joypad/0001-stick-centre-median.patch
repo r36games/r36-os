@@ -1,0 +1,93 @@
+rocknix-joypad: stick centre from the median of settled reads (andr36oid ba9adf12)
+
+Ported from andr36oid (github.com/andr36oid/kernel, GPL-2.0, by andr36oid with djparentx; dArkOSen-based 5.10) to the R36 Games 6.12.79 card kernel.
+
+--- a/rocknix-joypad.c
++++ b/rocknix-joypad.c
+@@ -410,6 +410,33 @@
+ 	return value;
+ }
+ 
++
++/*
++ * Stick centre from settled reads: the first conversions after the mux switches or the rail
++ * wakes can be off, and one bad read became a stick that drifts until the next calibration.
++ * Throw away 4 reads, take the median of 9 spaced 1 ms apart. 0 means a read failed: the
++ * caller keeps the centre it had. After andr36oid (github.com/andr36oid/kernel ba9adf12).
++ */
++static int joypad_centre_sample(struct joypad *joypad, struct bt_adc *adc)
++{
++	int s[9], i, j, v;
++
++	for (i = 0; i < 4; i++)
++		joypad_adc_read(joypad, adc);
++	for (i = 0; i < 9; i++) {
++		if (i)
++			usleep_range(1000, 1200);
++		v = joypad_adc_read(joypad, adc);
++		if (!v)
++			return 0;
++		for (j = i; j && s[j - 1] > v; j--)
++			s[j] = s[j - 1];
++		s[j] = v;
++	}
++	dev_info(joypad->dev, "stick centre: median %d, spread %d\n", s[4], s[8] - s[0]);
++	return s[4];
++}
++
+ /*----------------------------------------------------------------------------*/
+ static void joypad_gpio_check(struct input_polled_dev *poll_dev)
+ {
+@@ -555,7 +582,7 @@
+ 	for (nbtn = 0; nbtn < joypad->chan_count; nbtn++) {
+ 		struct bt_adc *adc = &joypad->adcs[nbtn];
+ 
+-		adc->value = joypad_adc_read(joypad, adc);
++		adc->value = joypad_centre_sample(joypad, adc);
+ 		if (!adc->value) {
+ 			dev_err(joypad->dev, "%s : saradc channels[%d]!\n",
+ 				__func__, nbtn);
+--- a/rocknix-singleadc-joypad.c
++++ b/rocknix-singleadc-joypad.c
+@@ -360,6 +360,32 @@
+ 	return value;
+ }
+ 
++/*
++ * Stick centre from settled reads: the first conversions after the mux switches or the rail
++ * wakes can be off, and one bad read became a stick that drifts until the next calibration.
++ * Throw away 4 reads, take the median of 9 spaced 1 ms apart. 0 means a read failed: the
++ * caller keeps the centre it had. After andr36oid (github.com/andr36oid/kernel ba9adf12).
++ */
++static int joypad_centre_sample(struct joypad *joypad, struct bt_adc *adc)
++{
++	int s[9], i, j, v;
++
++	for (i = 0; i < 4; i++)
++		joypad_adc_read(joypad->amux, adc);
++	for (i = 0; i < 9; i++) {
++		if (i)
++			usleep_range(1000, 1200);
++		v = joypad_adc_read(joypad->amux, adc);
++		if (!v)
++			return 0;
++		for (j = i; j && s[j - 1] > v; j--)
++			s[j] = s[j - 1];
++		s[j] = v;
++	}
++	dev_info(joypad->dev, "stick centre: median %d, spread %d\n", s[4], s[8] - s[0]);
++	return s[4];
++}
++
+ static struct bt_adc *joypad_find_adc(struct joypad *joypad, int report_type)
+ {
+ 	int nbtn;
+@@ -782,7 +808,7 @@
+ 	for (nbtn = 0; nbtn < joypad->amux_count; nbtn++) {
+ 		struct bt_adc *adc = &joypad->adcs[nbtn];
+ 
+-		adc->value = joypad_adc_read(joypad->amux, adc);
++		adc->value = joypad_centre_sample(joypad, adc);
+ 		if (!adc->value) {
+ 			dev_err(joypad->dev, "%s : saradc channels[%d]!\n",
+ 				__func__, nbtn);

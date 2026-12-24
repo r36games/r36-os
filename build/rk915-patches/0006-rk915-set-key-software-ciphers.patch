@@ -1,0 +1,18 @@
+--- a/src/umac_if.c
++++ b/src/umac_if.c
+@@ -1392,10 +1392,11 @@
+ 		cipher_type = CIPHER_TYPE_CCMP;
+ 		break;
+ 	default:
+-		result = -EOPNOTSUPP;
+-		RPU_ERROR_CRYPTO("%s: not support cipher (%x)\n", __func__, key_conf->cipher);
+-		mutex_unlock(&priv->mutex);
+-		goto out;
++		/* (R36 Games 0.3.7) BIP-CMAC/GMAC (management frame protection, e.g. 0x000fac06 on WPA3 and PMF networks) are not
++		 * done by the chip: -EOPNOTSUPP makes mac80211 do them in software, which is the normal path, not an error. The old
++		 * line logged "ERROR: set_key: not support cipher" at every join and unlocked priv->mutex, which this path never took. */
++		RPU_DEBUG_CRYPTO("%s: cipher %x done in software\n", __func__, key_conf->cipher);
++		return -EOPNOTSUPP;
+ 	}
+ 
+ 	g_cipher_type = cipher_type;

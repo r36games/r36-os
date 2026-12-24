@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- This
+     is the demo game's page. ultra-run reads a page for three things only: its module script files (the game), its
+     import map if it has one, and its elements. It applies no style sheet and runs no inline or classic script, so
+     the page holds one canvas for the 3D picture and one module script; everything else is made by the game. -->
+<meta charset="utf-8">
+<title>DUSKWING</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+  html, body { margin: 0; height: 100%; background: #180a22; overflow: hidden; }
+  #view { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; display: block; }
+  canvas[data-ultra-layer] { pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<script type="module" src="demo-game.mjs"></script>
+</body>
+</html>

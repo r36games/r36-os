@@ -1,0 +1,28 @@
+name: Show a game you made
+description: A game you made (with Make, an AI tool or by hand) that runs on R36 Games OS
+labels: ["game"]
+body:
+  - type: input
+    id: name
+    attributes: {label: Game name}
+    validations: {required: true}
+  - type: input
+    id: link
+    attributes: {label: Where to get it, description: "A link to the .html, .zip or repo"}
+    validations: {required: true}
+  - type: dropdown
+    id: made
+    attributes: {label: How it was made, options: ["r36sgames.com/make", "An AI tool", "By hand", "Mixed"]}
+  - type: checkboxes
+    id: tested
+    attributes:
+      label: Where it ran
+      options: [{label: R36S}, {label: R36 Ultra}, {label: "On a computer with ultra-run"}]
+  - type: textarea
+    id: notes
+    attributes: {label: Controls and anything else}
+  - type: checkboxes
+    id: rights
+    attributes:
+      label: Rights
+      options: [{label: "I made this game or have the right to share it, and it contains no ROMs, BIOS files or other people's copyrighted games", required: true}]

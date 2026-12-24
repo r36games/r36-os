@@ -1,0 +1,21 @@
+{
+ "name": "STARTER",
+ "about": "Checked-against: games/demo/ultra-game.json (the demo game's settings). This is the starter's: the few lines a game written for ultra-run needs. name: shown while loading and on the console menu. query: what a browser would have after the ? in the address. playing: a selector for an element that is visible only while the game is being played (tests and lights use it). lights: names the game uses for the stick lights, and the rules that apply when it asks for nothing. test: the keys kit/ultra_pc_test.mjs presses.",
+ "query": "",
+ "playing": "#ultra-playing",
+ "lights": {
+  "states": {
+   "menu": "heartbeat",
+   "play": "green",
+   "got": "white"
+  },
+  "rules": [
+   {
+    "mode": "green"
+   }
+  ]
+ },
+ "test": {
+  "keys": "wait:1 RIGHT:1 w:1 LEFT:2 s:2 RIGHT:2 w:1 LEFT:1 ESC:0.1 wait:1 ESC:0.1 RIGHT:1 s:1 LEFT:1 w:2 RIGHT:2"
+ }
+}

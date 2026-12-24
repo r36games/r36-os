@@ -1,0 +1,49 @@
+{
+ "name": "DUSKWING",
+ "query": "res=1",
+ "playing": "#layer-score",
+ "layout": {
+  "type": "flight",
+  "query": "res=1&check",
+  "prekeys": "wait:2 PAD_A:0.1"
+ },
+ "lights": {
+  "states": {
+   "menu": "heartbeat",
+   "fly": "blue",
+   "ring": "white",
+   "boost": "cyan",
+   "scrape": "red",
+   "end": "purple",
+   "best": "rainbow"
+  },
+  "rules": [
+   {
+    "mode": "heartbeat",
+    "menu": true
+   },
+   {
+    "mode": "blue"
+   }
+  ]
+ },
+ "test": {
+  "prekeys": "wait:2 PAD_A:0.1",
+  "keys": "wait:6 LS(1,0):1.2 LS(0,1):0.8 LS(-1,0):1.5 LS(0,-1):0.6 LS(0.7,0.7):1 PAD_A:0.2 LS(-1,0):0.8 LS(0,1)+RS(1,0):1 LS(1,0):1.4 LS(-0.7,-0.7):0.9 PAD_B:0.6 PAD_SELECT:0.1 LS(1,0):1.2 LS(0,1):0.8 LS(-1,0):1.5 LS(0,-1):0.6 LS(0.7,0.7):1 PAD_R1:0.2 LS(-1,0):0.8 LS(0,1):1 LS(1,0):1.4 LS(-0.7,-0.7):0.9 wait:0.6"
+ },
+ "version": "1.0.0",
+ "rating": "everyone",
+ "kidSafe": true,
+ "color": "#7a5cf0",
+ "genre": "Arcade flying",
+ "tagline": "Fly the canyon at dusk",
+ "description": "Fly through the rings, skim the walls for boost, and beat your best score.",
+ "release": {
+  "licence": {
+   "code": "MIT",
+   "assets": "MIT"
+  },
+  "source": "https://github.com/r36games/r36-os",
+  "tested": []
+ }
+}

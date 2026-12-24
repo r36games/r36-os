@@ -1,0 +1,15 @@
+# Checked-against: bench/r36-kernel-back.service (the earliest a file can reach BOOT), r36-trial.sh. Test cards only
+[Unit]
+Description=R36 Games test card: the plain start is the next one unless this one ends in order
+DefaultDependencies=no
+RequiresMountsFor=/boot/firmware
+After=boot-firmware.mount r36-kernel-back.service
+Before=sysinit.target
+ConditionPathIsMountPoint=/boot/firmware
+[Service]
+Type=oneshot
+# once in a start: without it the service is "not active" again as soon as it ends, and whatever next asks for sysinit starts it again
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/r36-trial back
+[Install]
+WantedBy=sysinit.target

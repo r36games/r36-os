@@ -1,0 +1,12 @@
+[Unit]
+Description=R36 Games: what was removed in Media is gone for good at the next start
+# (only when there is a bin: python is not started for nothing)
+ConditionPathExists=|/games/.trash
+ConditionPathExists=|/media/external/.trash
+After=local-fs.target games.mount r36-home.service
+[Service]
+Type=exec
+Nice=10
+ExecStart=/usr/bin/python3 /usr/local/lib/r36/library.py tidy
+[Install]
+WantedBy=multi-user.target

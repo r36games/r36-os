@@ -1,0 +1,57 @@
+{
+ "about": "Checked-against: ULTRA-RUN-STATE.md, which holds the console's measured numbers as prose. ultra_pc_test.mjs needs them as numbers, each with where it came from. Every value here is either measured (source says how) or null with a 'needs' line. Never fill a null with an estimate.",
+ "dated": "11 Dec 2026",
+ "reference_pc": {
+  "what": "Intel Core i7-9700K, Linux x64, node 22.24.0",
+  "calib_mean": 45.3,
+  "calib_ms": {
+   "whole": 185.0,
+   "decimal": 32.9,
+   "array": 8.9,
+   "object": 38.0,
+   "call": 101.3,
+   "exp": 41.5
+  },
+  "source": "node kit/ultra_calib.mjs, two runs 11 Dec 2026 (45.29 and 45.26)"
+ },
+ "console_calib": {"ms":{"whole":2257.2,"decimal":350.9,"array":212.5,"object":591.4,"call":577.9,"exp":776.9},"mean":595.71,"node":"v22.24.0","arch":"arm64","source":"R36 Ultra at 1008 MHz, its own node, no game running, chip at 56 C, 11 Dec 2026, first of two runs; the second run matched on five loops (within 1 %) and had one outlier (object 4622 ms), so its mean of 839.53 is not used"},
+ "console_calib_needs": "run kit/ultra_calib.mjs with the console's own node, no game running, chip cool; paste its JSON line here (NEEDS-FROM-RUNTIME.md item 1)",
+ "code_ratio": {
+  "low": 13,
+  "high": 18.5,
+  "status": "measured on one game",
+  "trust": "BLACKLINE is predicted at 30 to 40 and measured at 31 to 40, but the ratio was taken from BLACKLINE, so that proves nothing. The one independent check is DUSTLINE: predicted 24 to 40 (two runs), measured 20 to 23 on the console, one step too high. The graphics chip's own time is not in the model, and on a busy PC the split between per-frame and per-second work moved between runs. Expect the real rate at the low end of the range or one step under it.",
+  "needs": "",
+  "source": "How many times slower the R36 Ultra (one Cortex-A35 core at 1008 MHz) runs a game's own code than the reference PC, graphics calls taken out. BLACKLINE doughnut in ultra-run, sharpness 0.7. Console, three bench runs 11 Dec 2026: 18.1 to 20.1 ms of code a frame at 31 to 40 frames a second, of which about 2.6 ms is inside graphics calls, leaving 15.5 to 17.5 ms. Reference PC, same doughnut, same runtime, held at 60 and at 30 frames a second: 0.96 ms for every frame + 14.3 ms for every second, 0.36 ms of each frame inside graphics calls, so 0.95 to 1.06 ms of own code a frame at the console's rates. Ratio 14.6 to 18.4. Two earlier PC runs were 13 % slower, giving 12.9 to 16.3. Range kept: 13 to 18.5."
+ },
+ "present_ms": {
+  "low": 1.5,
+  "high": 3,
+  "source": "console CPU profile of a BLACKLINE doughnut, 11 Dec 2026: present and swap were 8.8 % of the busy main-thread time of an 18 to 20 ms frame, about 1.6 to 1.8 ms; widened to 1.5 to 3 because it is one profile"
+ },
+ "gpu_envelope": {
+  "draw_calls": 80,
+  "triangles": 80000,
+  "sharpness": 0.9,
+  "source": "BLACKLINE in ultra-run on the R36 Ultra, 11 Dec 2026: 59 to 60 frames a second parked, by the runtime's own count, at sharpness 0.85 to 0.9. The same game counted on the PC draws 55 to 76 calls and 65,000 to 78,000 triangles a frame (rounded up to 80 and 80,000); the console's own counts for the parked run were not recorded. Not a limit: the most that is proven."
+ },
+ "r36s_measured": false,
+ "console_measured": {
+  "blackline": {
+   "fps_low": 31,
+   "fps_high": 40,
+   "code_ms_low": 18,
+   "code_ms_high": 20,
+   "source": "R36 Ultra, ultra-run, doughnut at sharpness 0.7, 11 Dec 2026, runtime builder's hand-back"
+  },
+  "dustline": {
+   "fps_low": 20,
+   "fps_high": 23,
+   "source": "R36 Ultra, ultra-run, 11 Dec 2026, runtime builder's hand-back; game code ms not recorded"
+  }
+ },
+ "gl_call_us": {
+  "value": 7.8,
+  "source": "console, BLACKLINE doughnut with the driver's own thread on (mesa_glthread), 11 Dec 2026: about 335 graphics calls a frame took 2.6 ms of the game's core. One measurement. (Without the driver thread the same calls took 8.5 ms.)"
+ }
+}

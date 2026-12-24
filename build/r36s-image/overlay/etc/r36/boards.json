@@ -1,0 +1,8 @@
+{"about": "Checked-against: AveyondFly/distribution_rocknix c371e7c firstboot/update.sh (the sound route per board); ROCKNIX/distribution quirks/devices/Game Console R36S/001-device_config (GPL-2.0, JELOS: DEVICE_PLAYBACK_PATH_SPK=HP, DEVICE_PLAYBACK_PATH_HP=SPK) and dArkOSen-R36S ogage (MIT, djparentx: headphones in = SPK) for the genuine R36S, whose two routes are swapped. \"headphones\" is the route with headphones in (HP when not given). Keyed by the device tree's model.",
+ "default": {"speaker": "SPK", "proven": false},
+ "boards": {
+  "Clone R36s Type 2 With Amplifier": {"speaker": "HP"},
+  "Sauce R36s Panel1": {"speaker": "HP"}, "Sauce R36s Panel2": {"speaker": "HP"}, "Sauce R36s Panel3": {"speaker": "HP"}, "Sauce R36s Panel4": {"speaker": "HP"},
+  "Game Console XGB36": {"speaker": "HP"},
+  "Game Console R36S": {"speaker": "HP", "headphones": "SPK"}, "Game Console R36S Panel1": {"speaker": "HP", "headphones": "SPK"}, "Game Console R36S Panel2": {"speaker": "HP", "headphones": "SPK"},
+  "Game Console R36S Panel3": {"speaker": "HP", "headphones": "SPK"}, "Game Console R36S Panel4": {"speaker": "HP", "headphones": "SPK"}}}

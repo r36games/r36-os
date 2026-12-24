@@ -1,0 +1,9 @@
+[Unit]
+Description=R36 Games: gives the computer on the USB cable its address (10.55.0.1), nothing else
+After=local-fs.target
+[Service]
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/r36/link-dnsmasq.conf
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+# Patches in our source that are NOT in the kernel we ship, each with the reason. Checked by kernel-list.sh in the release check: a patch in neither the kernel nor this list stops the release.
+linux/0001-px30-gpu-energy-model.patch changes how the GPU is cooled: it could change speed or heat, and waits for a try on a real console (20 Dec 2026)
+linux/0002-panel-generic-dsi-start-retry.patch tries the screen a second time: for 0.3.10, on a card of its own after its test (20 Dec 2026)
+joypad/0001-stick-centre-median.patch reads a stick's centre with more care: in our source since 16 Dec, never in a shipped kernel, not yet decided (20 Dec 2026)
+linux/0010-px30-gpu-voltage-by-chip-grade.patch only in the second kernel of a test card, trial-best/Image (build/trial/best-kernel.sha256): never run on a console yet, and the plain start keeps the kernel without it (23 Dec 2026)

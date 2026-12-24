@@ -1,0 +1,78 @@
+ASoC: simple-amplifier: off when the kernel panics
+
+Checked-against: Linux 6.12.79 as build-boot.sh patches it. 20 Dec 2026, 0.3.10. Written for R36 Games OS. NOT yet compiled or tried on a console.
+After a panic the sound chip goes round its last buffer until the restart (panic=10): a loud buzz. The amplifier is switched off, after the crash record
+is written. Off switch: snd_soc_simple_amplifier.quiet_on_panic=0 on the kernel's line. Boards without an amplifier are as before.
+
+--- a/sound/soc/codecs/simple-amplifier.c
++++ b/sound/soc/codecs/simple-amplifier.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <linux/gpio/consumer.h>
++#include <linux/kmsg_dump.h>
+ #include <linux/module.h>
+ #include <linux/regulator/consumer.h>
+ #include <sound/soc.h>
+@@ -13,8 +14,35 @@
+ 
+ struct simple_amp {
+ 	struct gpio_desc *gpiod_enable;
++	struct kmsg_dumper quiet;
+ };
+ 
++static bool quiet_on_panic = true;
++module_param(quiet_on_panic, bool, 0644);
++MODULE_PARM_DESC(quiet_on_panic, "Switch the amplifier off when the kernel panics");
++
++/*
++ * After a panic the sound chip's DMA goes on round its last buffer until the
++ * restart: a loud buzz for as long as panic= says. The amplifier is switched
++ * off instead. Done as the last of the crash dumpers, not as a panic notifier:
++ * the record in memory (pstore registers first) is written before this can
++ * wait on a GPIO lock that a stopped CPU holds.
++ */
++static void simple_amp_quiet(struct kmsg_dumper *dumper,
++			     struct kmsg_dump_detail *detail)
++{
++	struct simple_amp *priv = container_of(dumper, struct simple_amp, quiet);
++
++	if (detail->reason == KMSG_DUMP_PANIC && quiet_on_panic &&
++	    priv->gpiod_enable && !gpiod_cansleep(priv->gpiod_enable))
++		gpiod_set_value(priv->gpiod_enable, 0);
++}
++
++static void simple_amp_quiet_off(void *data)
++{
++	kmsg_dump_unregister(data);
++}
++
+ static int drv_event(struct snd_soc_dapm_widget *w,
+ 		     struct snd_kcontrol *control, int event)
+ {
+@@ -69,6 +97,7 @@
+ {
+ 	struct device *dev = &pdev->dev;
+ 	struct simple_amp *priv;
++	int ret;
+ 
+ 	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
+ 	if (priv == NULL)
+@@ -81,6 +110,17 @@
+ 		return dev_err_probe(dev, PTR_ERR(priv->gpiod_enable),
+ 				     "Failed to get 'enable' gpio");
+ 
++	if (priv->gpiod_enable) {
++		priv->quiet.dump = simple_amp_quiet;
++		priv->quiet.max_reason = KMSG_DUMP_PANIC;
++		ret = kmsg_dump_register(&priv->quiet);
++		if (!ret)
++			ret = devm_add_action_or_reset(dev, simple_amp_quiet_off,
++						       &priv->quiet);
++		if (ret)
++			dev_warn(dev, "not silenced on a panic: %d\n", ret);
++	}
++
+ 	return devm_snd_soc_register_component(dev,
+ 					       &simple_amp_component_driver,
+ 					       NULL, 0);

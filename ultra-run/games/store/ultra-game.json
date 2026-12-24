@@ -1,0 +1,13 @@
+{
+ "name": "R36 GAMES STORE",
+ "tagline": "Get new games, updates and cloud saves",
+ "genre": "System",
+ "color": "#3a7bff",
+ "order": 990,
+ "storeApp": true,
+ "audio": {"bufferMs": 43},
+ "description": "Browse the R36 Games Store: download games, update them, remove them, and keep saves in the cloud. Updates also install by themselves when the console is idle.",
+ "controls": [["D-pad", "Choose"], ["A", "Open / do"], ["B", "Back"], ["Y", "Update all"]],
+ "lights": {"states": {"menu": "heartbeat"}, "rules": [{"mode": "heartbeat"}]},
+ "about": "Checked-against: games/_home/ultra-game.json and games/ultra-settings (system tiles). A system app shipped in the release on every device; it talks only to the store client on 127.0.0.1:8083 (ultra_store_client.mjs). The launchers replace the tagline with the client's badge (updates available)."
+}

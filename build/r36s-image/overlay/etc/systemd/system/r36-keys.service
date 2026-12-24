@@ -1,0 +1,11 @@
+[Unit]
+Description=R36 Games: volume, brightness, headphones
+After=r36-setup.service
+[Service]
+# (16 Dec: out of memory, the game goes first; volume, brightness, power)
+OOMScoreAdjust=-800
+ExecStart=/usr/bin/python3 /usr/local/lib/r36/r36-keys.py
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target

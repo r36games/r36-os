@@ -1,0 +1,150 @@
+power: supply: rk817: one low reading no longer empties the battery
+
+Checked-against: 6.12.79 drivers/power/supply/rk817_charger.c (rk817_bat_calib_cap: one average under the minimum writes 0 to the charge counter; rk817_read_or_set_full_charge_on_boot: after 30 minutes
+off the power-on voltage alone sets it). 23 Dec 2026. An R36 Ultra said 0 % at 4.14 V after a restart. That a false reading was the cause is likely, not proven: the kernel now prints every low reading it
+does not believe, and what it decided at the start. Empty needs five low readings over four seconds.
+
+diff -urN a/drivers/power/supply/rk817_charger.c b/drivers/power/supply/rk817_charger.c
+--- a/drivers/power/supply/rk817_charger.c
++++ b/drivers/power/supply/rk817_charger.c
+@@ -12,6 +12,7 @@
+ #include <linux/devm-helpers.h>
+ #include <linux/mfd/rk808.h>
+ #include <linux/irq.h>
++#include <linux/jiffies.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
+@@ -91,6 +92,10 @@
+ 	int res_div;
+ 	int sleep_enter_current_ua;
+ 	int sleep_filter_current_ua;
++
++	/* Low readings in a row, and when the first of them came */
++	unsigned int low_seen;
++	unsigned long low_since;
+ 	int bat_charge_full_design_uah;
+ 	int bat_voltage_min_design_uv;
+ 	int bat_voltage_max_design_uv;
+@@ -253,10 +258,49 @@
+ 	return 0;
+ }
+ 
++/*
++ * One low reading used to set the charge to 0, and the counter then stays wrong
++ * until the next full charge. An empty battery gives low readings again and
++ * again, so ask for LOW_READINGS of them over LOW_TIME_MS before believing it;
++ * the monitor looks every second meanwhile. Under BAT_ALIVE_UV nothing could be
++ * running from the battery, so such a reading only counts on a charger. Every
++ * reading that is not (yet) believed is printed.
++ */
++#define LOW_READINGS	5
++#define LOW_TIME_MS	4000
++#define BAT_ALIVE_UV	2500000
++
++static bool rk817_bat_is_empty(struct rk817_charger *charger, int volt, int raw)
++{
++	if (volt > charger->bat_voltage_min_design_uv) {
++		if (charger->low_seen && charger->low_seen < LOW_READINGS)
++			dev_info(charger->dev, "battery reads %d uV again: the %u low readings before it did not count\n",
++				 volt, charger->low_seen);
++		charger->low_seen = 0;
++		return false;
++	}
++	if (volt < BAT_ALIVE_UV && !charger->plugged_in) {
++		dev_warn_ratelimited(charger->dev, "battery reading %d uV (raw %d) is not possible here: ignored\n",
++				     volt, raw);
++		return false;
++	}
++	if (!charger->low_seen)
++		charger->low_since = jiffies;
++	if (charger->low_seen < LOW_READINGS)
++		charger->low_seen++;
++	if (charger->low_seen >= LOW_READINGS &&
++	    time_after_eq(jiffies, charger->low_since + msecs_to_jiffies(LOW_TIME_MS)))
++		return true;
++	dev_warn(charger->dev, "low battery reading %u: %d uV (raw %d, %d uA): not believed yet\n",
++		 charger->low_seen, volt, raw, charger->cur_avg_ua);
++	return false;
++}
++
+ static int rk817_bat_calib_cap(struct rk817_charger *charger)
+ {
+ 	struct rk808 *rk808 = charger->rk808;
+ 	int tmp, charge_now, charge_now_adc, volt_avg;
++	bool empty;
+ 	u8 bulk_reg[4];
+ 
+ 	/* Calibrate the soc and fcc on a fully charged battery */
+@@ -332,8 +376,8 @@
+ 			 bulk_reg, 2);
+ 	tmp = get_unaligned_be16(bulk_reg);
+ 	volt_avg = (charger->voltage_k * tmp) + 1000 * charger->voltage_b;
+-	if (volt_avg <= charger->bat_voltage_min_design_uv &&
+-	    charger->soc_cal) {
++	empty = rk817_bat_is_empty(charger, volt_avg, tmp);
++	if (empty && charger->soc_cal) {
+ 		regmap_bulk_read(rk808->regmap, RK817_GAS_GAUGE_Q_PRES_H3,
+ 				 bulk_reg, 4);
+ 		charge_now_adc = get_unaligned_be32(bulk_reg);
+@@ -354,7 +398,7 @@
+ 	/*
+ 	 * Set the SOC to 0 if we are below the minimum system voltage.
+ 	 */
+-	if (volt_avg <= charger->bat_voltage_min_design_uv) {
++	if (empty) {
+ 		charger->soc = 0;
+ 		charge_now_adc = CHARGE_TO_ADC(0, charger->res_div);
+ 		put_unaligned_be32(charge_now_adc, bulk_reg);
+@@ -760,7 +804,7 @@
+ 	struct rk808 *rk808 = charger->rk808;
+ 	u8 bulk_reg[4];
+ 	u32 boot_voltage, boot_charge_mah;
+-	int ret, reg, off_time, tmp;
++	int ret, reg, off_time = 0, tmp;
+ 	bool first_boot;
+ 
+ 	/*
+@@ -782,6 +826,8 @@
+ 		tmp = get_unaligned_be16(bulk_reg);
+ 		boot_voltage = (charger->voltage_k * tmp) +
+ 				1000 * charger->voltage_b;
++		dev_info(charger->dev, "first start on this battery, at %u uV (raw %d)\n",
++			 boot_voltage, tmp);
+ 		/*
+ 		 * Since only implementation has no working thermistor, assume
+ 		 * 20C for OCV lookup. If lookup fails, report error with OCV
+@@ -840,6 +886,20 @@
+ 				power_supply_batinfo_ocv2cap(bat_info,
+ 							     boot_voltage,
+ 							     20) * 1000;
++			dev_info(charger->dev, "off for %d x 10 min, power-on voltage %u uV (raw %d): %d %%, the counter said %u of %d mAh\n",
++				 off_time, boot_voltage, tmp, charger->soc / 1000,
++				 boot_charge_mah, charger->fcc_mah);
++			/*
++			 * No console starts from a battery under its minimum: that
++			 * reading is wrong, or a charger did the starting. Then the
++			 * counter is the better witness.
++			 */
++			if (charger->soc < 0 ||
++			    (int)boot_voltage <= bat_info->voltage_min_design_uv) {
++				dev_warn(charger->dev, "power-on voltage not believed: the counter stays\n");
++				charger->soc = (boot_charge_mah * 1000 * 100 /
++						charger->fcc_mah);
++			}
+ 		} else {
+ 			charger->soc = (boot_charge_mah * 1000 * 100 /
+ 					charger->fcc_mah);
+@@ -1052,8 +1112,10 @@
+ 
+ 	rk817_read_props(charger);
+ 
+-	/* Run every 8 seconds like the BSP driver did. */
+-	queue_delayed_work(system_wq, &charger->work, msecs_to_jiffies(8000));
++	/* Run every 8 seconds like the BSP driver did, every second while a low reading waits. */
++	queue_delayed_work(system_wq, &charger->work,
++			   msecs_to_jiffies(charger->low_seen && charger->low_seen < LOW_READINGS ?
++					    1000 : 8000));
+ }
+ 
+ static void rk817_cleanup_node(void *data)

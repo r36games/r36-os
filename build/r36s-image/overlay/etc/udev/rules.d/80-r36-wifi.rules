@@ -1,0 +1,2 @@
+# a USB Wi-Fi dongle plugged in (or there at start): its radio and its address (r36-wifi@.service)
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="wlan*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="r36-wifi@%k.service"

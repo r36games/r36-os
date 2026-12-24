@@ -1,0 +1,3 @@
+#!/bin/bash
+# safe eject of the External card (second TF slot): sync, umount, report
+exec /bin/bash /usr/local/lib/r36/external.sh eject

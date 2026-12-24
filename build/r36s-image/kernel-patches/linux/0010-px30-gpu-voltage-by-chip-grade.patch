@@ -1,0 +1,96 @@
+drm/panfrost: px30: the graphics' voltage row by the chip's own speed
+
+Checked-against: 0007 (the chip is timed once, at the start), 6.12.79 panfrost_devfreq.c and the maker's gpu-opp-table (rows L0 to L3 beside the plain one). 23 Dec 2026.
+The graphics are on the same chip and take the same grade. At 480 MHz: 1.125 V plain, 1.10, 1.05 and 1.00 V for grades 1 to 3. The rows are in the board files of the fast settings (build/trial/trial-dtb.sh).
+Panfrost waits for the timing, which always ends, and then names the row before it reads its table. A chip that could not be timed, grade 0, px30_cpu_grade.off=1 or a missing row:
+the plain voltage, as before. The rail is shared with the memory controller, which asks for its own voltage: the higher of the two holds.
+
+diff -urN a/drivers/cpufreq/px30-cpu-grade.c b/drivers/cpufreq/px30-cpu-grade.c
+--- a/drivers/cpufreq/px30-cpu-grade.c
++++ b/drivers/cpufreq/px30-cpu-grade.c
+@@ -8,6 +8,7 @@
+  * The board file may carry opp-microvolt-L1, -L2 and -L3 beside opp-microvolt. A chip that is timed as good enough uses its
+  * row; anything unexpected (no sensor, no answer, odd numbers) leaves the row unnamed, which is the plain opp-microvolt.
+  * cpufreq-dt is always registered at the end, whatever happened before it.
++ * The graphics are on the same chip and use the same grade: panfrost asks px30_grade_row() before it reads its own table.
+  */
+ #include <linux/clk.h>
+ #include <linux/clk-provider.h>
+@@ -41,7 +42,8 @@
+ #define TRIES		50	/* x 20 ms: the regulator and the sensor may still be on their way */
+ 
+ static int tries, grade = -1, ring, celsius;
+-static bool off;
++static bool off, settled;
++static const char * const rows[] = { NULL, "L1", "L2", "L3" };
+ module_param(off, bool, 0444);
+ MODULE_PARM_DESC(off, "do not time the chip; every chip on the plain voltages");
+ module_param(grade, int, 0444);
+@@ -169,9 +171,31 @@
+ 	return ret;
+ }
+ 
++/*
++ * Name this chip's row for another device's table. 0: go on, with the row or, on any doubt, with the plain voltages.
++ * -EPROBE_DEFER: the chip is not timed yet; it always is within about a second, and cpufreq-dt then starts the waiting drivers again.
++ */
++int px30_grade_row(struct device *dev);	/* asked by panfrost_devfreq.c */
++int px30_grade_row(struct device *dev)
++{
++	int token;
++
++	if (!of_machine_is_compatible("rockchip,px30") && !of_machine_is_compatible("rockchip,rk3326"))
++		return 0;
++	if (!smp_load_acquire(&settled))
++		return -EPROBE_DEFER;
++	if (grade < 1 || grade > 3)
++		return 0;
++	token = dev_pm_opp_set_prop_name(dev, rows[grade]);
++	if (token < 0)
++		dev_info(dev, "px30 grade: plain voltages (%d)\n", token);
++	else
++		dev_info(dev, "px30 grade: %d\n", grade);
++	return 0;
++}
++
+ static void look(struct work_struct *w)
+ {
+-	static const char * const rows[] = { NULL, "L1", "L2", "L3" };
+ 	struct device *cpu = get_cpu_device(0);
+ 	int ret = off ? -ECANCELED : cpu ? measure(cpu) : -ENODEV;
+ 
+@@ -190,6 +214,7 @@
+ 		pr_info("px30 grade: plain voltages (%d)\n", ret);
+ 	else
+ 		pr_info("px30 grade: %d, ring %d at %d C\n", grade, ring, celsius);
++	smp_store_release(&settled, true);
+ 	platform_device_register_simple("cpufreq-dt", -1, NULL, 0);
+ }
+ 
+diff -urN a/drivers/gpu/drm/panfrost/panfrost_devfreq.c b/drivers/gpu/drm/panfrost/panfrost_devfreq.c
+--- a/drivers/gpu/drm/panfrost/panfrost_devfreq.c
++++ b/drivers/gpu/drm/panfrost/panfrost_devfreq.c
+@@ -114,6 +114,12 @@
+ 	return devm_pm_opp_set_supported_hw(dev, &val, 1);
+ }
+ 
++#if IS_ENABLED(CONFIG_CPUFREQ_DT_PLATDEV)
++int px30_grade_row(struct device *dev);	/* drivers/cpufreq/px30-cpu-grade.c, built in */
++#else
++static int px30_grade_row(struct device *dev) { return 0; }
++#endif
++
+ int panfrost_devfreq_init(struct panfrost_device *pfdev)
+ {
+ 	int ret;
+@@ -138,6 +144,10 @@
+ 	if (ret)
+ 		return ret;
+ 
++	ret = px30_grade_row(dev);
++	if (ret)
++		return ret;
++
+ 	ret = devm_pm_opp_set_regulators(dev, pfdev->comp->supply_names);
+ 	if (ret) {
+ 		/* Continue if the optional regulator is missing */

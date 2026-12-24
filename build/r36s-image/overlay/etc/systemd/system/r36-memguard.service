@@ -1,0 +1,14 @@
+# Checked-against: r36-memguard.c, r36-home.service (the launcher and its games), r36-keys.service. 20 Dec 2026
+[Unit]
+Description=R36 Games: a game that eats the memory is ended before it takes the console with it
+DefaultDependencies=no
+After=local-fs.target
+ConditionPathExists=!/var/lib/r36/off/memguard
+[Service]
+ExecStart=/usr/local/lib/r36/r36-memguard
+Restart=always
+RestartSec=1
+OOMScoreAdjust=-1000
+LimitMEMLOCK=infinity
+[Install]
+WantedBy=multi-user.target

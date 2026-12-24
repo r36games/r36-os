@@ -1,0 +1,20 @@
+{
+ "about": "What one whole screen of each kind of surface costs the console's graphics chip, in ms, and how many ms a game may give each kind. One home: the kit guides, the browser test and the site's kit.json take it from here. Figures: CHIP-COSTS.md (real Ultra, 480 MHz, 20 Dec 2026).",
+ "screens": {"ultra": [720, 720], "r36s": [640, 480]},
+ "note": {"r36s": "the 640x480 column was measured on the Ultra's chip; the R36S has its own clock and is not measured yet", "three": "ms: a bare shader, timed on the Ultra. three: the same through a three.js material, with fog; its colour step and fog add about 25 to 30 steps a dot. quick: that with kit/quick-colour. Both are worked out from the console's own compiler (0.135 ms a step a screen, 23 Dec 2026), not timed on a console. own: no three column, price it with kit/chip/price.mjs."},
+ "kinds": {
+  "plain": {"ms": {"ultra": 0.7, "r36s": 0.5}, "name": "one colour, or colours at the corners, no light", "three": {"ultra": 5.0, "r36s": 3.0}, "quick": {"ultra": 4.0, "r36s": 2.4}},
+  "picture": {"ms": {"ultra": 1.1, "r36s": 0.7}, "name": "one picture with its smaller copies, no light", "three": {"ultra": 5.0, "r36s": 3.0}, "quick": {"ultra": 4.1, "r36s": 2.4}},
+  "raw picture": {"ms": {"ultra": 5.6, "r36s": 4.8}, "name": "a picture with no smaller copies (no mipmaps)", "three": {"ultra": 9.5, "r36s": 5.6}, "quick": {"ultra": 8.6, "r36s": 5.1}},
+  "corner": {"ms": {"ultra": 1.5, "r36s": 0.9}, "name": "light worked out at the corners (kit/corner-light)", "three": {"ultra": 5.2, "r36s": 3.1}, "quick": {"ultra": 4.3, "r36s": 2.5}},
+  "lit": {"ms": {"ultra": 4.1, "r36s": 2.6}, "name": "light worked out at every dot (Lambert, Phong, Standard)", "three": {"ultra": 9.0, "r36s": 5.3}, "quick": {"ultra": 8.1, "r36s": 4.8}},
+  "own": {"ms": {"ultra": 4.1, "r36s": 2.6}, "name": "the game's own shader: counted as lit until kit/chip/price.mjs gives its price"},
+  "see-through": {"ms": {"ultra": 0.8, "r36s": 0.5}, "name": "each see-through layer, at the least; a lit one costs what lit costs", "three": {"ultra": 5.0, "r36s": 3.0}, "quick": {"ultra": 4.1, "r36s": 2.4}}
+ },
+ "triangles1000": 0.09,
+ "runtime": {"ultra": 2.5, "r36s": 1.5},
+ "budgets": {
+  "30": {"total": 20, "plain": 5, "picture": 7, "raw picture": 1, "corner": 7, "lit": 8, "own": 8, "see-through": 6, "triangles": 6},
+  "60": {"total": 11, "plain": 2.5, "picture": 4, "raw picture": 0.5, "corner": 4, "lit": 4, "own": 4, "see-through": 3, "triangles": 3.6}
+ }
+}

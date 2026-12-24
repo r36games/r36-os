@@ -1,0 +1,113 @@
+usb: dwc2: the port's 5V is remembered, and let go when the port becomes a device
+
+Checked-against: Linux 6.12.79 as build-boot.sh patches it. 20 Dec 2026, 0.3.10. Written for R36 Games OS. NOT yet compiled or tried on a console.
+The calls that switch the port's 5V do not come in pairs, so the regulator could be let go of without having been taken, or stay on after the role
+switch made the port a device. Only Play over cable makes the port a host. Others met the same thing (ROCKNIX 010 and 035, read for the idea).
+
+--- a/drivers/usb/dwc2/core.h
++++ b/drivers/usb/dwc2/core.h
+@@ -1078,6 +1078,8 @@
+ 	struct dwc2_hsotg_plat *plat;
+ 	struct regulator_bulk_data supplies[DWC2_NUM_SUPPLIES];
+ 	struct regulator *vbus_supply;
++	struct mutex vbus_lock;		/* R36: guards vbus_on */
++	bool vbus_on;			/* R36: we hold vbus_supply */
+ 	struct regulator *usb33d;
+ 
+ 	spinlock_t lock;
+@@ -1491,6 +1493,7 @@
+ void dwc2_hcd_connect(struct dwc2_hsotg *hsotg);
+ void dwc2_hcd_disconnect(struct dwc2_hsotg *hsotg, bool force);
+ void dwc2_hcd_start(struct dwc2_hsotg *hsotg);
++void dwc2_hcd_vbus_release(struct dwc2_hsotg *hsotg);
+ int dwc2_core_init(struct dwc2_hsotg *hsotg, bool initial_setup);
+ int dwc2_port_suspend(struct dwc2_hsotg *hsotg, u16 windex);
+ int dwc2_port_resume(struct dwc2_hsotg *hsotg);
+@@ -1516,6 +1519,7 @@
+ static inline void dwc2_hcd_connect(struct dwc2_hsotg *hsotg) {}
+ static inline void dwc2_hcd_disconnect(struct dwc2_hsotg *hsotg, bool force) {}
+ static inline void dwc2_hcd_start(struct dwc2_hsotg *hsotg) {}
++static inline void dwc2_hcd_vbus_release(struct dwc2_hsotg *hsotg) {}
+ static inline void dwc2_hcd_remove(struct dwc2_hsotg *hsotg) {}
+ static inline int dwc2_core_init(struct dwc2_hsotg *hsotg, bool initial_setup)
+ { return 0; }
+--- a/drivers/usb/dwc2/drd.c
++++ b/drivers/usb/dwc2/drd.c
+@@ -160,6 +160,9 @@
+ 		/* This will raise a Connector ID Status Change Interrupt */
+ 		dwc2_force_mode(hsotg, role == USB_ROLE_HOST);
+ 
++	if (role != USB_ROLE_HOST)
++		dwc2_hcd_vbus_release(hsotg);
++
+ 	if (!hsotg->ll_hw_enabled && hsotg->clk)
+ 		clk_disable_unprepare(hsotg->clk);
+ 
+--- a/drivers/usb/dwc2/hcd.c
++++ b/drivers/usb/dwc2/hcd.c
+@@ -131,20 +131,48 @@
+ 	dwc2_writel(hsotg, usbcfg, GUSBCFG);
+ }
+ 
+-static int dwc2_vbus_supply_init(struct dwc2_hsotg *hsotg)
++/*
++ * The port's 5V, switched to what is wanted and remembered. The callers do not
++ * come in pairs: changing to a device lets go of a supply that was never
++ * taken, and a port that stops being a host through the role switch keeps it.
++ * Both are harmless here: asking for the state it is in does nothing.
++ */
++static int dwc2_vbus_set(struct dwc2_hsotg *hsotg, bool on)
+ {
+-	if (hsotg->vbus_supply)
+-		return regulator_enable(hsotg->vbus_supply);
++	int ret = 0;
++
++	if (!hsotg->vbus_supply)
++		return 0;
++
++	mutex_lock(&hsotg->vbus_lock);
++	if (hsotg->vbus_on != on) {
++		ret = on ? regulator_enable(hsotg->vbus_supply) :
++			   regulator_disable(hsotg->vbus_supply);
++		if (!ret)
++			hsotg->vbus_on = on;
++		else
++			dev_err(hsotg->dev, "port 5V not switched %s: %d\n",
++				on ? "on" : "off", ret);
++	}
++	mutex_unlock(&hsotg->vbus_lock);
+ 
+-	return 0;
++	return ret;
++}
++
++static int dwc2_vbus_supply_init(struct dwc2_hsotg *hsotg)
++{
++	return dwc2_vbus_set(hsotg, true);
+ }
+ 
+ static int dwc2_vbus_supply_exit(struct dwc2_hsotg *hsotg)
+ {
+-	if (hsotg->vbus_supply)
+-		return regulator_disable(hsotg->vbus_supply);
++	return dwc2_vbus_set(hsotg, false);
++}
+ 
+-	return 0;
++/* The role switch has made the port a device: its 5V goes now, not when the interrupt comes */
++void dwc2_hcd_vbus_release(struct dwc2_hsotg *hsotg)
++{
++	dwc2_vbus_set(hsotg, false);
+ }
+ 
+ /**
+--- a/drivers/usb/dwc2/platform.c
++++ b/drivers/usb/dwc2/platform.c
+@@ -471,6 +471,7 @@
+ 		return retval;
+ 
+ 	spin_lock_init(&hsotg->lock);
++	mutex_init(&hsotg->vbus_lock);
+ 
+ 	hsotg->vbus_supply = devm_regulator_get_optional(hsotg->dev, "vbus");
+ 	if (IS_ERR(hsotg->vbus_supply)) {

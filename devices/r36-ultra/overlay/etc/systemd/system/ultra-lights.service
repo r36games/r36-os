@@ -1,0 +1,16 @@
+# Checked-against: the runtime repo's ultra-lights.service (stock Ultra installs) and build/patch-image.sh (a device unit is enabled
+# when it says WantedBy=multi-user.target). The R36 Ultra's lights: stick lights and status lights, one owner (/usr/local/bin/ultra-lights).
+# No default dependencies, so it starts beside the splash and the sunset colours run with the loader. The R36S has no RGB lights.
+[Unit]
+Description=Console lights: stick lights and status lights (one owner of every light)
+DefaultDependencies=no
+After=local-fs.target
+[Service]
+Environment=ULTRA_SETTINGS=/opt/r36/state/settings.json
+ExecStart=/usr/local/bin/ultra-lights
+CPUAffinity=3
+Nice=5
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target

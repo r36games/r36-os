@@ -1,0 +1,31 @@
+[Unit]
+Description=R36 Games: Wi-Fi on %i (the built-in radio or a USB dongle); networks are joined from Settings, Wi-Fi with the pad
+BindsTo=sys-subsystem-net-devices-%i.device
+After=sys-subsystem-net-devices-%i.device
+# (16 Dec 2026, test7 on the R36 Ultra: the RK915 firmware never came up, wlan0 stayed DOWN, wpa_supplicant failed and the unit
+# restarted 600 times, each restart a 3 s firmware reset in the driver during games. A radio that cannot come up now costs nothing:
+# the restarts back off from 5 s to 5 min, and after 12 failed starts in an hour it stops until the next start of the console;
+# Settings then says Wi-Fi is not responding.)
+StartLimitIntervalSec=3600
+StartLimitBurst=12
+[Service]
+Type=simple
+# (lazy start, 15 Dec 2026: waits up to 15 s for the menu to draw, /run/r36-menu-up from home.sh, so it never competes with the menu)
+ExecStartPre=-/usr/bin/timeout 15 /bin/sh -c "until [ -e /run/r36-menu-up ]; do sleep 0.1; done"
+# the radio must come up before anything else is started on it
+ExecStartPre=/usr/sbin/ip link set %i up
+ExecStartPre=/bin/sh -c "[ -s /var/lib/r36/wpa.conf ] || cp /etc/wpa_supplicant/wpa_supplicant-r36.conf /var/lib/r36/wpa.conf"
+ExecStartPre=/usr/sbin/wpa_supplicant -B -i %i -c /var/lib/r36/wpa.conf -P /run/wpa-%i.pid
+# (BOOT SPEED, 17 Dec 2026: no ARP probe of the offered address, --noarp: on the 0.3.5 Ultra the probe held the lease, and the Wi-Fi
+# icon, 4 to 5 s after the network had answered; a home network address clash is rare and dhcpcd still declines one it hears)
+ExecStart=/usr/sbin/dhcpcd -B -4 -q --noarp %i
+# (W4, as on the 13 Dec card, the runtime 30e8e231: power save off)
+ExecStartPost=-/usr/sbin/iw dev %i set power_save off
+# (W3, the runtime 27ae7cb5, 13 Dec A/B under a game: ping loss 33.7 to 14.9 %, 0 pings over 200 ms): the RK915 tx/rx threads at
+# real-time priority 50 so a game cannot starve the link. Threads named rk915_tx_thr / rk915_rx_thr (strings in rk915.ko); none = no-op
+ExecStartPost=-/bin/sh -c "for p in $$(pgrep -x 'rk915_(tx|rx)_thr'); do chrt -f -p 50 $$p; done; true"
+ExecStopPost=/bin/sh -c "[ -s /run/wpa-%i.pid ] && kill $(cat /run/wpa-%i.pid) 2>/dev/null; true"
+Restart=on-failure
+RestartSec=5
+RestartSteps=6
+RestartMaxDelaySec=300

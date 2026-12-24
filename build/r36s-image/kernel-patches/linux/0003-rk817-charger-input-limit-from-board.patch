@@ -1,0 +1,82 @@
+rk817_charger: the input current limit comes from the board file, at probe and at every unplug
+
+Checked-against: 6.12.79 drivers/power/supply/rk817_charger.c (both places that write RK817_PMIC_CHRG_IN), R36 Ultra and R36S factory trees
+(charger: min_input_voltage 4500, max_input_current 500, max_chrg_current 500). 20 Dec 2026. An R36 Ultra squealed and restarted when a charger
+went in while it was on: the driver allowed 1.5 A from the first instant, three times the factory's limit. NOT yet shown to be the cause.
+Without the property nothing changes. The battery's current already comes from the board file (constant-charge-current-max-microamp).
+
+--- a/drivers/power/supply/rk817_charger.c
++++ b/drivers/power/supply/rk817_charger.c
+@@ -100,6 +100,7 @@
+ 	int volt_avg_uv;
+ 	int cur_avg_ua;
+ 	int max_chg_cur_ua;
++	u8 ilim_sel;
+ 	int max_chg_volt_uv;
+ 	int charge_status;
+ 	int charger_input_volt_avg_uv;
+@@ -120,6 +121,21 @@
+ 
+ #define ADC_TO_CHARGE_UAH(adc_value, res_div)	\
+ 	(adc_value / 3600 * 172 / res_div)
++
++/*
++ * RK817_USB_ILIM_SEL for the highest input limit at or under ua: the board may
++ * be rated for less than the 1.5A this driver used to write everywhere.
++ */
++static u8 rk817_ilim_to_reg(u32 ua)
++{
++	static const u32 ilim_ua[] = { 80000, 450000, 850000, 1500000,
++				       1750000, 2000000, 2500000, 3000000 };
++	u8 i = ARRAY_SIZE(ilim_ua) - 1;
++
++	while (i && ilim_ua[i] > ua)
++		i--;
++	return i;
++}
+ 
+ static int rk817_chg_cur_to_reg(u32 chg_cur_ma)
+ {
+@@ -633,11 +649,11 @@
+ 			  (0x01 << 7));
+ 
+ 	/*
+-	 * Set average USB input current limit to 1.5A and enable USB current
+-	 * input limit.
++	 * Set average USB input current limit to the board's (1.5A when the
++	 * board file names none) and enable USB current input limit.
+ 	 */
+ 	regmap_write_bits(rk808->regmap, RK817_PMIC_CHRG_IN,
+-			  RK817_USB_ILIM_SEL, 0x03);
++			  RK817_USB_ILIM_SEL, charger->ilim_sel);
+ 	regmap_write_bits(rk808->regmap, RK817_PMIC_CHRG_IN, RK817_USB_ILIM_EN,
+ 			  (0x01 << 3));
+ 
+@@ -1017,11 +1033,11 @@
+ 			  (0x01 << 7));
+ 
+ 	/*
+-	 * Set average USB input current limit to 1.5A and enable USB current
+-	 * input limit.
++	 * Set average USB input current limit to the board's (1.5A when the
++	 * board file names none) and enable USB current input limit.
+ 	 */
+ 	regmap_write_bits(rk808->regmap, RK817_PMIC_CHRG_IN,
+-			  RK817_USB_ILIM_SEL, 0x03);
++			  RK817_USB_ILIM_SEL, charger->ilim_sel);
+ 	regmap_write_bits(rk808->regmap, RK817_PMIC_CHRG_IN, RK817_USB_ILIM_EN,
+ 			  (0x01 << 3));
+ 
+@@ -1122,6 +1138,12 @@
+ 
+ 	charger->sleep_filter_current_ua = of_value;
+ 
++	/* The most the board may take from a charger (optional, 1.5A if absent) */
++	charger->ilim_sel = 0x03;
++	if (!of_property_read_u32(node, "input-current-limit-microamp",
++				  &of_value))
++		charger->ilim_sel = rk817_ilim_to_reg(of_value);
++
+ 	charger->bat_ps = devm_power_supply_register(&pdev->dev,
+ 						     &rk817_bat_desc, &pscfg);
+ 	if (IS_ERR(charger->bat_ps))

@@ -1,0 +1,15 @@
+[Unit]
+Description=R36 Games: what the kernel kept through a crash, put on the BOOT drive
+# Checked-against: systemd's own pstore service (told to leave the files, pstore.conf.d/r36.conf), r36-report.service (the same time of the start). 20 Dec 2026
+# After the menu is on its way: a crash record is read once and can wait
+After=r36-home.service
+RequiresMountsFor=/boot/firmware
+ConditionDirectoryNotEmpty=/sys/fs/pstore
+ConditionPathExists=!/boot/firmware/r36-crash-off
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/bin/python3 -I /usr/local/lib/r36/crash-save.py
+[Install]
+WantedBy=multi-user.target

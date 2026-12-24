@@ -1,0 +1,48 @@
+{
+ "gameconsole-r36ultra": {
+  "verified_on_device": true,
+  "verified_note": "The one device these profiles were checked against. Measured on one console, December 2026: screen 720x720 with a 120 Hz mode in use; pad input device named retrogame_joypad; sound card rk817_ext with a headphone switch; stick lights driven through /sys/class/leds/joyled/pulse; 1 GB of memory.",
+  "memory_mb": 1024,
+  "memory_note": "measured",
+  "measured": {
+   "lights_sysfs": "/sys/class/leds/joyled/pulse",
+   "lights_modes": {
+    "off": 0,
+    "red": 1,
+    "yellow": 2,
+    "green": 3,
+    "cyan": 4,
+    "blue": 5,
+    "purple": 6,
+    "white": 7,
+    "heartbeat": 8,
+    "rainbow": 9
+   },
+   "lights_cost": "each change holds a processor core for 15 to 31 ms: at most 3 changes a second, from a core the game does not use",
+   "stick_range_reported": [
+    -1800,
+    1800
+   ],
+   "stick_reach": "this unit's sticks stop at 66 to 99 percent of the reported range, different per direction: learn the reach per device, never assume full range",
+   "pad_report_ms": 13,
+   "cpu_hold_khz": 1008000,
+   "cpu_note": "1008 MHz gave the same frame rate as 1296 MHz at 0.7 W less and 14 C cooler; 1512 MHz froze this unit",
+   "panel_hz_in_use": 120,
+   "gl": "Panfrost (Mesa 26.0.4 with RK3326 patches), OpenGL ES 3.1"
+  },
+  "factory": {
+   "fps_target": 30,
+   "fps_slack": 1,
+   "thermal_start_headroom_c": 22,
+   "note": "factory policy (12 Dec): console pass bar = fps_target less fps_slack. The broker starts a job only under the first thermal trip less thermal_start_headroom_c (this unit trips at 90/95/115 C: jobs start under 68 C) and stops it at the first trip, where throttling begins, so no measurement runs throttled. Battery from the gauge (this unit exposes no capacity_level, so the broker fallback applies)."
+  }
+ },
+ "gameconsole-r36s": {
+  "factory": {
+   "fps_target": 30,
+   "fps_slack": 1,
+   "thermal_start_headroom_c": 5,
+   "note": "factory policy (12 Dec): one tested unit trips at 70/85/115 C: jobs start under 65 C and stop at 70 C. Battery from its gauge capacity_level (Low holds, Critical stops)."
+  }
+ }
+}

@@ -1,0 +1,126 @@
+#!/usr/bin/python3
+"""Charging while off, on a console whose power chip starts the system when the charger goes in (the R36 Ultra).
+
+Checked-against: the R36 Ultra as read 12 Dec 2026 (mainline 6.12, rk817 at i2c 0x20, rk817-charger and battery under
+/sys/class/power_supply, power key = input 'rk805 pwrkey', fb0 mode 720x720 at 32 bits, /sys/class/backlight/backlight),
+the RK817's ON_SOURCE register 0xf5 as the Rockchip rk808 driver names it (bit 7 = switched on by the power key,
+bit 6 = switched on by the charger going in). NOT YET RUN on the console, and the register has NOT yet been read there:
+ultra-experience-install.sh install-charge refuses until it reads as expected.
+Runs once, early (ultra-charge.service, before the screen session). It does nothing, and the start goes on, unless ALL hold:
+the charger is in, the register is readable, and it says the charger (not the power key) switched the console on.
+Then it shows the battery filling (charge-<W>x<H>-0..5.bgra.gz) with the exact percent (charge-digits.r36d), dims and after 20 s turns the screen off, and:
+  power key tapped        the picture again for 20 s
+  power key held 1 s      the console starts as usual (this program ends and the start goes on)
+  charger pulled out      the console powers off
+Any doubt or error ends this program so the console starts as usual: it can never hold the console at this screen
+without a charger in.
+"""
+import glob, gzip, os, re, select, struct, subprocess, sys, time
+HERE = os.path.dirname(os.path.realpath(__file__)); KEY, PLUG = 0x80, 0x40
+R = os.environ.get('ULTRA_CHARGE_ROOT', '')   # (tests: a made-up /sys under this folder; with it the decision is printed and nothing is shown)
+def rd(p):
+    try: return open(p).read().strip()
+    except OSError: return ''
+def plugged():
+    return any(rd(p) == '1' for p in glob.glob(R + '/sys/class/power_supply/*/online'))
+def on_source():
+    for r in glob.glob(R + '/sys/kernel/debug/regmap/*-0020/registers'):
+        m = re.search(r'^f5: ([0-9a-f]{2})', rd(r), re.M)
+        if m: return int(m.group(1), 16)
+    return None
+def level():
+    for p in glob.glob(R + '/sys/class/power_supply/*/capacity'):
+        try: return max(0, min(5, (int(rd(p)) + 10) // 20))
+        except ValueError: pass
+    return 0
+def percent():
+    for p in glob.glob(R + '/sys/class/power_supply/*/capacity'):
+        try: return max(0, min(100, int(rd(p))))
+        except ValueError: pass
+    return 0
+DIRS = (HERE, '/opt/r36/splash', '/opt/ultra-run/splash')
+def sheet():
+    """charge-digits.r36d (make_splash.py): 0..9 and % as alpha cells"""
+    for d in DIRS:
+        try: b = open(os.path.join(d, 'charge-digits.r36d'), 'rb').read()
+        except OSError: continue
+        if b[:4] != b'R36D': return None
+        v = struct.unpack_from('<13H', b, 4); cw, ch = v[0], v[1]; return cw, ch, v[2:], b[30:]
+    return None
+def picture(frame, w, pct, dg):
+    """the charging picture with the exact percent drawn between the battery and "Charging" (white, on the picture itself)"""
+    if not dg: return frame
+    cw, ch, adv, cells = dg; out = bytearray(frame); s = str(pct) + '%'; idx = ['0123456789%'.index(c) for c in s]
+    x = w // 2 - sum(adv[i] for i in idx) // 2; y0 = 470 - ch // 2; ink = (255, 247, 251)   # (B, G, R of #fbf7ff)
+    for i in idx:
+        cell = cells[i * cw * ch:(i + 1) * cw * ch]
+        for yy in range(ch):
+            row = cell[yy * cw:(yy + 1) * cw]
+            if not any(row): continue
+            o = ((y0 + yy) * w + x - 2) * 4
+            for xx, a in enumerate(row):
+                if a:
+                    p = o + xx * 4
+                    for k in range(3): out[p + k] = (out[p + k] * (255 - a) + ink[k] * a) // 255
+        x += adv[i]
+    return bytes(out)
+def main():
+    if len(sys.argv) == 4 and sys.argv[1] == 'picture':   # (pictures for the look check: ultra-charge picture PCT OUT.bgra, 720x720)
+        pct = int(sys.argv[2]); f = gzip.open(os.path.join(HERE, 'charge-720x720-%d.bgra.gz' % min(5, max(1 if pct > 0 else 0, (pct + 10) // 20)))).read()
+        open(sys.argv[3], 'wb').write(picture(f, 720, pct, sheet())); return
+    if not plugged(): return R and print('start: no charger')
+    src = on_source()
+    if src is None or not (src & PLUG) or (src & KEY): return R and print('start: ' + ('register unreadable' if src is None else 'switched on by the power key' if src & KEY else 'not switched on by the charger'))
+    if R: return print('charge: level', level())
+    m = re.match(r'\w:(\d+)x(\d+)', rd('/sys/class/graphics/fb0/modes'))
+    if not m or rd('/sys/class/graphics/fb0/bits_per_pixel') != '32': return
+    w, h = m.group(1), m.group(2); frames = []
+    for i in range(6):
+        f = None
+        for d in DIRS:
+            p = os.path.join(d, 'charge-%sx%s-%d.bgra.gz' % (w, h, i))
+            if os.path.exists(p): f = gzip.open(p).read(); break
+        if f is None or len(f) != int(w) * int(h) * 4: return
+        frames.append(f)
+    bl = (glob.glob('/sys/class/backlight/*/brightness') or [None])[0]; was = rd(bl) if bl else ''
+    def light(v):
+        if bl:
+            try: open(bl, 'w').write(str(v))
+            except OSError: pass
+    keys = []
+    for n in glob.glob('/sys/class/input/event*/device/name'):
+        if 'pwrkey' in rd(n):
+            try: keys.append(os.open('/dev/input/' + n.split('/')[4], os.O_RDONLY | os.O_NONBLOCK))
+            except OSError: pass
+    if not keys: return   # (no way to leave this screen by hand: do not show it)
+    for t in glob.glob('/dev/tty[0-9]'):
+        try: open(t, 'w').write('\033[?25l\033[2J')
+        except OSError: pass
+    dg = sheet(); shown = None; lit = time.time(); down = 0; light(60)
+    try:
+        while True:
+            if not plugged():
+                time.sleep(1.5)
+                if not plugged(): light(0); subprocess.call(['systemctl', 'poweroff']); time.sleep(30); return
+            on = time.time() - lit < 20
+            if on:
+                pct = percent()
+                if pct != shown:   # (drawn again only when the number changes: the battery fills in 20 % steps, the number is exact)
+                    try: open('/dev/fb0', 'wb').write(picture(frames[min(5, max(1 if pct > 0 else 0, (pct + 10) // 20))], int(w), pct, dg)); shown = pct
+                    except OSError: return
+            else: shown = None
+            light(60 if on else 0)
+            r, _, _ = select.select(keys, [], [], 1.0)
+            for fd in r:
+                try: data = os.read(fd, 24 * 32)
+                except OSError: continue
+                for i in range(0, len(data) - 23, 24):
+                    _, _, t, c, v = struct.unpack('qqHHi', data[i:i + 24])
+                    if t == 1 and c == 116:
+                        if v == 1: down = time.time(); lit = time.time()
+                        elif v == 0: down = 0
+            if down and time.time() - down >= 1.0: return   # held: start as usual
+    finally:
+        light(was or 128)
+try: main()
+except Exception: pass

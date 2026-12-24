@@ -1,0 +1,4 @@
+# the Python standard library added to cards made from the minimal base (build/pystdlib.py); name version sha256
+libpython3.13-stdlib 3.13.5-2+deb13u5 d1178d24e4d143cc6c577d9dc0f26dd982efccc2e600d25ce86361f168a22be0
+media-types 13.0.0 0788e4b0b72db1bcf74a19cb24c3511e7770ad0b341f0f30e361701c3072f53e
+netbase 6.5 76bafa92947ebd37b0a6f9ec6570412041f56edebc1c66d323731216d318471e

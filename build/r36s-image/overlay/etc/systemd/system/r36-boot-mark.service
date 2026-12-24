@@ -1,0 +1,18 @@
+[Unit]
+Description=R36 Games: early start marker on the BOOT drive (the kernel ran, userspace started)
+# (device reports, 16 Dec 2026: no initramfs, so this is the earliest a file can reach BOOT: right after its mount, before sysinit)
+DefaultDependencies=no
+RequiresMountsFor=/boot/firmware
+After=boot-firmware.mount
+Before=sysinit.target
+ConditionPathIsMountPoint=/boot/firmware
+[Service]
+Type=oneshot
+# (19 Dec 2026) the menu starts beside this since 2b31714 and took the processor first: in qemu the early report came 3.06 s after the
+# marker (0.3.7: 0.27 s). It is the only evidence left by a brown-out start, so it goes before the menu (Nice=-5)
+Nice=-15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
+ExecStart=/usr/bin/python3 -I /usr/local/lib/r36/devreport.py mark
+[Install]
+WantedBy=multi-user.target

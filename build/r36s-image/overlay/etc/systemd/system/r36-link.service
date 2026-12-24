@@ -1,0 +1,13 @@
+[Unit]
+Description=R36 Games: the app link on the USB cable and the home Wi-Fi (paired apps only, no login; found by mDNS)
+After=local-fs.target games.mount
+[Service]
+# (lazy start like the library: waits up to 15 s for the menu to draw, so it never competes with the menu)
+ExecStartPre=-/usr/bin/timeout 15 /bin/sh -c "until [ -e /run/r36-menu-up ]; do sleep 0.1; done"
+# (20 Dec 2026: a 1 MB young memory. As r36-store, where the start left up to 115 MB behind before the first tidy-up, 80 with it; the same speed, measured on the build computer)
+ExecStart=/opt/r36/node/bin/node --max-semi-space-size=1 /usr/local/lib/r36/link.mjs
+Restart=always
+RestartSec=5
+Nice=10
+[Install]
+WantedBy=multi-user.target

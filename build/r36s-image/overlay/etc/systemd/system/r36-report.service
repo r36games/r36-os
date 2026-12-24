@@ -1,0 +1,8 @@
+[Unit]
+Description=R36 Games: start report on the BOOT drive
+After=r36-home.service
+[Service]
+Type=exec
+ExecStart=/bin/bash -c '/bin/bash /usr/local/lib/r36/report.sh 12; /bin/bash /usr/local/lib/r36/report.sh 40 changed; exec /bin/bash /usr/local/lib/r36/cpu-watch.sh'
+[Install]
+WantedBy=multi-user.target

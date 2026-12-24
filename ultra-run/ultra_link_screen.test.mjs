@@ -1,0 +1,22 @@
+// Checked-against: ultra-run.mjs (the screen for a paired computer), ultra_watch.mjs (asked: pictures only while want.json is under 3 s old), the OS link's GET /v1/screen (serves live.jpg only while it is under 2 s old). 20 Dec 2026
+import test from 'node:test'; import assert from 'node:assert/strict'; import {spawn} from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+const HERE = path.dirname(new URL(import.meta.url).pathname), sleep = ms => new Promise(r => setTimeout(r, ms));
+for (const [game, off] of [['_home', false], ['ultra-settings', false], ['_home', true]]) test(game + (off ? ': switched off, no picture' : ': pictures only while a computer asks, and always the newest'), {timeout: 180e3}, async t => {
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'lscreen-')), S = path.join(T, 'screen'), live = path.join(S, 'live.jpg'), want = path.join(S, 'want.json'); fs.mkdirSync(S); let log = '';
+  const p = spawn(process.execPath, ['ultra-run.mjs', game, '--site=' + path.join(HERE, 'games'), '--offscreen', '--size=720x720', '--nosound', '--seconds=120', '--query=welcome=0', '--wifistate=off', '--state=' + path.join(T, 'g')], {cwd: HERE, env: {...process.env, ULTRA_LINK_SCREEN: off ? '0' : S, ULTRA_RUN_PORT: '9', ULTRA_STORE_PORT: '9', ULTRA_LINK_STATE: '/nonexistent', ULTRA_STATE_ROOT: T, ULTRA_SETTINGS: path.join(T, 'settings.json')}});
+  p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); t.after(() => p.kill('SIGKILL'));
+  for (let i = 0; i < 600 && !/fonts|playing|\[home\] ready|loading /.test(log); i++) await sleep(100); await sleep(6000); assert.equal(p.exitCode, null, 'it runs: ' + log.slice(-400));
+  assert.ok(!fs.existsSync(live), 'nobody asked: no picture is taken'); const ask = () => fs.writeFileSync(want, '{}');
+  const end = Date.now() + 15e3; while (Date.now() < end && !fs.existsSync(live)) { ask(); await sleep(200); }
+  if (off) return assert.ok(!fs.existsSync(live), 'off means off'); assert.ok(fs.existsSync(live), 'a picture came after the ask'); assert.ok(fs.statSync(live).size > 1000);
+  let worst = 0; for (let i = 0; i < 40; i++) { ask(); await sleep(150); worst = Math.max(worst, Date.now() - fs.statSync(live).mtimeMs); } assert.ok(worst < 2000, 'while asked the picture stays new: oldest ' + worst + ' ms');
+  await sleep(4500); const at = fs.statSync(live).mtimeMs; await sleep(2500); assert.equal(fs.statSync(live).mtimeMs, at, 'nobody asks any more: no more pictures'); assert.ok(!/FAULT/.test(log), 'asking raises no fault'); });
+// (25 Dec 2026) THE MENU STARTS BEFORE THE LINK DOES: the link waits for the menu, so /run/r36-link is not there yet when the menu looks. A console that has the link's program gets its picture all the same; one without it never looks
+for (const has of [true, false]) test('_home started before the link' + (has ? ': its folder comes later, and the picture with it' : ', on a computer without the link: nothing is watched'), {timeout: 180e3}, async t => {
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'lscreen-')), RUN = path.join(T, 'r36-link'), S = path.join(RUN, 'screen'), live = path.join(S, 'live.jpg'), prog = path.join(T, 'link.mjs'); if (has) fs.writeFileSync(prog, ''); let log = '';
+  const env = {...process.env, ULTRA_LINK_RUN: RUN, ULTRA_LINK_PROG: prog, ULTRA_RUN_PORT: '9', ULTRA_STORE_PORT: '9', ULTRA_LINK_STATE: '/nonexistent', ULTRA_STATE_ROOT: T, ULTRA_SETTINGS: path.join(T, 'settings.json')}; delete env.ULTRA_LINK_SCREEN;
+  const p = spawn(process.execPath, ['ultra-run.mjs', '_home', '--site=' + path.join(HERE, 'games'), '--offscreen', '--size=720x720', '--nosound', '--seconds=120', '--query=welcome=0', '--wifistate=off', '--state=' + path.join(T, 'g')], {cwd: HERE, env});
+  p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); t.after(() => p.kill('SIGKILL'));
+  for (let i = 0; i < 600 && !/fonts|playing|\[home\] ready|loading /.test(log); i++) await sleep(100); await sleep(6000); assert.equal(p.exitCode, null, 'it runs: ' + log.slice(-400)); assert.ok(!fs.existsSync(RUN), 'the menu itself makes no folder there');
+  fs.mkdirSync(S, {recursive: true}); const end = Date.now() + 15e3; while (Date.now() < end && !fs.existsSync(live)) { fs.writeFileSync(path.join(S, 'want.json'), '{}'); await sleep(200); }
+  assert.equal(fs.existsSync(live), has); if (has) assert.ok(fs.statSync(live).size > 1000); assert.ok(!/FAULT/.test(log), log.slice(-400)); });

@@ -1,0 +1,17 @@
+name: Feature
+description: Something the player, menu or kit should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes: {label: What you want to do, description: The thing you were trying to do and where you got stuck.}
+    validations: {required: true}
+  - type: textarea
+    id: how
+    attributes: {label: How it could work, description: Optional.}
+  - type: checkboxes
+    id: pr
+    attributes:
+      label: Help
+      options:
+        - label: I would like to build this

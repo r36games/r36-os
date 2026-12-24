@@ -1,0 +1,13 @@
+# Checked-against: r36-trial.sh end, r36-trial-back.service. Its stop runs only when a start ends in order: a hang, a restart by the kernel or a cut leaves the plain start named. Test cards only
+[Unit]
+Description=R36 Games test card: the best settings are asked for again when this start ends in order
+RequiresMountsFor=/boot/firmware /var/lib/r36
+ConditionPathIsMountPoint=/boot/firmware
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/local/sbin/r36-trial end
+TimeoutStopSec=15
+[Install]
+WantedBy=multi-user.target

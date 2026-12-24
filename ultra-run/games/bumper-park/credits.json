@@ -1,0 +1,5 @@
+{"game": "bumper-park", "note": "Everything not listed here is original work made for this game.",
+ "items": [
+  {"path": "vendor/three.core.min.js", "what": "three.js", "licence": "MIT", "credit": "three.js authors, https://threejs.org"},
+  {"path": "vendor/three.module.min.js", "what": "three.js", "licence": "MIT", "credit": "three.js authors, https://threejs.org"}
+ ]}

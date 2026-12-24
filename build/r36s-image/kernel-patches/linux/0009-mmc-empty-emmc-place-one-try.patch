@@ -1,0 +1,30 @@
+mmc: core: a soldered place with no chip gets one try, not four
+
+Checked-against: 6.12.79 drivers/mmc/core/core.c (mmc_rescan: 400, 300, 200 and 100 kHz) and host/dw_mmc.c (two waits of 0.5 s that hold a processor, at each speed). 23 Dec 2026. Newer R36 Ultras have no
+storage chip at ff390000 and lost 3.6 of these 4.9 seconds for nothing. Only for a place that is soldered and takes neither SD nor SDIO cards, and only while its data line still reads held after a whole try.
+A console with a chip lets go of the line, and gets every speed as before.
+
+diff -urN a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -2260,6 +2260,20 @@
+ 			break;
+ 		if (freqs[i] <= host->f_min)
+ 			break;
++		/*
++		 * A place for a soldered eMMC with no chip on it: the data line has
++		 * nothing to hold it up and reads busy for ever, and each further
++		 * speed costs over a second of a processor going round. A chip that
++		 * is there lets go of the line, so it still gets every speed.
++		 */
++		if (!mmc_card_is_removable(host) &&
++		    (host->caps2 & MMC_CAP2_NO_SD) &&
++		    (host->caps2 & MMC_CAP2_NO_SDIO) &&
++		    host->ops->card_busy && host->ops->card_busy(host)) {
++			pr_info("%s: data line held after the first try: no chip here\n",
++				mmc_hostname(host));
++			break;
++		}
+ 	}
+ 
+ 	/* A non-removable card should have been detected by now. */

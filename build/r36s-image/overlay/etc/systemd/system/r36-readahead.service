@@ -1,0 +1,15 @@
+# Checked-against: usr/local/lib/r36/readahead.sh and readahead.py, home.sh (learns the list once the menu is up). 18 Dec 2026.
+[Unit]
+Description=R36 Games: the menu's files read into memory at power-on, beside udev and the film
+# (BOOT SPEED, the menu within 3 s of the loading screen: a cold menu start reads about 65 MB of node, skia, Mesa and the runtime from the
+# card; this reads the same parts first, so the menu's node finds them in memory. Nothing waits for it, and it waits for nothing: the
+# root is mounted read-write by the kernel line. DefaultDependencies=no keeps it out of basic.target's order.)
+DefaultDependencies=no
+ConditionPathExists=/var/cache/r36/readahead.list
+[Service]
+Type=oneshot
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
+ExecStart=/bin/sh /usr/local/lib/r36/readahead.sh
+[Install]
+WantedBy=multi-user.target

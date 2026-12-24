@@ -1,0 +1,11 @@
+RK915 Wi-Fi (the radio inside the R36 Ultra)
+
+The driver is GPL-2.0 (rk915-LICENSE.txt beside this file). build/build-rk915.sh builds it from
+https://github.com/AveyondFly/rk915 at commit e2fd61651c272aab7bd7e76ba05e5682d7c1d211 with the six patches in build/rk915-patches/.
+
+The chip also needs two firmware files. They are NOT in this repo and not on a card built from it:
+  rk915_fw.bin     sha256 f2d3a67176eaf06bce02a50ffc292c89c5f02fe33ba66daf18dec3389377e9e4
+  rk915_patch.bin  sha256 d63f8d62e0ae0d7b21fd7b031a6e8360bcf90b722516c7e1278ed72c2e62c275
+Their maker states no licence for them anywhere we found. The driver's GPL text does not say that it covers them. So we do not hand them out here.
+You can add your own copy, for your own console: build/rk915-firmware.sh takes them from the card that came with your console, or
+from the driver's public repo, and checks them against the two sums above.

@@ -1,0 +1,15 @@
+[Unit]
+Description=R36 Games: the setup the desktop app put on the card (BOOT/r36-setup.json): Wi-Fi, who plays, language, name; once, then the file is r36-setup.done without the password or PIN
+ConditionPathExists=/boot/firmware/r36-setup.json
+# (18 Dec 2026, boot speed: the menu within 3 s of the loading screen) DefaultDependencies=no: this unit is Before=r36-home, and with
+# the default ones it was also After=basic.target, so on every start, even when its condition skips it, the menu waited for basic.target
+# and with it r36-setup (about 4 s in qemu: r36-home started at 8.7 s, when r36-setup finished, not at 4.6 s when udev was up).
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target r36-home.service r36-wifi-import.service
+Wants=network-pre.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/r36/setup-import.py
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+{
+ "name": "BUMPER PARK",
+ "about": "Checked-against: kit/template (the starter, no shell, no online) and games/dustline (online through window.ultraNet only). The platform's proof game: the shared shell's standard menus, accounts, friends, 4-picture codes and kit/net snapshots, on the Ultra, the R36S and any browser.",
+ "tagline": "Bump your friends",
+ "rating": "everyone",
+ "kidSafe": true,
+ "multiplayer": {"min": 1, "max": 4, "modes": ["bump"], "sync": "snapshot", "test": "mp.test.mjs"},
+ "version": "1.0.8",
+ "color": "#2f9e44",
+ "query": "",
+ "playing": "#hud",
+ "lights": {"states": {"menu": "heartbeat", "play": "green", "bump": "white"}, "rules": [{"mode": "green"}]},
+ "test": {"keys": "wait:2 ENTER:0.1 wait:1 RIGHT:1 PAGEUP:1 LEFT:1 ESC:0.1 wait:1 ESC:0.1"}
+}

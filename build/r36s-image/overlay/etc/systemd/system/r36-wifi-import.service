@@ -1,0 +1,11 @@
+[Unit]
+Description=R36 Games: Wi-Fi set on the card by the desktop app (BOOT/r36-wifi.json), added once then the file removed
+ConditionPathExists=/boot/firmware/r36-wifi.json
+After=local-fs.target
+Before=network-pre.target
+Wants=network-pre.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/r36/wifi-import.py
+[Install]
+WantedBy=multi-user.target

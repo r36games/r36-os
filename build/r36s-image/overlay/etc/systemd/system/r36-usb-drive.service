@@ -1,0 +1,11 @@
+[Unit]
+Description=Games drive as a USB drive on a computer
+After=local-fs.target games.mount
+[Service]
+# (lazy start, 15 Dec 2026: waits up to 15 s for the menu to draw, /run/r36-menu-up from home.sh, so it never competes with the menu)
+ExecStartPre=-/usr/bin/timeout 15 /bin/sh -c "until [ -e /run/r36-menu-up ]; do sleep 0.1; done"
+ExecStart=/bin/bash /usr/local/lib/r36/usb-drive.sh
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

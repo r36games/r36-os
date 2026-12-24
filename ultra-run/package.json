@@ -1,0 +1,21 @@
+{
+ "name": "r36-games-os",
+ "version": "0.3.12",
+ "private": true,
+ "description": "Play web games (WebGL2) on small Linux handhelds with no browser",
+ "type": "module",
+ "license": "MPL-2.0",
+ "engines": {
+  "node": ">=22.15"
+ },
+ "scripts": {
+  "build": "bash native/build.sh",
+  "build:arm64": "bash native/build-arm64.sh",
+  "test": "bash ../build/rt-suite.sh .. ../work/tests",
+  "demo": "node ultra-run.mjs duskwing --site=games --window"
+ },
+ "dependencies": {
+  "@napi-rs/canvas": "1.2.1",
+  "linkedom": "0.18.15"
+ }
+}

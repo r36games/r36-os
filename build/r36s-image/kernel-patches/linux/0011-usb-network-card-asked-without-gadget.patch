@@ -1,0 +1,45 @@
+usb: gadget: u_ether: the cable's network card may be asked for its name while no gadget is behind it
+
+Checked-against: 6.12.79 and 6.12.81 drivers/usb/gadget/function/u_ether.c: this is the whole difference between the two, nothing of our own. 25 Dec 2026. From 6.12.78 on the card outlives the gadget;
+eth_get_drvinfo then reads a gadget that is not there (CVE-2026-31727, cured in 6.12.81). On the R36S udev asked in just that second, its worker died with the network lock in its hand, and no network
+question was answered until the next start. gether_disconnect lets go of the port first, under the lock. Shown before and after in the emulator with this kernel: crash at the first rebind, then 8 fine.
+
+--- a/drivers/usb/gadget/function/u_ether.c
++++ b/drivers/usb/gadget/function/u_ether.c
+@@ -112,8 +112,10 @@
+ 
+ 	strscpy(p->driver, "g_ether", sizeof(p->driver));
+ 	strscpy(p->version, UETH__VERSION, sizeof(p->version));
+-	strscpy(p->fw_version, dev->gadget->name, sizeof(p->fw_version));
+-	strscpy(p->bus_info, dev_name(&dev->gadget->dev), sizeof(p->bus_info));
++	if (dev->gadget) {
++		strscpy(p->fw_version, dev->gadget->name, sizeof(p->fw_version));
++		strscpy(p->bus_info, dev_name(&dev->gadget->dev), sizeof(p->bus_info));
++	}
+ }
+ 
+ /* REVISIT can also support:
+@@ -1222,6 +1224,11 @@
+ 
+ 	DBG(dev, "%s\n", __func__);
+ 
++	spin_lock(&dev->lock);
++	dev->port_usb = NULL;
++	link->is_suspend = false;
++	spin_unlock(&dev->lock);
++
+ 	netif_stop_queue(dev->net);
+ 	netif_carrier_off(dev->net);
+ 
+@@ -1259,11 +1266,6 @@
+ 	dev->header_len = 0;
+ 	dev->unwrap = NULL;
+ 	dev->wrap = NULL;
+-
+-	spin_lock(&dev->lock);
+-	dev->port_usb = NULL;
+-	link->is_suspend = false;
+-	spin_unlock(&dev->lock);
+ }
+ EXPORT_SYMBOL_GPL(gether_disconnect);
+ 

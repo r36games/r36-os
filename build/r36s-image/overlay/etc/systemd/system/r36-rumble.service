@@ -1,0 +1,10 @@
+[Unit]
+Description=R36 Games: find this console vibration motor (once per build and console; rumble.py)
+After=r36-keys.service r36-home.service
+[Service]
+# (20 Dec 2026: exec, with the wait inside it. As a oneshot its 20 s wait held multi-user.target back on every start)
+Type=exec
+Nice=10
+ExecStart=/bin/sh -c 'sleep 20; exec /usr/bin/python3 /usr/local/lib/r36/rumble.py detect'
+[Install]
+WantedBy=multi-user.target

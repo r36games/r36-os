@@ -1,0 +1,16 @@
+{
+ "name": "MULTIPLAYER",
+ "tagline": "Online, or Local (no internet)",
+ "order": 900,
+ "net": true,
+ "needsWifi": true,
+ "color": "#123a4a",
+ "genre": "Multiplayer",
+ "description": "Make a room for a game that plays together, or join one Local (no internet), Online, or by its 4-letter code. Everyone readies up, then every console starts the same game in the room.",
+ "controls": "D-PAD choose · A select · B back · Y refresh · X ready",
+ "query": "",
+ "about": "Checked-against: games/ultra-settings (a launcher tile that is the runtime's own screen) and ultra_net.mjs (window.ultraNet). The console's Multiplayer lobby; it shows on the menu on any console with a Wi-Fi radio (needsWifi, read by the launcher); nearby play needs no network.",
+ "audio": {
+  "bufferMs": 43
+ }
+}

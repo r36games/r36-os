@@ -1,0 +1,19 @@
+node_modules/
+out/
+dist/
+work/
+.cache/
+state/
+__pycache__/
+log.txt*
+# built from source by build/r36s-image/build-splash.sh
+/build/r36s-image/overlay/usr/local/bin/r36-landing
+/build/r36s-image/overlay/usr/local/bin/ultra-splash
+/build/r36s-image/overlay/usr/local/lib/r36/r36-memguard
+# built from source by build/build-rk915.sh
+*.ko
+# yours to add for your own console, never ours to hand out (build/rk915-firmware.sh)
+rk915_fw.bin
+rk915_patch.bin
+# keys never belong here
+*.pem

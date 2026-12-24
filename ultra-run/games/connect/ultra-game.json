@@ -1,0 +1,15 @@
+{
+ "name": "CONNECT",
+ "about": "Checked-against: games/together (rooms on Wi-Fi, no servers, no pairing) and games/ultra-settings (Wi-Fi and console settings, no home server). The Connect screen: finds home servers, hubs and the online core this device can reach, pairs with no typing (4 pictures confirmed on the server), picks who is playing and syncs, with steps and a real progress bar. Every name shown is the server's own.",
+ "tagline": "Your computer and friends",
+ "order": 5,
+ "connect": true,
+ "color": "#1c7ed6",
+ "rating": "everyone",
+ "kidSafe": true,
+ "query": "",
+ "playing": "#never",
+ "audio": {
+  "bufferMs": 43
+ }
+}

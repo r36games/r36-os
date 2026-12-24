@@ -1,0 +1,18 @@
+[Unit]
+Description=R36 Games: the store and update client on 127.0.0.1:8083 (ultra_store_client.mjs serve: game updates, OS bundle updates, play and crash reports)
+After=r36-home.service
+Wants=r36-home.service
+[Service]
+# (BOOT SPEED, 17 Dec 2026: waits up to 20 s for the menu to draw, /run/r36-menu-up, like Wi-Fi, the library and the USB drive. On the
+# 0.3.5 Ultra its node started in the same second as the menu's and shared the cores with the menu's start; the menu asks the store
+# with a 250 ms limit and draws without it, and the store syncs a few seconds later instead.)
+ExecStartPre=-/usr/bin/timeout 20 /bin/sh -c "until [ -e /run/r36-menu-up ]; do sleep 0.1; done"
+WorkingDirectory=/opt/r36
+# (20 Dec 2026: a 1 MB young memory. The start left up to 115 MB behind before the first tidy-up, 80 with it; the same speed, measured on the build computer)
+ExecStart=/opt/r36/node/bin/node --max-semi-space-size=1 /opt/r36/ultra_store_client.mjs serve
+Restart=always
+# (24 Dec 2026: 10 before. A fenced game asks this service for its account, so it is back sooner; not under 3, or five quick faults in ten seconds would make systemd give it up)
+RestartSec=3
+Nice=10
+[Install]
+WantedBy=multi-user.target

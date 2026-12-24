@@ -1,0 +1,11 @@
+[Unit]
+Description=R36 Games: board, memory, clocks
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Before=basic.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /usr/local/lib/r36/setup.sh
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,47 @@
+{
+  "id": "r36-ultra",
+  "name": "R36 Ultra",
+  "status": "works",
+  "screen": "720x720",
+  "slots": 1,
+  "clock_max_khz": 1008000,
+  "gpu_max_mhz": 480,
+  "thermal_c": [
+    90,
+    95
+  ],
+  "panels": [
+    "rk3326-gameconsole-r36ultra.dtb",
+    "rk3326-gameconsole-r36ultra-v2.dtb"
+  ],
+  "notes": "1512 MHz froze a unit; 1008 MHz gives the same frame rate as 1296 at 0.7 W less (measured 8 Dec 2026).",
+  "sound": {
+    "card": 0,
+    "codec": "rk817",
+    "module": "snd-soc-rk817",
+    "controls": [
+      "Playback Mux",
+      "Master Playback Volume"
+    ],
+    "about": "the card every program plays on (/etc/asound.conf hw:0,0); the codec module whose mixer the splash sound and r36-keys set; image-gate.sh checks it"
+  },
+  "charge_ua": 500000,
+  "power": {
+    "input_ua": 500000,
+    "input_min_uv": 4500000,
+    "critical_mv": 3350,
+    "empty_percent": 2,
+    "about": "0.3.6.2 (pmic.py): (0.3.10: 500 mA in and 500 mA to the battery, as the factory tree; 1.5 A each before) input limit over a 4.5 V floor held while running, the charger switched back on at every power off, the clean stop at empty_percent (the backstop: the runtime owns that power off, criticalBattery 2 %); the charging screen is ultra-charge (0.3.6.1, unchanged)"
+  },
+  "battery": {
+    "charge-full-design-microamp-hours": 3124000,
+    "voltage-max-design-microvolt": 4200000,
+    "voltage-min-design-microvolt": 3000000,
+    "about": "0.3.7: the gauge facts (battery-dtb.sh on every tree): as the R36S, 3124 mAh, 4.2 V max, 3.0 V min design (one reading at 3.3 V zeroed the rk817 gauge; the Ultra read 99 % at 3.93 V on 0.3.6.2)"
+  },
+  "rumble": {
+    "motor": true,
+    "gpio": "gpio0 RK_PB7 (gpio-15), rumble-gpio on rocknix-singleadc-joypad",
+    "about": "plain on/off motor, FF_RUMBLE on the pad (INPUT_FF_MEMLESS built in); measured 12 Dec 2026: a 400 ms effect held the line ~400 ms"
+  }
+}

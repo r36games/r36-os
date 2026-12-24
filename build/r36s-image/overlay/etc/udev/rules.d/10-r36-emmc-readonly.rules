@@ -1,0 +1,3 @@
+# The console's built-in storage (an eMMC, type MMC) is read only from the moment it appears, before anything else can reach it.
+# Nothing on this card mounts it; only the screen reader (panel_match.py) reads it, to learn which screen this console has.
+SUBSYSTEM=="block", KERNEL=="mmcblk*", ATTRS{type}=="MMC", ACTION=="add|change", RUN+="/usr/sbin/blockdev --setro /dev/%k", ENV{UDISKS_IGNORE}="1", ENV{SYSTEMD_READY}="0"

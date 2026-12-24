@@ -1,0 +1,239 @@
+px30: the processor's voltage row by the chip's own speed, timed at each start
+
+Checked-against: 6.12.79 drivers/cpufreq/cpufreq-dt-platdev.c (registers cpufreq-dt with no row named) and the maker's public method and numbers (PVTM ring at 408 MHz and
+1.0 V, 56 a degree from 40 C, lines at 50,000, 54,000 and 60,000). 23 Dec 2026. Every console ran at the poorest chip's voltage. One Ultra read grade 1: 1.125 V, not 1.175 V, at
+1008 MHz. The rows are in the board file (cpu-grade-dtb.sh). No row, no sensor or an odd reading: the plain voltage, as before. A chip under 5 C, or a start slower than 408 MHz, stays plain too. Kernel command line px30_cpu_grade.off=1 turns it off.
+
+diff -urN a/drivers/cpufreq/cpufreq-dt-platdev.c b/drivers/cpufreq/cpufreq-dt-platdev.c
+--- a/drivers/cpufreq/cpufreq-dt-platdev.c	2026-12-23 14:01:27.252288285 +1030
++++ b/drivers/cpufreq/cpufreq-dt-platdev.c	2026-12-23 14:01:27.252976890 +1030
+@@ -104,6 +104,10 @@
+  * platforms using "operating-points-v2" property.
+  */
+ static const struct of_device_id blocklist[] __initconst = {
++	/* px30-cpu-grade.c times the chip first, then registers cpufreq-dt itself */
++	{ .compatible = "rockchip,px30", },
++	{ .compatible = "rockchip,rk3326", },
++
+ 	{ .compatible = "allwinner,sun50i-h6", },
+ 	{ .compatible = "allwinner,sun50i-h616", },
+ 	{ .compatible = "allwinner,sun50i-h618", },
+diff -urN a/drivers/cpufreq/Makefile b/drivers/cpufreq/Makefile
+--- a/drivers/cpufreq/Makefile	2026-12-23 14:01:27.252261626 +1030
++++ b/drivers/cpufreq/Makefile	2026-12-23 14:01:27.252952540 +1030
+@@ -15,7 +15,7 @@
+ obj-$(CONFIG_CPU_FREQ_GOV_ATTR_SET)	+= cpufreq_governor_attr_set.o
+ 
+ obj-$(CONFIG_CPUFREQ_DT)		+= cpufreq-dt.o
+-obj-$(CONFIG_CPUFREQ_DT_PLATDEV)	+= cpufreq-dt-platdev.o
++obj-$(CONFIG_CPUFREQ_DT_PLATDEV)	+= cpufreq-dt-platdev.o px30-cpu-grade.o
+ 
+ # Traces
+ CFLAGS_amd-pstate-trace.o               := -I$(src)
+diff -urN a/drivers/cpufreq/px30-cpu-grade.c b/drivers/cpufreq/px30-cpu-grade.c
+--- /dev/null
++++ b/drivers/cpufreq/px30-cpu-grade.c
+@@ -0,0 +1,203 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * PX30 / RK3326: choose the processor's voltage row by the chip's own speed.
++ *
++ * Checked-against: drivers/cpufreq/cpufreq-dt-platdev.c (6.12.79: registers cpufreq-dt with no row chosen), and the public
++ * Rockchip method (PVTM, a ring of gates timed at 408 MHz and 1.0 V, corrected to 40 C). 23 Dec 2026, R36 Games OS.
++ *
++ * The board file may carry opp-microvolt-L1, -L2 and -L3 beside opp-microvolt. A chip that is timed as good enough uses its
++ * row; anything unexpected (no sensor, no answer, odd numbers) leaves the row unnamed, which is the plain opp-microvolt.
++ * cpufreq-dt is always registered at the end, whatever happened before it.
++ */
++#include <linux/clk.h>
++#include <linux/clk-provider.h>
++#include <linux/cpu.h>
++#include <linux/delay.h>
++#include <linux/err.h>
++#include <linux/init.h>
++#include <linux/mfd/syscon.h>
++#include <linux/moduleparam.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/pm_opp.h>
++#include <linux/regmap.h>
++#include <linux/regulator/consumer.h>
++#include <linux/sort.h>
++#include <linux/thermal.h>
++#include <linux/workqueue.h>
++#include <dt-bindings/clock/px30-cru.h>
++
++#define PVTM_CON	0x80
++#define PVTM_CYCLES	0x84
++#define PVTM_DONE	0x88
++#define PVTM_COUNT	0x8c
++#define HI(v, bits)	((v) | ((bits) << 16))
++#define SAMPLES		10
++#define TEMP_PROP	56	/* a degree, from 40 C */
++#define GUARD		500	/* counted off the ring, so a chip on a line takes the higher voltage */
++#define MEASURE_HZ	408000000UL
++#define MEASURE_UV	1000000
++#define COLD		5000	/* the maker gives a cold chip more voltage; we have no such rule, so a cold one stays plain */
++#define TRIES		50	/* x 20 ms: the regulator and the sensor may still be on their way */
++
++static int tries, grade = -1, ring, celsius;
++static bool off;
++module_param(off, bool, 0444);
++MODULE_PARM_DESC(off, "do not time the chip; every chip on the plain voltages");
++module_param(grade, int, 0444);
++module_param(ring, int, 0444);
++module_param(celsius, int, 0444);
++
++static void look(struct work_struct *w);
++static DECLARE_DELAYED_WORK(work, look);
++
++static int cmp(const void *a, const void *b)
++{
++	return *(const u32 *)a - *(const u32 *)b;
++}
++
++static int time_ring(struct regmap *grf)
++{
++	u32 v[SAMPLES], done;
++	int i, n = 0;
++
++	for (i = 0; i < SAMPLES; i++) {
++		regmap_write(grf, PVTM_CON, HI(0, BIT(0)));
++		regmap_write(grf, PVTM_CON, HI(BIT(1), BIT(1)));
++		regmap_write(grf, PVTM_CON, HI(0, GENMASK(3, 2)));
++		regmap_write(grf, PVTM_CYCLES, 24000);
++		regmap_write(grf, PVTM_CON, HI(BIT(0), BIT(0)));
++		if (!regmap_read_poll_timeout(grf, PVTM_DONE, done, done & 1, 100, 20000) &&
++		    !regmap_read(grf, PVTM_COUNT, &v[n]))
++			n++;
++	}
++	regmap_write(grf, PVTM_CON, HI(0, BIT(0)));
++	regmap_write(grf, PVTM_CON, HI(0, BIT(1)));
++	if (n < SAMPLES)
++		return -EIO;
++	sort(v, n, sizeof(v[0]), cmp, NULL);
++	if (v[n - 1] - v[0] > 1000)	/* the maker's own limit between readings */
++		return -ERANGE;
++	return v[n / 2];
++}
++
++/* -EPROBE_DEFER: something is not there yet. Otherwise the grade, or an error */
++static int measure(struct device *cpu)
++{
++	struct of_phandle_args gate = { .args_count = 1, .args = { SCLK_PVTM } };
++	struct thermal_zone_device *tz;
++	struct regulator *reg;
++	struct regmap *grf;
++	struct clk *clk, *pvtm;
++	unsigned long hz;
++	int uv, mc, after, ret, back;
++
++	tz = thermal_zone_get_zone_by_name("soc-thermal");
++	if (IS_ERR(tz) || thermal_zone_get_temp(tz, &mc))
++		return -EPROBE_DEFER;
++	grf = syscon_regmap_lookup_by_compatible("rockchip,px30-grf");
++	if (IS_ERR(grf))
++		return PTR_ERR(grf);
++	reg = regulator_get_optional(cpu, "cpu");
++	if (IS_ERR(reg))
++		return -EPROBE_DEFER;
++	clk = clk_get(cpu, NULL);
++	if (IS_ERR(clk)) {
++		ret = PTR_ERR(clk);
++		goto put_reg;
++	}
++	gate.np = of_find_compatible_node(NULL, NULL, "rockchip,px30-cru");
++	pvtm = of_clk_get_from_provider(&gate);
++	of_node_put(gate.np);
++	if (IS_ERR(pvtm)) {
++		ret = PTR_ERR(pvtm);
++		goto put_clk;
++	}
++	ret = clk_prepare_enable(pvtm);
++	if (ret)
++		goto put_pvtm;
++
++	hz = clk_get_rate(clk);
++	uv = regulator_get_voltage(reg);
++	/* never faster for the measuring: the voltage now may be too low for it */
++	if (uv <= 0 || hz < MEASURE_HZ) {
++		ret = -EINVAL;
++		goto gate_off;
++	}
++	/* slower first, then the voltage; back again in the other order */
++	ret = clk_set_rate(clk, MEASURE_HZ);
++	if (ret || clk_get_rate(clk) > MEASURE_HZ) {
++		ret = ret ?: -EINVAL;
++		goto clock_back;
++	}
++	ret = regulator_set_voltage(reg, MEASURE_UV, MEASURE_UV);
++	if (ret)
++		goto clock_back;
++	usleep_range(1000, 1500);
++	ret = time_ring(grf);
++	if (thermal_zone_get_temp(tz, &after))
++		ret = ret < 0 ? ret : -EIO;
++	else
++		mc = (mc + after) / 2;
++	back = regulator_set_voltage(reg, uv, uv);
++	if (back) {	/* stay slow: the old speed may need the old voltage */
++		pr_err("px30 grade: the voltage did not go back (%d)\n", back);
++		ret = back;
++		goto gate_off;
++	}
++	usleep_range(500, 800);
++clock_back:
++	clk_set_rate(clk, hz);
++	if (ret >= 0) {
++		celsius = mc / 1000;
++		if (mc < COLD || mc > 95000 || ret < 20000 || ret > 100000) {
++			ret = -ERANGE;
++		} else {
++			ring = ret - (mc / 1000 - 40) * TEMP_PROP;
++			ret = ring - GUARD;
++			ret = ret <= 50000 ? 0 : ret <= 54000 ? 1 : ret <= 60000 ? 2 : 3;
++		}
++	}
++gate_off:
++	clk_disable_unprepare(pvtm);
++put_pvtm:
++	clk_put(pvtm);
++put_clk:
++	clk_put(clk);
++put_reg:
++	regulator_put(reg);	/* our request goes with it: cpufreq-dt asks afresh */
++	return ret;
++}
++
++static void look(struct work_struct *w)
++{
++	static const char * const rows[] = { NULL, "L1", "L2", "L3" };
++	struct device *cpu = get_cpu_device(0);
++	int ret = off ? -ECANCELED : cpu ? measure(cpu) : -ENODEV;
++
++	if (ret == -EPROBE_DEFER && ++tries < TRIES) {
++		schedule_delayed_work(&work, msecs_to_jiffies(20));
++		return;
++	}
++	if (ret > 0) {
++		int token = dev_pm_opp_set_prop_name(cpu, rows[ret]);
++
++		if (token < 0)
++			ret = token;	/* the plain row */
++	}
++	grade = ret < 0 ? 0 : ret;
++	if (ret < 0)
++		pr_info("px30 grade: plain voltages (%d)\n", ret);
++	else
++		pr_info("px30 grade: %d, ring %d at %d C\n", grade, ring, celsius);
++	platform_device_register_simple("cpufreq-dt", -1, NULL, 0);
++}
++
++static int __init px30_grade_init(void)
++{
++	if (!of_machine_is_compatible("rockchip,px30") && !of_machine_is_compatible("rockchip,rk3326"))
++		return 0;
++	schedule_delayed_work(&work, 0);
++	return 0;
++}
++late_initcall(px30_grade_init);

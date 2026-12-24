@@ -1,0 +1,411 @@
+{
+ "version": 2,
+ "doc": "Vehicle sound classes. Every recording set a rig plays carries one; a vehicle module carries one; the rig and the pass check refuse a set whose class is not the vehicle's (a car engine never goes on a jet ski). One list, used by kit/modules/*-rig and the audio-match pass. Add a class here, never in a game. Version 2 (15 Dec): the one sound class table. Each vehicle class carries its library tag words (a recording whose tags or id hold one is that class; a child class also counts as its parent, car-v8 is a car) and the game words that say a game is that vehicle; the audio-match standard item reads this file (engine/<class>, plus the other groups below), never its own table.",
+ "classes": [
+  {
+   "id": "car-v8",
+   "doc": "car, V8 (cross-plane or flat-plane), blown or not",
+   "parent": "car",
+   "words": [
+    "v8",
+    "muscle",
+    "ls1"
+   ],
+   "game_words": [
+    "v8",
+    "muscle car"
+   ]
+  },
+  {
+   "id": "car-i6",
+   "doc": "car, inline six or V6, turbo or not",
+   "parent": "car",
+   "words": [
+    "r34",
+    "r33",
+    "jzx",
+    "laurel",
+    "cefiro",
+    "rb26",
+    "rb25",
+    "onejz",
+    "1jz",
+    "2jz",
+    "i6",
+    "inline6",
+    "straight6"
+   ]
+  },
+  {
+   "id": "car-i4",
+   "doc": "car, four cylinder or smaller",
+   "parent": "car",
+   "words": [
+    "i4",
+    "inline4",
+    "4cyl",
+    "four-cylinder"
+   ]
+  },
+  {
+   "id": "rotary",
+   "doc": "car, Wankel rotary",
+   "parent": "car",
+   "words": [
+    "rotary",
+    "wankel",
+    "13b",
+    "20b",
+    "rx7",
+    "rx-7"
+   ]
+  },
+  {
+   "id": "bike",
+   "doc": "motorcycle, quad, enduro, scooter",
+   "words": [
+    "motorbike",
+    "motorcycle",
+    "dirtbike",
+    "scooter",
+    "moped"
+   ],
+   "game_words": [
+    "motorbike",
+    "motorcycle",
+    "dirt bike",
+    "motocross",
+    "scooter"
+   ]
+  },
+  {
+   "id": "jetski",
+   "doc": "personal watercraft, jet pump",
+   "words": [
+    "jetski",
+    "jet-ski",
+    "pwc",
+    "seadoo",
+    "sea-doo",
+    "watercraft",
+    "waverunner"
+   ],
+   "game_words": [
+    "jet ski",
+    "jet-ski",
+    "jetski",
+    "pwc",
+    "personal watercraft",
+    "water racing",
+    "wave runner"
+   ]
+  },
+  {
+   "id": "boat",
+   "doc": "outboard, inboard, dinghy, trawler",
+   "words": [
+    "boat",
+    "outboard",
+    "dinghy",
+    "speedboat",
+    "boating"
+   ],
+   "game_words": [
+    "speedboat",
+    "powerboat",
+    "outboard",
+    "boat racing"
+   ]
+  },
+  {
+   "id": "jet",
+   "doc": "jet aircraft, turbine",
+   "words": [
+    "jet",
+    "turbine",
+    "jetengine",
+    "afterburner"
+   ],
+   "game_words": [
+    "jet fighter",
+    "fighter jet",
+    "dogfight"
+   ]
+  },
+  {
+   "id": "prop-plane",
+   "doc": "piston propeller aircraft",
+   "words": [
+    "prop",
+    "propeller",
+    "plane",
+    "aircraft",
+    "cessna",
+    "warbird"
+   ],
+   "game_words": [
+    "prop plane",
+    "biplane",
+    "warbird",
+    "bush plane"
+   ]
+  },
+  {
+   "id": "helicopter",
+   "doc": "rotorcraft",
+   "words": [
+    "helicopter",
+    "heli",
+    "rotor"
+   ],
+   "game_words": [
+    "helicopter"
+   ]
+  },
+  {
+   "id": "truck",
+   "doc": "diesel truck, ute, bus, road train",
+   "words": [
+    "truck",
+    "diesel",
+    "lorry",
+    "bus"
+   ],
+   "game_words": [
+    "truck",
+    "big rig",
+    "lorry"
+   ]
+  },
+  {
+   "id": "train",
+   "doc": "train, tram, locomotive",
+   "words": [
+    "train",
+    "tram",
+    "locomotive"
+   ]
+  },
+  {
+   "id": "kart",
+   "doc": "go-kart, small single",
+   "words": [
+    "kart",
+    "gokart",
+    "go-kart"
+   ],
+   "game_words": [
+    "kart"
+   ]
+  },
+  {
+   "id": "rc",
+   "doc": "radio control car, drone, toy motor",
+   "words": [
+    "rc",
+    "drone",
+    "toycar",
+    "rccar"
+   ]
+  }
+ ],
+ "parents": {
+  "car": {
+   "doc": "any car engine (a recording tagged only car)",
+   "words": [
+    "car",
+    "cars",
+    "sedan",
+    "coupe",
+    "hatch",
+    "e30"
+   ],
+   "game_words": [
+    "drift",
+    "rally",
+    "street racing",
+    "car racing",
+    "touge",
+    "muscle car",
+    "racing car"
+   ]
+  }
+ },
+ "aliases": {
+  "engine/pwc": "engine/jetski",
+  "engine/motorbike": "engine/bike"
+ },
+ "exclusive": [
+  "engine",
+  "surface",
+  "weapon"
+ ],
+ "groups": {
+  "surface/gravel": [
+   "gravel"
+  ],
+  "surface/tarmac": [
+   "tarmac",
+   "asphalt",
+   "road"
+  ],
+  "surface/water": [
+   "water",
+   "splash",
+   "wave",
+   "waves",
+   "surf",
+   "sea",
+   "oceanwaves",
+   "waterlapping"
+  ],
+  "surface/snow": [
+   "snow",
+   "ice"
+  ],
+  "surface/dirt": [
+   "dirt",
+   "mud"
+  ],
+  "surface/sand": [
+   "sand",
+   "beach"
+  ],
+  "surface/grass": [
+   "grass"
+  ],
+  "surface/wood": [
+   "wood",
+   "wooden"
+  ],
+  "surface/metal": [
+   "metal",
+   "steel"
+  ],
+  "surface/concrete": [
+   "concrete",
+   "stone"
+  ],
+  "weapon/pistol": [
+   "pistol",
+   "handgun",
+   "revolver"
+  ],
+  "weapon/rifle": [
+   "rifle",
+   "smg",
+   "assault",
+   "carbine",
+   "sniper"
+  ],
+  "weapon/shotgun": [
+   "shotgun"
+  ],
+  "weapon/laser": [
+   "laser",
+   "blaster",
+   "plasma"
+  ],
+  "weapon/explosion": [
+   "explosion",
+   "rocket",
+   "grenade",
+   "blast"
+  ],
+  "weapon/melee": [
+   "sword",
+   "punch",
+   "blade",
+   "melee"
+  ],
+  "weapon/bow": [
+   "bow",
+   "arrow"
+  ],
+  "fx/ui": [
+   "ui",
+   "click",
+   "interface",
+   "menu",
+   "uiclick",
+   "notification",
+   "coin",
+   "chime"
+  ],
+  "fx/music": [
+   "music",
+   "jingle",
+   "jingles",
+   "suno"
+  ],
+  "fx/ambience": [
+   "ambience",
+   "amb",
+   "wind",
+   "rain",
+   "birds",
+   "crowd",
+   "city",
+   "forest"
+  ],
+  "fx/crowd": [
+   "crowd",
+   "cheer"
+  ],
+  "fx/whoosh": [
+   "whoosh",
+   "swish",
+   "whooshes"
+  ],
+  "fx/impact": [
+   "impact",
+   "impacts",
+   "hit",
+   "thud",
+   "crash",
+   "impactmetal"
+  ],
+  "fx/footstep": [
+   "footstep",
+   "footsteps",
+   "step",
+   "walk",
+   "run"
+  ],
+  "fx/voice": [
+   "voice"
+  ],
+  "fx/skid": [
+   "skid",
+   "squeal",
+   "tyre"
+  ],
+  "fx/bell": [
+   "bell",
+   "bells",
+   "doorbell",
+   "bellbig",
+   "belltreeup",
+   "belltreedown",
+   "tubular"
+  ],
+  "fx/foley": [
+   "drag",
+   "dragged",
+   "dragging",
+   "scrape",
+   "scraping",
+   "squeak",
+   "squeaky",
+   "squeeze",
+   "squelch",
+   "handling"
+  ],
+  "foley/cloth": [
+   "cloth",
+   "fabric",
+   "clothing",
+   "clothes"
+  ]
+ }
+}

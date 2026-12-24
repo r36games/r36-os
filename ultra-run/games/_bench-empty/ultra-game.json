@@ -1,0 +1,7 @@
+{
+ "name": "Bench: empty frame",
+ "about": "Checked-against: games/demo/ultra-game.json (a game written for ultra-run). OS 0.3.8 devkit bench: the floor of a frame on this console, a clear and the swap only, no scene, no draw calls; run with POST /v1/launch {\"id\": \"_bench-empty\", \"seconds\": 20}. Not on the menu.",
+ "menu": false,
+ "version": "1",
+ "query": "fps=60"
+}

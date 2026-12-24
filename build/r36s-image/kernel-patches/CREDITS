@@ -1,0 +1,17 @@
+Kernel patches for the R36 Games card kernel (Linux 6.12.79, GPL-2.0). build-boot.sh applies linux/ after the
+ROCKNIX series and the generic-dsi panel driver, joypad/ after ROCKNIX's rocknix-joypad patches, and optional/
+only with GPU_OPP=andr36oid.
+
+Ported from andr36oid
+  Source:  https://github.com/andr36oid/kernel (GPL-2.0), an Android kernel for R36S-family consoles, 5.10,
+           based on dArkOSen.
+  Authors: andr36oid, with djparentx (dArkOSen). Thank you both.
+  Ported 16 Dec 2026, rewritten for the mainline drivers this kernel uses:
+    linux/0001-px30-gpu-energy-model.patch            idea from 1e8e71e4 (GPU power table for thermal)
+    linux/0002-panel-generic-dsi-start-retry.patch    idea from 341e2ea1 (panel start retry)
+    joypad/0001-stick-centre-median.patch            idea from ba9adf12 (stick centre read with care)
+    optional/0001-px30-andr36oid-gpu-dmc-steps.patch from rk3326-r36s-android.dtsi (GPU 520 MHz at 1.15 V,
+                                                     low GPU and memory steps dropped); off by default
+
+From the Linux kernel itself (GPL-2.0), taken early
+  linux/0011-usb-network-card-asked-without-gadget.patch   drivers/usb/gadget/function/u_ether.c as in 6.12.81 (CVE-2026-31727). It goes when the kernel moves to 6.12.81 or later.

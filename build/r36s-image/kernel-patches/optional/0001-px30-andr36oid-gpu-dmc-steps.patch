@@ -1,0 +1,52 @@
+px30 OPTIONAL (off by default; build-boot.sh applies it only with GPU_OPP=andr36oid): andr36oid GPU and memory steps
+(rk3326-r36s-android.dtsi): GPU 200 and 300 MHz dropped, 520 MHz at 1.15 V; memory 194, 328, 450 MHz dropped.
+NOTE: on mainline clocks 520 MHz cannot be made: the GPU clock comes from gpll 1200, usb480m 480 or npll 1188 MHz
+by a whole divider, so the 520 step runs at 480 MHz (measured on test7: devfreq max 480000000). Lead decides after an on-device result.
+
+Ported from andr36oid (github.com/andr36oid/kernel, GPL-2.0, by andr36oid with djparentx; dArkOSen-based 5.10) to the R36 Games 6.12.79 card kernel.
+
+--- a/arch/arm64/boot/dts/rockchip/px30.dtsi
++++ b/arch/arm64/boot/dts/rockchip/px30.dtsi
+@@ -361,18 +361,6 @@
+ 
+ 	dmc_opp_table: dmc_opp_table {
+ 		compatible = "operating-points-v2";
+-		opp-194000000 {
+-			opp-hz = /bits/ 64 <194000000>;
+-			opp-microvolt = <950000>;
+-		};
+-		opp-328000000 {
+-			opp-hz = /bits/ 64 <328000000>;
+-			opp-microvolt = <950000>;
+-		};
+-		opp-450000000 {
+-			opp-hz = /bits/ 64 <450000000>;
+-			opp-microvolt = <950000>;
+-		};
+ 		opp-528000000 {
+ 			opp-hz = /bits/ 64 <528000000>;
+ 			opp-microvolt = <975000>;
+@@ -1102,14 +1090,6 @@
+ 	gpu_opp_table: opp-table-1 {
+ 		compatible = "operating-points-v2";
+ 
+-		opp-200000000 {
+-			opp-hz = /bits/ 64 <200000000>;
+-			opp-microvolt = <950000 950000 1350000>;
+-		};
+-		opp-300000000 {
+-			opp-hz = /bits/ 64 <300000000>;
+-			opp-microvolt = <975000 975000 1350000>;
+-		};
+ 		opp-400000000 {
+ 			opp-hz = /bits/ 64 <400000000>;
+ 			opp-microvolt = <1050000 1050000 1350000>;
+@@ -1120,7 +1100,7 @@
+ 		};
+ 		opp-520000000 {
+ 			opp-hz = /bits/ 64 <520000000>;
+-			opp-microvolt = <1175000 1175000 1350000>;
++			opp-microvolt = <1150000 1150000 1350000>;
+ 		};
+ 	};
+ 

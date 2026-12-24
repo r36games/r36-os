@@ -1,0 +1,30 @@
+mfd: rk8xx: the RK817's sound wakes quiet
+
+Checked-against: Linux 6.12.79 drivers/mfd/rk8xx-core.c (rk817_pre_init_reg writes 0x00, 0 dB, its loudest, twice) and rk817_codec.c (0xff is -95 dB). 20 Dec 2026, 0.3.10.
+Written for R36 Games OS. NOT yet compiled or tried on a console. Our own program sets the player's level a few seconds into the start; until then, or if it never runs, nothing can be played at the loudest.
+
+--- a/drivers/mfd/rk8xx-core.c
++++ b/drivers/mfd/rk8xx-core.c
+@@ -212,8 +212,9 @@
+ 	{ RK817_CODEC_ADAC_CFG0, MASK_ALL, 0x00 },
+ 	{ RK817_CODEC_ADAC_CFG1, MASK_ALL, 0x07 },
+ 	{ RK817_CODEC_DDAC_POPD_DACST, MASK_ALL, 0x82 },
+-	{ RK817_CODEC_DDAC_VOLL, MASK_ALL, 0x00 },
+-	{ RK817_CODEC_DDAC_VOLR, MASK_ALL, 0x00 },
++	/* R36: wakes quiet (-36 dB), not at its loudest (0x00): a program sets the level, once it runs */
++	{ RK817_CODEC_DDAC_VOLL, MASK_ALL, 0x60 },
++	{ RK817_CODEC_DDAC_VOLR, MASK_ALL, 0x60 },
+ 	{ RK817_CODEC_DDAC_SR_LMT0, MASK_ALL, 0x00 },
+ 	{ RK817_CODEC_DDAC_LMT1, MASK_ALL, 0x00 },
+ 	{ RK817_CODEC_DDAC_LMT2, MASK_ALL, 0x00 },
+@@ -231,8 +232,8 @@
+ 	{ RK817_CODEC_ADAC_CFG0, MASK_ALL, 0x00 },
+ 	{ RK817_CODEC_ADAC_CFG1, MASK_ALL, 0x07 },
+ 	{ RK817_CODEC_DDAC_POPD_DACST, MASK_ALL, 0x82 },
+-	{ RK817_CODEC_DDAC_VOLL, MASK_ALL, 0x00 },
+-	{ RK817_CODEC_DDAC_VOLR, MASK_ALL, 0x00 },
++	{ RK817_CODEC_DDAC_VOLL, MASK_ALL, 0x60 },
++	{ RK817_CODEC_DDAC_VOLR, MASK_ALL, 0x60 },
+ 	{ RK817_CODEC_DDAC_SR_LMT0, MASK_ALL, 0x00 },
+ 	{ RK817_CODEC_DDAC_LMT1, MASK_ALL, 0x00 },
+ 	{ RK817_CODEC_DDAC_LMT2, MASK_ALL, 0x00 },

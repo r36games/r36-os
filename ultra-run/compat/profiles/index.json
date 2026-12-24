@@ -1,0 +1,1262 @@
+[
+{
+"id": "aislpc-k36s",
+"model": "AISLPC K36S",
+"compatible": [
+"aislpc,k36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "aislpc-r36t",
+"model": "AISLPC R36T",
+"compatible": [
+"aislpc,r36t",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "aislpc-r36tmax",
+"model": "AISLPC R36TMax",
+"compatible": [
+"aislpc,r36tmax",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "anbernic-rg351m",
+"model": "Anbernic RG351M",
+"compatible": [
+"anbernic,rg351m",
+"rockchip,rk3326"
+],
+"landscape": [
+480,
+320
+],
+"rotation": 270,
+"max_hz": 60.0,
+"sticks": null,
+"verified": false
+},
+{
+"id": "anbernic-rg351mp",
+"model": "Anbernic RG351MP",
+"compatible": [
+"anbernic,rg351mp",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "anbernic-rg351v-panel2",
+"model": "Anbernic RG351V",
+"compatible": [
+"anbernic,rg351v",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "anbernic-rg351v",
+"model": "Anbernic RG351V",
+"compatible": [
+"anbernic,rg351v",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": null,
+"verified": false
+},
+{
+"id": "batlexp-g350",
+"model": "BatleXP G350",
+"compatible": [
+"batlexp,g350",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "diium-d007",
+"model": "Diium D007",
+"compatible": [
+"diium,d007",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "diium-dr28s",
+"model": "Diium D-R28S",
+"compatible": [
+"diium,dr28s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 270,
+"max_hz": 120.0,
+"sticks": 0,
+"verified": false
+},
+{
+"id": "gameconsole-eeclone",
+"model": "Generic EE clone",
+"compatible": [
+"gameconsole,eeclone",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-hg36",
+"model": "Game Console HG36",
+"compatible": [
+"gameconsole,hg36",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-k36",
+"model": "Game Console K36",
+"compatible": [
+"gameconsole,hg36",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r33s",
+"model": "Game Console R33S",
+"compatible": [
+"gameconsole,r33s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 0,
+"verified": false
+},
+{
+"id": "gameconsole-r36s-panel2",
+"model": "Game Console R36S Panel2",
+"compatible": [
+"gameconsole,r35s",
+"gameconsole,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r36s-panel3",
+"model": "Game Console R36S Panel3",
+"compatible": [
+"gameconsole,r35s",
+"gameconsole,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r36s-panel4",
+"model": "Game Console R36S Panel4",
+"compatible": [
+"gameconsole,r35s",
+"gameconsole,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 60.03,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r36s",
+"model": "Game Console R36S Panel1",
+"compatible": [
+"gameconsole,r35s",
+"gameconsole,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r36splus",
+"model": "Game Console R36sPlus",
+"compatible": [
+"gameconsole,r36splus",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r36ultra-v2",
+"model": "Game Console R36Ultra V2",
+"compatible": [
+"gameconsole,r36u",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r36ultra",
+"model": "Game Console R36Ultra",
+"compatible": [
+"gameconsole,r36u",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": true
+},
+{
+"id": "gameconsole-r36ultrax",
+"model": "Game Console R36Ultra X",
+"compatible": [
+"gameconsole,r36ux",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r36xxpromax",
+"model": "Game Console R45H",
+"compatible": [
+"gameconsole,r45h",
+"gameconsole,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r40s",
+"model": "Game Console R40S",
+"compatible": [
+"gameconsole,r40s",
+"rockchip,rk3326"
+],
+"landscape": [
+800,
+480
+],
+"rotation": 270,
+"max_hz": 58.07,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r40xx",
+"model": "Game Console R40XX",
+"compatible": [
+"gameconsole,r35s",
+"gameconsole,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r40xxpromax",
+"model": "Game Console R40XX ProMax",
+"compatible": [
+"gameconsole,r45h",
+"gameconsole,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r45h",
+"model": "Game Console R45H",
+"compatible": [
+"gameconsole,r45h",
+"gameconsole,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r46h",
+"model": "Game Console R46H",
+"compatible": [
+"gameconsole,r45h",
+"gameconsole,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r50h",
+"model": "Game Console R50H",
+"compatible": [
+"gameconsole,r50h",
+"gameconsole,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+1280,
+720
+],
+"rotation": 270,
+"max_hz": 60.01,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-r50s",
+"model": "Game Console R50S",
+"compatible": [
+"gameconsole,r35s",
+"gameconsole,r36s",
+"gameconsole,r50s",
+"rockchip,rk3326"
+],
+"landscape": [
+854,
+480
+],
+"rotation": 270,
+"max_hz": 60.02,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-rg36",
+"model": "Game Console RG36",
+"compatible": [
+"gameconsole,rg36",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 60.05,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-rx6h",
+"model": "Game Console RX6H",
+"compatible": [
+"gameconsole,rx6h",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-t16max",
+"model": "Game Console T16Max",
+"compatible": [
+"xifan,t16Max",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-u8-v2",
+"model": "Game Console U8",
+"compatible": [
+"gameconsole,u8",
+"rockchip,rk3326"
+],
+"landscape": [
+800,
+480
+],
+"rotation": 270,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-u8",
+"model": "Game Console U8",
+"compatible": [
+"gameconsole,u8",
+"rockchip,rk3326"
+],
+"landscape": [
+800,
+480
+],
+"rotation": 270,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameconsole-xgb36",
+"model": "Game Console XGB36",
+"compatible": [
+"gameconsole,xgb36",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gameforce-chi",
+"model": "GameForce Chi",
+"compatible": [
+"gameforce,chi",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": null,
+"verified": false
+},
+{
+"id": "gamemt-e6",
+"model": "GameMT E6",
+"compatible": [
+"gmmt,e6",
+"rockchip,rk3326"
+],
+"landscape": [
+854,
+480
+],
+"rotation": 90,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "gusgu-h7",
+"model": "GUSGU H7",
+"compatible": [
+"gameconsole,h7",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "magicx-xu-mini-m",
+"model": "MagicX XU Mini M",
+"compatible": [
+"magicx,xu-mini-m",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 90,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "magicx-xu10",
+"model": "MagicX XU10",
+"compatible": [
+"magicx,xu10",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "odroid-go2-v11",
+"model": "ODROID-GO Advance Black Edition",
+"compatible": [
+"hardkernel,rk3326-odroid-go2-v11",
+"rockchip,rk3326"
+],
+"landscape": [
+480,
+320
+],
+"rotation": 270,
+"max_hz": 60.0,
+"sticks": 1,
+"verified": false
+},
+{
+"id": "odroid-go2",
+"model": "ODROID-GO Advance",
+"compatible": [
+"hardkernel,rk3326-odroid-go2",
+"rockchip,rk3326"
+],
+"landscape": [
+480,
+320
+],
+"rotation": 270,
+"max_hz": 60.0,
+"sticks": 1,
+"verified": false
+},
+{
+"id": "odroid-go3",
+"model": "ODROID-GO Super",
+"compatible": [
+"hardkernel,rk3326-odroid-go3",
+"rockchip,rk3326"
+],
+"landscape": [
+854,
+480
+],
+"rotation": 270,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "portablegame-a10mini-v4",
+"model": "YMC A10Mini V4",
+"compatible": [
+"gameconsole,a10min",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+540
+],
+"rotation": 180,
+"max_hz": 120.0,
+"sticks": 0,
+"verified": false
+},
+{
+"id": "portablegame-a10mini",
+"model": "YMC A10Mini",
+"compatible": [
+"gameconsole,a10min",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 60.06,
+"sticks": 0,
+"verified": false
+},
+{
+"id": "powkiddy-rgb10",
+"model": "Powkiddy RGB10",
+"compatible": [
+"powkiddy,rk3326-rgb10",
+"rockchip,rk3326"
+],
+"landscape": [
+480,
+320
+],
+"rotation": 270,
+"max_hz": 60.0,
+"sticks": 1,
+"verified": false
+},
+{
+"id": "powkiddy-rgb10max1",
+"model": "Powkiddy RGB10 Max 1",
+"compatible": [
+"powkiddy,rgb10max1",
+"rockchip,rk3326"
+],
+"landscape": [
+854,
+480
+],
+"rotation": 270,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "powkiddy-rgb10max2",
+"model": "Powkiddy RGB10 Max 2",
+"compatible": [
+"powkiddy,rgb10max2",
+"rockchip,rk3326"
+],
+"landscape": [
+854,
+480
+],
+"rotation": 270,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "powkiddy-rgb10s",
+"model": "Powkiddy RGB10S",
+"compatible": [
+"powkiddy,rgb10s",
+"rockchip,rk3326"
+],
+"landscape": [
+480,
+320
+],
+"rotation": 270,
+"max_hz": 60.0,
+"sticks": 1,
+"verified": false
+},
+{
+"id": "powkiddy-rgb10x",
+"model": "Powkiddy RGB10X",
+"compatible": [
+"powkiddy,rk3326-rgb10x",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "powkiddy-rgb20s",
+"model": "Powkiddy RGB20S",
+"compatible": [
+"powkiddy,rgb20s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "powkiddy-rgbv10",
+"model": "Powkiddy RGBV10",
+"compatible": [
+"powkiddy,rgbv10",
+"rockchip,rk3326"
+],
+"landscape": [
+480,
+320
+],
+"rotation": 270,
+"max_hz": 60.0,
+"sticks": 1,
+"verified": false
+},
+{
+"id": "r36s-sauce-panel1",
+"model": "Sauce R36s Panel1",
+"compatible": [
+"sauce,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "r36s-sauce-panel2",
+"model": "Sauce R36s Panel2",
+"compatible": [
+"sauce,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "r36s-sauce-panel3",
+"model": "Sauce R36s Panel3",
+"compatible": [
+"sauce,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 59.97,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "r36s-sauce-panel4",
+"model": "Sauce R36s Panel4",
+"compatible": [
+"sauce,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "r36s-type2-with-amplifier",
+"model": "Clone R36s Type 2 With Amplifier",
+"compatible": [
+"xifan,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "r36s-type2-without-amplifier",
+"model": "Clone R36s Type 2 Without Amplifier",
+"compatible": [
+"g28,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "r36s-type3-panel1",
+"model": "Clone R36s Type 3 Panel1",
+"compatible": [
+"v20,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "r36s-type3-panel2",
+"model": "Clone R36s Type 3 Panel2",
+"compatible": [
+"v20,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "r36s-type4",
+"model": "Clone R36s Type 4",
+"compatible": [
+"typec,r36s",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-dc35v",
+"model": "XiFan DC35V",
+"compatible": [
+"xifan,dc35v",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-dc40v",
+"model": "XiFan DC40V",
+"compatible": [
+"xifan,dc40v",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-dc45v",
+"model": "XiFan DC45V",
+"compatible": [
+"xifan,dc45v",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-mini40",
+"model": "XiFan Mini40",
+"compatible": [
+"xifan,mini40",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-mymini",
+"model": "XiFan MyMini",
+"compatible": [
+"xifan,mymini",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-r36max",
+"model": "XiFan R36Max",
+"compatible": [
+"xifan,r36Max",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-r36max2",
+"model": "XiFan R36Max2",
+"compatible": [
+"xifan,r36max2",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-r36pro",
+"model": "XiFan R36Pro",
+"compatible": [
+"xifan,r36pro",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-rf35h",
+"model": "XiFan RF35H",
+"compatible": [
+"xifan,rf35h",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-rf40h",
+"model": "XiFan RF40H",
+"compatible": [
+"xifan,rf40h",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-rf45v",
+"model": "XiFan RF45V",
+"compatible": [
+"xifan,rf45v",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-xf28",
+"model": "XiFan XF28",
+"compatible": [
+"xifan,xf28",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 90,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-xf35h",
+"model": "XiFan XF35H",
+"compatible": [
+"xifan,xf35h",
+"rockchip,rk3326"
+],
+"landscape": [
+640,
+480
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-xf40h",
+"model": "XiFan XF40H",
+"compatible": [
+"xifan,xf40h",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-xf40v",
+"model": "XiFan XF40V",
+"compatible": [
+"xifan,xf40v",
+"rockchip,rk3326"
+],
+"landscape": [
+720,
+720
+],
+"rotation": 0,
+"max_hz": 120.0,
+"sticks": 2,
+"verified": false
+},
+{
+"id": "xifan-xf45v",
+"model": "XiFan XF45V",
+"compatible": [
+"xifan,xf45v",
+"rockchip,rk3326"
+],
+"landscape": [
+1024,
+768
+],
+"rotation": 0,
+"max_hz": 60.0,
+"sticks": 2,
+"verified": false
+}
+]

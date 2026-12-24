@@ -1,0 +1,13 @@
+# Checked-against: r36-boot-mark.service (the earliest a file can reach BOOT), r36-kernel.sh. Test cards with a measuring kernel only
+[Unit]
+Description=R36 Games test card: the usual kernel is the next one to start
+DefaultDependencies=no
+RequiresMountsFor=/boot/firmware
+After=boot-firmware.mount
+Before=sysinit.target
+ConditionPathIsMountPoint=/boot/firmware
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/r36-kernel back
+[Install]
+WantedBy=sysinit.target

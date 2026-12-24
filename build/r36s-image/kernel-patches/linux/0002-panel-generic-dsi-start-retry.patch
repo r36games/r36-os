@@ -1,0 +1,54 @@
+panel-generic-dsi: retry a failed panel start once from a clean power-off (andr36oid 341e2ea1)
+
+Ported from andr36oid (github.com/andr36oid/kernel, GPL-2.0, by andr36oid with djparentx; dArkOSen-based 5.10) to the R36 Games 6.12.79 card kernel.
+
+--- a/drivers/gpu/drm/panel/panel-generic-dsi.c
++++ b/drivers/gpu/drm/panel/panel-generic-dsi.c
+@@ -430,7 +430,7 @@
+     return 0;
+ }
+ 
+-static int generic_panel_prepare(struct drm_panel *panel)
++static int generic_panel_prepare_once(struct drm_panel *panel)
+ {
+     struct generic_panel *ctx = panel_to_generic_panel(panel);
+     struct mipi_dsi_device *dsi = to_mipi_dsi_device(ctx->dev);
+@@ -488,12 +488,38 @@
+     return 0;
+ 
+ disable_iovcc:
++    /* leave the panel fully off (held in reset, enable low) so a retry starts clean */
++    if (ctx->enable_gpio) { gpiod_set_value_cansleep(ctx->enable_gpio, 0); }
++    gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+     regulator_disable(ctx->iovcc);
+ disable_vdd:
+     regulator_disable(ctx->vdd);
+     return ret;
+ }
+ 
++/*
++ * A panel whose first start fails (an init command not acknowledged, a supply slow to settle)
++ * stayed black until the next full screen-on. Try the whole power-up and init once more from a
++ * clean power-off before giving up; a later screen-on still retries as before.
++ * After andr36oid (github.com/andr36oid/kernel 341e2ea1, panel start retry).
++ */
++static int generic_panel_prepare(struct drm_panel *panel)
++{
++    struct generic_panel *ctx = panel_to_generic_panel(panel);
++    int attempt, ret = 0;
++
++    for (attempt = 0; attempt < 2; attempt++) {
++        ret = generic_panel_prepare_once(panel);
++        if (!ret)
++            return 0;
++        dev_warn(ctx->dev, "panel start attempt %d failed (%d)%s\n", attempt + 1, ret,
++                 attempt ? "; a later screen-on will try again" : "; powering off and trying again");
++        if (!attempt)
++            msleep(120);
++    }
++    return ret;
++}
++
+ /* drm_display_mode template without clock as it is variable */
+ static const struct drm_display_mode mode_template = { };
+ 

@@ -1,0 +1,6 @@
+[Unit]
+Description=R36 Games: keep the time over power off
+[Service]
+ExecStart=/bin/bash /usr/local/lib/r36/clock.sh
+[Install]
+WantedBy=multi-user.target

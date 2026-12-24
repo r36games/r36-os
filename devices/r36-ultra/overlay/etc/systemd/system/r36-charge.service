@@ -1,0 +1,30 @@
+# Checked-against: ultra-run/splash/ultra-charge (runtime s9-system-screens), r36-splash.service (the power-on film starts beside it).
+# CHARGING WHILE OFF on the R36 Ultra: when the charger switched the console on (the RK817 says so), the start is held at the charging
+# picture before the power-on film (the battery, the exact percent, "Charging") until the power button is held 1 s (the console starts) or the charger is pulled
+# (it powers off). Any doubt, or switched on by the power button: it ends at once and the start goes on. NOT yet run on the console.
+[Unit]
+Description=R36 Games charging screen (only when the charger switched the console on)
+DefaultDependencies=no
+After=sys-kernel-debug.mount systemd-udevd.service
+Before=sysinit.target r36-splash.service r36-home.service
+# (0.3.7) NEVER ON A RUNNING CONSOLE: plugging the charger into a running console sometimes brought this screen up over the menu (0.3.6.2,
+# both consoles: the screen went black, the charging screen took over, the link stopped). This one-shot is wanted by sysinit.target,
+# and a later start job (a unit started on the plug-in) can pull sysinit.target again; with the charger in and the chip's on-source
+# reading as a charger start, it ran a second time. /run/r36-stage is written by setup.sh at every start, after this unit's own boot-time
+# check, and only goes at power off: once it is there the system has started and this never runs. RemainAfterExit: once per boot.
+ConditionPathExists=/dev/fb0
+ConditionPathExists=!/run/r36-stage
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# FAST START (16 Dec 2026): the common answer, "start as usual", comes from the shell in about 10 ms. The power-on film waits for
+# this unit, and Python starting cold took 1.9 s of it on test7 (the film came up at 7.8 s instead of 5.9 s). No charger, or a
+# register that says the power key (0x80) or not the charger (0x40) switched it on, or no register at all: the unit is skipped
+# (an ExecCondition exit of 1). Only a start by the charger runs ultra-charge: the same rules as its own plugged() and on_source().
+ExecCondition=/bin/sh -c '[ -e /run/r36-stage ] && exit 1; grep -qsx 1 /sys/class/power_supply/*/online || exit 1; for r in /sys/kernel/debug/regmap/*-0020/registers; do v=$$(sed -n "s/^f5: \\([0-9a-f][0-9a-f]\\).*/\\1/p" "$$r"); [ -n "$$v" ] || continue; [ $$((0x$$v & 0x40)) -ne 0 ] && [ $$((0x$$v & 0x80)) -eq 0 ] && exit 0; exit 1; done; exit 1'
+ExecStart=-/usr/local/bin/ultra-charge
+TimeoutStartSec=infinity
+StandardOutput=null
+StandardError=null
+[Install]
+WantedBy=sysinit.target

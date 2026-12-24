@@ -1,0 +1,44 @@
+px30: GPU energy model and a GPU cooling map on soc-thermal, control target 80 C, so under heat the GPU steps down with the CPU (andr36oid 1e8e71e4)
+
+Ported from andr36oid (github.com/andr36oid/kernel, GPL-2.0, by andr36oid with djparentx; dArkOSen-based 5.10) to the R36 Games 6.12.79 card kernel.
+build-boot.sh makes power_allocator the default thermal governor so this budget is used.
+
+--- a/arch/arm64/boot/dts/rockchip/px30.dtsi
++++ b/arch/arm64/boot/dts/rockchip/px30.dtsi
+@@ -181,8 +181,10 @@
+ 					type = "passive";
+ 				};
+ 
++				/* control target 80 C (power_allocator starts at trip-point-0, 70 C), below the
++				 * runtime heat cap, so the kernel steps down first */
+ 				target: trip-point-1 {
+-					temperature = <85000>;
++					temperature = <80000>;
+ 					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+@@ -200,6 +202,13 @@
+ 					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+ 					contribution = <4096>;
+ 				};
++				/* the GPU shares the SoC heat budget with the CPU (power_allocator), so under heat
++				 * the GPU steps down too instead of the CPU alone dropping. After andr36oid 1e8e71e4. */
++				map1 {
++					trip = <&target>;
++					cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++					contribution = <4096>;
++				};
+ 			};
+ 		};
+ 
+@@ -1135,6 +1144,10 @@
+ 		clock-names = "bus";
+ 		resets = <&cru SRST_GPU>;
+ 		#cooling-cells = <2>;
++		/* energy model for panfrost's devfreq cooling: without it the GPU cooling device has no
++		 * power table and a power-based thermal governor can only slow the CPU. Value: the
++		 * simple power model below (uW/MHz/V^2). After andr36oid 1e8e71e4. */
++		dynamic-power-coefficient = <953>;
+ 		power-domains = <&power PX30_PD_GPU>;
+ 		power_policy = "coarse_demand";
+ 		operating-points-v2 = <&gpu_opp_table>;

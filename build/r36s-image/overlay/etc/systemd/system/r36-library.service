@@ -1,0 +1,10 @@
+[Unit]
+Description=One library of movies, music, photos and screenshots (card and External) on 127.0.0.1:8738
+# (20 Dec 2026) started by r36-library.socket at the first question, ends by itself two minutes after the last one
+Requires=r36-library.socket
+After=r36-library.socket local-fs.target games.mount
+[Service]
+ExecStartPre=-/bin/bash /usr/local/lib/r36/external.sh state
+ExecStart=/usr/bin/python3 /usr/local/lib/r36/library.py
+Restart=on-failure
+RestartSec=5

@@ -1,0 +1,17 @@
+{
+ "bumper-park": {
+  "t": 1,
+  "h": 1,
+  "about": "Drive a bumper car round a walled park and knock into three others as often as you can.",
+  "line": "Drive a bumper car round a walled park and knock into three others as often as you can.",
+  "pad": "Left stick or D-pad drives, Start pauses"
+ },
+ "duskwing": {
+  "t": 1,
+  "h": 1,
+  "c": 1,
+  "about": "Glide a paper wing down a canyon at dusk, thread the rings and stay off the rock for 90 seconds.",
+  "line": "Glide a paper wing down a canyon at dusk, thread the rings and stay off the rock for 90 se.",
+  "pad": "Left stick or D-pad flies, A or B boosts, Start pauses"
+ }
+}

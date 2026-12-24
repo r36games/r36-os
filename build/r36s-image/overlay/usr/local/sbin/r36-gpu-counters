@@ -1,0 +1,17 @@
+#!/bin/sh
+# r36-gpu-counters on|off|status (R36 Games OS 0.3.8): the Mali GPU's performance counters, for one measured run.
+# Checked-against: Linux 6.12 drivers/gpu/drm/panfrost/panfrost_drv.c (module_param_unsafe(unstable_ioctls, bool, 0600): root
+# alone may change it, and changing it marks the kernel tainted) and panfrost_perfcnt.c (PERFCNT_ENABLE/DUMP answer -ENOSYS while
+# it is off; one open file at a time holds the counters, the others get -EBUSY; holding them keeps the GPU powered).
+# Off at every boot: no kernel command line or modprobe.d option turns it on. ultra-run (root) calls "on" only for a test run
+# (--counters) or ?ultrastats, holds the counters itself, and calls "off" when the run ends; "off" is also safe to call twice.
+# The exposure while on is written in docs/gpu-counters.md.
+P=/sys/module/panfrost/parameters/unstable_ioctls
+[ "$(id -u)" = 0 ] || { echo "r36-gpu-counters: root only" >&2; exit 1; }
+[ -e "$P" ] || { echo "r36-gpu-counters: no panfrost driver" >&2; exit 2; }
+case "$1" in
+  on) echo Y > "$P" && logger -t r36-gpu-counters "on for pid $PPID ($(tr '\0' ' ' < /proc/$PPID/cmdline 2>/dev/null | cut -c1-120))" ;;
+  off) echo N > "$P" && logger -t r36-gpu-counters "off" ;;
+  status) cat "$P" ;;
+  *) echo "usage: r36-gpu-counters on|off|status" >&2; exit 1 ;;
+esac

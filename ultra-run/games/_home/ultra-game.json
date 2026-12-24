@@ -1,0 +1,42 @@
+{
+ "name": "r36sgames.com",
+ "menu": false,
+ "home": true,
+ "query": "fps=60",
+ "lights": {
+  "states": {
+   "menu": "heartbeat"
+  },
+  "rules": [
+   {
+    "mode": "heartbeat"
+   }
+  ]
+ },
+ "about": "Checked-against: games/demo/ultra-game.json (a game written for ultra-run) and dev/menu-next/index.html (the home menu as a WPE page, painted on the processor: 37 fps, 60 ms a key). This folder is the console's home menu drawn by WebGL2 in ultra-run. Two extra keys: menu false (not a tile on itself) and home true (the runtime sends no beacons for it, and the launcher starts it after every game: dev/menu-next/gl/launcher_home_patch.py).",
+ "prompts": [
+  {
+   "shown": "Y  Details",
+   "press": "Y",
+   "expect": "changes"
+  },
+  {
+   "shown": "B  Back",
+   "press": "B",
+   "expect": "back"
+  },
+  {
+   "shown": "SELECT  Search",
+   "press": "SELECT",
+   "expect": "changes"
+  },
+  {
+   "shown": "B  Back",
+   "press": "B",
+   "expect": "back"
+  }
+ ],
+ "audio": {
+  "bufferMs": 43
+ }
+}

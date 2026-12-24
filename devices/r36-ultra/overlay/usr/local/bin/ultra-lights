@@ -1,0 +1,151 @@
+#!/usr/bin/python3
+"""Every light on the console, owned by this one service: the stick lights (joyled) and the three status lights.
+
+Checked-against: the kernel driver (100-leds-r36ultra.patch, /sys/class/leds/joyled/pulse) takes one of ten modes and
+bit-bangs each change with the processor held for 15 to 31 ms, so a mode is written at most once every 330 ms and never
+twice; joyled/brightness is no brightness but the same ten modes on a scale of 0..255 (64 is green), so it is never written. /sys/class/leds on the R36 Ultra (12 Dec 2026): blue:status, green:status, red:charging,
+max 1, trigger none. ultra-status-leds.py (retired 15 Dec 2026, merged here so one service owns every light).
+
+STICK LIGHTS. Games name a mode on UDP 127.0.0.1:8083 (red yellow green cyan blue purple white heartbeat rainbow off, or
+"sunset", or "release": the game let go). BOOT (0.3.7, 17 Dec 2026): from power on until the menu has drawn (/run/r36-menu-up)
+or a game speaks, the lights show the colour of the splash loader bar that is filling: ultra-splash.c's five pills (pink ff5fa2,
+orange ff9a3c, yellow ffd23f, cyan 39c6ff, violet a78bfa) follow /run/r36-stage 0..4, and the lights take the nearest of the
+controller's colours, purple, red, yellow, cyan, blue, changing when the stage changes. SUNSET is a game loader's picture colours
+(purple, red, yellow): while a game's loader sends "sunset", the lights step purple, red, yellow, red, one every 660 ms.
+After 5 s with nobody speaking the lights settle to a slow breathe (heartbeat). THE PLAYER'S MODE (Settings > Lights, the middle button): one word in
+MODE_FILE; "auto" is the behaviour above, any other mode is held whatever a game asks; "battery" follows the gauge.
+LEVEL (Settings > Display > Lights: On, Low, Off): lights.level in settings.json. the stick lights have no
+levels of their own, so Low is as bright as On (until 23 Dec 2026 it wrote brightness 64, which is green); Off turns the stick lights and the status lights off.
+OFF UNTIL THE OWNER TURNS THEM ON (25 Dec 2026: they cost battery and heat): no settings yet, or none that can be read, is Off, so a new card starts dark, its boot colours too. What was saved stays.
+
+STATUS LIGHTS, every 500 ms the one state that matters most:
+  agent testing (/run/ultra-bench.lock held) blue blinking   update (/run/ultra-updating) blue + green alternating
+  low battery (<= 15 %, not charging) red blinking   charging red steady   full green steady
+  multiplayer (/run/ultra-mp touched in the last 10 s) green blinking   otherwise off
+On exit (SIGTERM) every status light goes off. Installed as /usr/local/bin/ultra-lights (ultra-lights.service).
+
+THE MENU'S OWN GLOW (auto mode, nobody speaking for 5 s, 17 Dec 2026): low battery (<= 15 %, not charging) red, charging yellow,
+full green, otherwise the slow breathe. SCREEN ASLEEP: while the screen is dark (the runtime's /run/ultra-screen-off mark, or a
+backlight at 0) the stick lights are off, whatever a game or the player's mode asks; the status lights keep showing charging.
+
+THE DEVICE (17 Dec 2026): /sys/class/leds/joyled comes from the kernel's r36ultra-led driver (leds-r36ultra, built in) bound to the
+tree's "r36ultra,led" node (pulse GPIO0_B3, irq GPIO0_B4: the stock firmware's udt,ledmodules, its udt_led/led_ctrl 1..10). The
+0.3.4 Ultra tree had no such node, so joyled never existed and every write here failed: build/patch-image.sh now adds it.
+Test roots: ULTRA_LEDS_ROOT (the /sys/class/leds folder), ULTRA_BAT (power_supply/battery/), ULTRA_RUN (/run), ULTRA_BACKLIGHT
+(/sys/class/backlight), ULTRA_LIGHTS_BOOT (seconds of sunset before anyone speaks, 60).
+"""
+import fcntl, json, os, signal, socket, sys, time
+MODES = dict(red=1, yellow=2, green=3, cyan=4, blue=5, purple=6, white=7, heartbeat=8, rainbow=9, off=0)
+SUNSET, SUNSET_STEP, GAP, IDLE, IDLE_AFTER = ('purple', 'red', 'yellow', 'red'), 0.66, 0.33, 'heartbeat', 5.0
+BOOT = ('purple', 'red', 'yellow', 'cyan', 'blue')   # (the loader pills by stage, ultra-splash.c col[5])
+LEDS = os.environ.get('ULTRA_LEDS_ROOT', '/sys/class/leds')
+DEV = LEDS + '/joyled/pulse'
+ST = {c: '%s/%s/brightness' % (LEDS, n) for c, n in (('r', 'red:charging'), ('g', 'green:status'), ('b', 'blue:status'))}
+MODE_FILE, BAT = os.environ.get('ULTRA_LIGHTS_FILE', '/var/lib/ultra-lights-mode'), os.environ.get('ULTRA_BAT', '/sys/class/power_supply/battery/')
+SETTINGS = os.environ.get('ULTRA_SETTINGS', '/opt/ultra-run/state/settings.json')
+RUN, BL = os.environ.get('ULTRA_RUN', '/run'), os.environ.get('ULTRA_BACKLIGHT', '/sys/class/backlight')
+LOCK, UPD, MP, STAGE, DARK, UP = RUN + '/ultra-bench.lock', RUN + '/ultra-updating', RUN + '/ultra-mp', RUN + '/r36-stage', RUN + '/ultra-screen-off', RUN + '/r36-menu-up'
+BOOT_S = float(os.environ.get('ULTRA_LIGHTS_BOOT', 60))
+LEVELS = ('on', 'low', 'off')
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.1', int(os.environ.get('ULTRA_LIGHTS_PORT', 8083)))); s.settimeout(0.05)
+def rd(p, d=''):
+    try: return open(p).read().strip()
+    except OSError: return d
+def wr(p, v):
+    try:
+        with open(p, 'w') as f: f.write(v)
+        return True
+    except OSError: return False
+def by_battery():
+    st = rd(BAT + 'status'); cap = int(rd(BAT + 'capacity', '50') or 50)
+    if st == 'Full' or (st == 'Charging' and cap >= 98): return 'green'
+    if st == 'Charging': return 'heartbeat'
+    return 'red' if cap <= 15 else 'yellow' if cap <= 40 else 'green'
+def level():
+    if os.environ.get('ULTRA_LEDS') == 'off': return 'off'
+    try: l = json.load(open(SETTINGS)).get('lights') or {}; v = l.get('level')
+    except Exception: return 'off'
+    return v if v in LEVELS else 'off' if l.get('mode', 'auto') in ('auto', 'off') else 'on'   # (the same rule as the runtime's settings/lights.mjs levelOf)
+def leased():
+    try: fd = os.open(LOCK, os.O_RDONLY)
+    except OSError: return False
+    try: fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB); fcntl.flock(fd, fcntl.LOCK_UN); return False
+    except OSError: return True
+    finally: os.close(fd)
+def menu_glow():   # (auto mode with nobody speaking: the battery when it matters, else the breathe)
+    st = rd(BAT + 'status'); cap = int(rd(BAT + 'capacity', '50') or 50)
+    if st not in ('Charging', 'Full') and cap <= 15: return 'red'
+    if st == 'Full' or (st == 'Charging' and cap >= 100): return 'green'
+    if st == 'Charging': return 'yellow'
+    return IDLE
+def screen_dark():
+    if os.path.exists(DARK): return True
+    try: return any(rd('%s/%s/brightness' % (BL, d), '1') == '0' for d in os.listdir(BL))
+    except OSError: return False
+def fresh(p, secs): return os.path.exists(p) and time.time() - os.path.getmtime(p) < secs
+def status():
+    st, cap = rd(BAT + 'status'), int(rd(BAT + 'capacity', '50') or 50)
+    if leased(): return 'agent'
+    if fresh(UPD, 3600): return 'update'
+    if st not in ('Charging', 'Full') and cap <= 15: return 'low'
+    if st == 'Full' or (st != 'Discharging' and cap >= 100): return 'full'
+    if st == 'Charging': return 'charging'
+    if fresh(MP, 10): return 'multiplayer'
+    return 'off'
+shownst = {}
+def put(c, v):
+    if shownst.get(c) != v and wr(ST[c], '1' if v else '0'): shownst[c] = v
+def show_status(state, on):
+    want = {'agent': (0, 0, on), 'update': (0, on, not on), 'low': (on, 0, 0), 'charging': (1, 0, 0), 'full': (0, 1, 0), 'multiplayer': (0, on, 0)}.get(state, (0, 0, 0))
+    for c, v in zip('rgb', want): put(c, bool(v))
+def bye(*_):
+    shownst.clear()
+    for c in 'rgb': put(c, False)
+    sys.exit(0)
+signal.signal(signal.SIGTERM, bye); signal.signal(signal.SIGINT, bye)
+
+shown, want, wrote_at, heard_at, heard = None, SUNSET[0], 0.0, 0.0, False
+fixed, file_at, file_checked, bat_at, bat_mode = 'auto', None, 0.0, 0.0, 'green'
+lvl, lvl_at, st_at, tick, dark, glow, glow_at, booting = level(), 0.0, 0.0, 0, False, IDLE, 0.0, True
+set_at = None; sun_i, sun_at, sunset_until, stage, started = 0, 0.0, 0.0, rd(STAGE), time.monotonic()
+while True:
+    try:
+        m = s.recv(64).decode('ascii', 'ignore').strip()
+        if m == 'sunset': sunset_until = time.monotonic() + 1.5   # (a game's loader says it again while it shows)
+        elif m in MODES: want, heard_at, heard = m, time.monotonic(), True
+        elif m == 'release': heard_at, heard, sunset_until, glow_at = -1e9, True, 0.0, 0.0   # (a game let go: the menu's glow now)
+    except socket.timeout: pass
+    t = time.monotonic()
+    if t - file_checked > 0.5:   # the player's mode and level, read when they change
+        file_checked = t
+        try: at = os.path.getmtime(MODE_FILE)
+        except OSError: at = None
+        if at != file_at:
+            file_at = at; m = rd(MODE_FILE, 'auto')
+            fixed = m if m in MODES or m == 'battery' else 'auto'
+        try: sat = os.stat(SETTINGS).st_mtime_ns
+        except OSError: sat = None
+        if sat != set_at or t - lvl_at > 5: set_at, lvl_at, lvl = sat, t, level()
+        dark = screen_dark()
+    if booting and (heard or t - started >= BOOT_S or os.path.exists(UP)): booting = False   # (the menu has drawn, or a game spoke)
+    if lvl == 'off' or dark: want = 'off'
+    elif fixed == 'battery':
+        if t - bat_at > 10: bat_at, bat_mode = t, by_battery()
+        want = bat_mode
+    elif fixed != 'auto': want = fixed
+    elif t < sunset_until:   # (a game's own loader)
+        if t - sun_at >= SUNSET_STEP: sun_at, sun_i = t, sun_i + 1
+        want = SUNSET[sun_i % len(SUNSET)]
+    elif booting:   # (the splash pill loader: the pill that is filling)
+        try: k = int(rd(STAGE, '0') or 0)
+        except ValueError: k = 0
+        want = BOOT[min(max(k, 0), len(BOOT) - 1)]
+    elif t - heard_at > IDLE_AFTER:
+        if t - glow_at > 2: glow_at, glow = t, menu_glow()
+        want = glow
+    if want != shown and t - wrote_at >= GAP:
+        if wr(DEV, str(MODES[want])): shown, wrote_at = want, t
+        else: time.sleep(1)
+    if t - st_at >= 0.5:
+        st_at, tick = t, tick + 1
+        show_status('off' if lvl == 'off' or fixed == 'off' else status(), tick % 2 == 0)

@@ -1,0 +1,22 @@
+name: Bug
+description: Something in the player, menu, kit or tools does the wrong thing
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What happened, description: What you did, what you expected, and what you got.}
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: R36 Games OS version or commit, placeholder: 0.3.0}
+    validations: {required: true}
+  - type: input
+    id: where
+    attributes: {label: Where it ran, placeholder: "R36S with EmuELEC 4.7, or Ubuntu 24.04 on a PC"}
+    validations: {required: true}
+  - type: input
+    id: game
+    attributes: {label: Game, description: Leave empty if it was not in a game.}
+  - type: textarea
+    id: log
+    attributes: {label: Log, description: "On a handheld: start.txt and the last 50 lines of log.txt from ports/r36-games-os. On a PC: what the terminal printed.", render: text}

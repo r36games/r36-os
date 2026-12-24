@@ -1,0 +1,148 @@
+#!/bin/bash
+# Checked-against: U-Boot boot/pxe_utils.c (extlinux.conf: DEFAULT <label>, LABEL, LINUX, FDT, APPEND; sysboot reads any file name),
+# U-Boot cmd/nvedit.c (env import -t / env export -t: name=value lines), assemble.sh (p1 BOOT, p2 system A, p3 R36GAMES, p4 system B,
+# disk id 52365301), README.md (a clone R36S: its own bootloader reads /extlinux/extlinux.conf by itself and runs no script),
+# panel.py (a start that cannot go on switches the console off; the next press of power starts the right way). 15 Dec 2026.
+# Two system drives, A (p2) and B (p4), so an update can never leave a console that does not start. BOOT's extlinux.conf has a label
+# for each, and its DEFAULT line names the one that starts. BOOT/r36slot.txt: r36good (the slot known to start), r36try (a new slot
+# on trial), r36tries (starts left for it; our own bootloader's boot.scr counts it down).
+#   write <folder>  the running system is copied to the other drive, the update's files (opt, etc, usr) laid over it, checked;
+#                   then it is on trial: DEFAULT names it, and it starts at the next power-on.
+#   boot            (setup.sh, each start) on the trial slot: DEFAULT goes back to the good slot at once, so a start that dies goes
+#                   back by itself on any bootloader; a guard switches the console off if the menu has not drawn in GUARD seconds.
+#                   On the good slot with a trial set: the trial did not start; it is cleared and noted (slot-wentback.json).
+#   good            (home.sh, when the menu has drawn) the trial slot becomes the good slot and the DEFAULT.
+#   guard | status  (the guard's timer) | one JSON line for Settings and the updater.
+#   card <disk> <folder>   (24 Dec 2026: on a computer with Linux, the card in its reader, run by the desktop app as root) the same update put on a card whose own system cannot take one. The side in use is
+#                   only read, as raw blocks, and compared; the update goes on the empty other side, on trial. Never onto a side that holds a system.
+# A NEW SYSTEM BRINGS NO GAMES AND CHANGES NONE (24 Dec 2026): of an update's opt/r36/games only the folders named in system-folders are laid over (the menu, Settings, Store ...). Every other game is the player's,
+# whichever way it came, and only the Store, the desktop app or the player changes it.
+set -uo pipefail
+LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# the update's files ($1) over the system in $2, games left alone
+lay() { local U=$1 M=$2 f=$1/usr/local/lib/r36/system-folders d x=(); [ -s "$f" ] || f=$LIB/system-folders; [ -s "$f" ] || { echo "the list of system folders is not there"; return 1; }
+  for d in "$U"/opt/r36/games/* "$U"/opt/r36/games/.[!.]*; do [ -e "$d" ] || continue; grep -qxF "$(basename "$d")" "$f" || x+=(--exclude="./opt/r36/games/$(basename "$d")"); done
+  tar -C "$U" --numeric-owner --anchored --no-wildcards -cf - ${x[@]+"${x[@]}"} . | tar -C "$M" --numeric-owner -xpf -; }
+# a label for the trial start: the new side's own, with try-init.sh as its first program (it puts DEFAULT back before anything else). Printed: the label to start
+trylabel() { local ext=$1 n=$2 m=$3; [ -x "$m/usr/local/lib/r36/try-init.sh" ] || { echo "$n"; return; }
+  awk '/^LABEL /{skip = ($2 == "try")} !skip' "$ext" > "$ext.try"
+  awk -v n="$n" '/^LABEL /{on = ($2 == n)} on{ if (/^LABEL /) print "LABEL try"; else if (/^ *APPEND /) print $0 " init=/usr/local/lib/r36/try-init.sh"; else print }' "$ext" >> "$ext.try"
+  if grep -q '^LABEL try' "$ext.try" && grep -q 'init=/usr/local/lib/r36/try-init.sh' "$ext.try"; then sync "$ext.try"; mv -f "$ext.try" "$ext"; echo try; else rm -f "$ext.try"; echo "$n"; fi; }
+ID=52365301; B=/boot/firmware; EXT=$B/extlinux/extlinux.conf; ST=$B/r36slot.txt; V=/var/lib/r36; GUARD=180; S=
+for a in $(cat /proc/cmdline); do case $a in r36slot=*) S=${a#r36slot=};; r36guard=*) GUARD=${a#r36guard=};; esac; done
+other() { [ "$1" = a ] && echo b || echo a; }
+part() { [ "$1" = a ] && echo /dev/disk/by-partuuid/$ID-02 || echo /dev/disk/by-partuuid/$ID-04; }
+get() { sed -n "s/^$1=//p" "$ST" 2>/dev/null | tr -d '\r' | tail -1; }
+log() { mkdir -p $V; echo "$(date -Is) $*" >> $V/slot-log.txt; echo "r36 slot: $*" > /dev/kmsg 2>/dev/null; echo "r36 slot: $*"; }
+state() { printf 'r36good=%s\nr36try=%s\nr36tries=%s\n' "$1" "$2" "$3" > "$ST.new" && sync "$ST.new" && mv -f "$ST.new" "$ST"; }
+# (24 Dec) BOOT is FAT, which has no journal: a file's bytes are on the card before its name is, or a power cut leaves an empty start file
+# DEFAULT <label> in extlinux.conf; extlinux/good.conf is the same with the good slot, for boot.scr when a trial never reached here
+# (18 Dec, 0.3.7) "1i" before "/^DEFAULT /d": with DEFAULT on line 1, d ended that line before 1i ran, so no DEFAULT was written and
+# the console started the first label (A) whatever the trial was: an update never took (the qemu A/B proof, start 2)
+setdef() { sed -E -e "1i DEFAULT $1" -e "/^DEFAULT /d" "$EXT" > "$EXT.new" && sync "$EXT.new" && mv -f "$EXT.new" "$EXT"
+  sed -E -e "1i DEFAULT $2" -e "/^DEFAULT /d" "$EXT" > "$B/extlinux/good.conf.new" && sync "$B/extlinux/good.conf.new" && mv -f "$B/extlinux/good.conf.new" "$B/extlinux/good.conf"; sync; }
+# ---- card: from a computer. Each step says "stage <name>" for the app; the last line is "done <old> <new>" or why not ----
+card() { local D=${1:?the card} U=${2:?the update folder} o n SRC DST G N L f g bad have mark; [ -b "$D" ] && [ -d "$U/opt/r36" ] && [ -s "$U/etc/r36/version" ] || { echo "no such card or update"; return 1; }
+  p() { case $D in *[0-9]) echo "${D}p$1";; *) echo "$D$1";; esac; }
+  [ "$(blkid -p -s PTUUID -o value "$D")" = $ID ] && [ -b "$(p 1)" ] && [ -b "$(p 2)" ] && [ -b "$(p 4)" ] || { echo "this card has no second system side"; return 1; }
+  for n in 1 2 4; do while grep -q "^$(p $n) " /proc/mounts; do umount "$(p $n)" || { echo "the card is in use"; return 1; }; done; done
+  t=$(mktemp -d); mkdir $t/boot $t/new; trap 'umount $t/boot 2>/dev/null; umount $t/new 2>/dev/null; rmdir $t/boot $t/new $t 2>/dev/null' EXIT
+  mount "$(p 1)" $t/boot || { echo "the card's BOOT drive cannot be read"; return 1; }
+  B=$t/boot; EXT=$B/extlinux/extlinux.conf; ST=$B/r36slot.txt; grep -q '^LABEL b' "$EXT" || { echo "this card has one system side"; return 1; }
+  G=$(get r36good); G=${G:-a}; [ -z "$(get r36try)" ] || { echo "an update is waiting on this card already: start the console once"; return 1; }
+  if [ $G = a ]; then N=b SRC=$(p 2) DST=$(p 4) o=4; else N=a SRC=$(p 4) DST=$(p 2) o=2; fi
+  [ "$(blockdev --getsize64 "$SRC")" = "$(blockdev --getsize64 "$DST")" ] || { echo "the two system sides differ in size"; return 1; }
+  # the other side must be empty: a system there may hold saves of its own. A write from here notes on BOOT (r36-card-side) which side it fills and the drive number of the system it came from: while both are the same,
+  # that side has never become the system in use (an update that does gives the other side a new number), so a write that was cut, or a new side that did not start, can be written again
+  mark="$N $(blkid -p -s UUID -o value "$SRC")"
+  if [ "$(cat $B/r36-card-side 2>/dev/null)" != "$mark" ] && [ -n "$(blkid -p -s TYPE -o value "$DST")" ]; then
+    mount -o ro,noload "$DST" $t/new 2>/dev/null || { echo "the other system side cannot be read, so nothing was written"; return 1; }
+    if [ -e $t/new/opt ] || [ -e $t/new/etc ] || [ -e $t/new/games ]; then echo "the other system side is not empty: this card can take its update on the console"; return 1; fi; umount $t/new; fi
+  echo "$mark" > $B/r36-card-side; sync -f $B
+  echo "stage copy"; dd if="$SRC" of="$DST" bs=4M conv=fsync status=none || { echo "the system could not be copied to the other side"; return 1; }
+  echo "stage check"; blockdev --flushbufs "$DST"; cmp "$SRC" "$DST" || { echo "the copy is not the same as the system in use: the card may be faulty"; return 1; }
+  e2fsck -fy "$DST" > /dev/null; [ $? -le 1 ] || { echo "the copy could not be made sound"; return 1; }; tune2fs -U random -L r36system-$N "$DST" > /dev/null || { echo "the copy could not be named"; return 1; }
+  echo "stage update"; mount "$DST" $t/new || { echo "the new side cannot be opened"; return 1; }
+  have=$(sed 's/.* //' $t/new/etc/r36/version); lay "$U" $t/new || { echo "the update could not be written"; return 1; }
+  rm -f $t/new/var/lib/r36/slot-wentback.json $t/new/READY
+  sed -i -E "s#^PARTUUID=$ID-0[24] / #PARTUUID=$ID-0$o / #" $t/new/etc/fstab
+  { [ -x $t/new/sbin/init ] || [ -L $t/new/sbin/init ]; } && grep -q "^PARTUUID=$ID-0$o / " $t/new/etc/fstab || { echo "the new side is not whole"; return 1; }
+  sync; umount $t/new; blockdev --flushbufs "$DST"; e2fsck -fn "$DST" > /dev/null || { echo "the new side is not sound"; return 1; }
+  # every file the update brought is read back from the card
+  echo "stage check"; mount -o ro "$DST" $t/new; bad=$(cd "$U" && find . -type f | while IFS= read -r f; do case $f in ./opt/r36/games/*) g=${f#./opt/r36/games/}; grep -qxF "${g%%/*}" "$U/usr/local/lib/r36/system-folders" 2>/dev/null || continue;; esac; cmp -s "$f" "$t/new/$f" || { echo "$f"; break; }; done)
+  [ -z "$bad" ] || { echo "a file of the update did not read back the same: $bad"; return 1; }
+  L=$(trylabel "$EXT" $N $t/new); umount $t/new
+  state $G $N 1; sync -f $B; setdef "$L" $G; umount $t/boot; blockdev --flushbufs "$D"
+  echo "done $have $(sed 's/.* //' "$U/etc/r36/version")"; }
+if [ "${1:-}" = card ]; then shift; card "$@"; exit; fi
+one() { case ${1:-} in status) echo '{"slots":1}';; write) echo "this card has one system drive: no second slot to write"; exit 1;; esac; exit 0; }
+[ -n "$S" ] && [ -b "$(part b)" ] || one "${1:-}"   # a card with one system drive (or not a card: the PC simulation)
+mountpoint -q $B || mount $B 2>/dev/null || mount PARTUUID=$ID-01 $B || { echo "no BOOT drive"; exit 1; }
+grep -q '^LABEL b' "$EXT" || one "${1:-}"
+G=$(get r36good); T=$(get r36try); G=${G:-a}
+# BEFORE THE OTHER SIDE IS FORMATTED (19 Dec): saves hidden on it are joined to the others first (saves-join.sh does it once the menu is up; an update put on before that wiped
+# them). A side that cannot be read, or a save that cannot be copied, stops the update; nothing is formatted. Three sides need no look, or a cut write or a new card would block
+# every update after it: one this side was already writing (the note slot-writing-X: it was looked at then and has not started since), one that is all zeros, and on a first side
+# a whose log never names side b (a new card: whatever lay on the card before; a side that came from b has b's own starts in its log)
+# (And one whose saves were joined already, the note saves-other-<its UUID>: it cannot have started since, only a write makes it start and that gives it a new UUID. Joined again
+# weeks later an old save could pass for a newer one by its time, or one the player deleted come back)
+look() { local O=/run/r36-slot-other k u; [ -e "$V/slot-writing-$N" ] && return 0; u=$(blkid -p -s UUID -o value "$P" 2>/dev/null); [ -n "$u" ] && [ -e "$V/saves-other-$u" ] && return 0; mkdir -p $O; if mountpoint -q $O; then umount $O; fi
+  for k in 1 2; do
+    if mount -o ro "$P" $O 2>/dev/null; then
+      if [ -d $O/games ] && [ -d $O/opt/r36 ] && find $O/games $O/var/lib/r36 > /dev/null 2>&1; then
+        timeout 300 bash /usr/local/lib/r36/saves-join.sh from $O || { umount $O; echo "a save on the other system drive could not be copied to the games drive, so the update was not put on"; return 1; }
+        [ -z "$u" ] || touch "$V/saves-other-$u"; umount $O; return 0; fi
+      umount $O; fi
+    [ $k = 2 ] && break
+    if dd if="$P" bs=1M count=8 status=none > /run/r36-slot-head 2>/dev/null && { [ -z "$(tr -d '\0' < /run/r36-slot-head | head -c 1 | od -An -tx1)" ] || { [ "$S" = a ] && ! grep -q " slot b " $V/slot-log.txt 2>/dev/null; }; }; then rm -f /run/r36-slot-head; return 0; fi
+    rm -f /run/r36-slot-head; e2fsck -fy "$P" > /dev/null 2>&1; done
+  echo "the other system drive cannot be read, so it was left as it is and the update was not put on"; return 1; }
+# THE RUNNING SYSTEM, COPIED: a file that goes away in the middle (a log turned over) made cp fail and the update with it. Twice at most; what went away both times is left out.
+# Any other error, a full drive or one that cannot be read, stops the update
+live() { local k e; for k in 1 2; do e=$(LC_ALL=C cp -ax $W/. $M/ 2>&1) && return 0; [ -n "$e" ] || { echo "the copy stopped"; return 1; }
+    e=$(grep -vE "^cp: (cannot (stat|open|access|read symbolic link) |skipping file )'$W/.*(: No such file or directory|, as it was replaced while being copied)$" <<< "$e"); [ -z "$e" ] || { tail -1 <<< "$e"; return 1; }; sleep 1; done
+  log "files went away during the copy and were left out"; return 0; }
+case ${1:-} in
+boot)
+  if [ "$T" = "$S" ]; then state "$G" "$T" 0; setdef "$G" "$G"; log "slot $S on trial: the next start is $G unless the menu draws"
+    systemd-run -q --on-active="$GUARD" --unit=r36-slot-guard /bin/bash /usr/local/lib/r36/slot.sh guard || log "no guard timer"
+  elif [ -n "$T" ]; then state "$S" "" 0; setdef "$S" "$S"
+    printf '{"slot":"%s","at":%s}\n' "$T" "$(date +%s)" > $V/slot-wentback.json; log "slot $T did not start: back on $S"
+  else log "slot $S (good)"; fi ;;
+good)
+  touch /run/r36-slot-good
+  if [ "$T" = "$S" ]; then state "$S" "" 0; setdef "$S" "$S"; systemctl stop r36-slot-guard.timer 2>/dev/null; rm -f $V/slot-wentback.json; log "slot $S marked good"; fi ;;
+guard)
+  [ -e /run/r36-slot-good ] || { log "slot $S: no menu in $GUARD s, switching off; the next start is $G"; systemctl poweroff; } ;;
+status)
+  W=$(head -c 200 $V/slot-wentback.json 2>/dev/null | tr -d '\n\0'); grep -qxE '\{"slot":"[ab]","at":[0-9]+\}' <<< "$W" || { [ -e $V/slot-wentback.json ] && W='{"slot":"","at":0}' || W=; }   # (a damaged note still says it went back, and never breaks this line)
+  printf '{"slots":2,"slot":"%s","good":"%s","try":"%s","wentBack":%s}\n' "$S" "$G" "$T" "${W:-null}" ;;
+write)
+  U=${2:?the update folder}; [ -d "$U" ] || { echo "no folder $U"; exit 1; }
+  { [ "$G" = "$S" ] && [ -z "$T" ]; } || { echo "a trial is open: start again first"; exit 1; }
+  # the battery: never under 30 % unless on the charger (the updater asks first; this is the last word, docs/ota-updates.md)
+  PCT=; CHG=0; for p in /sys/class/power_supply/*; do case $(cat $p/type 2>/dev/null) in Battery) PCT=$(cat $p/capacity 2>/dev/null); grep -qE 'Charging|Full' $p/status 2>/dev/null && CHG=1;; *) [ "$(cat $p/online 2>/dev/null)" = 1 ] && CHG=1;; esac; done
+  [ -z "$PCT" ] || [ "$CHG" = 1 ] || [ "$PCT" -gt 30 ] || { echo "battery $PCT %: an update waits for 31 % or the charger"; exit 3; }
+  N=$(other "$S"); P=$(readlink -f "$(part "$N")"); M=/run/r36-slot-$N; set -e
+  if mountpoint -q $M; then umount $M; fi; mkdir -p $M
+  rm -f $V/slot-wentback.json; sync   # (that note was about an earlier update; gone before anything is written, so a cut in the middle is never read as this one going back)
+  look || exit 1; : > $V/slot-writing-$N; sync -f $V
+  # (the same 32 MB journal as the image, and no room kept for a resize that never comes: with the defaults each side an update made was 41 MB smaller)
+  mkfs.ext4 -q -F -J size=32 -O ^resize_inode -L r36system-$N "$P"; mount "$P" $M
+  # (19 Dec: the unpacked update lies in the system being copied, 107 MB on the Ultra, and each update left its own in the next until none had room.
+  # The copy is taken from a second view of / where the two folders updates are unpacked in (Wi-Fi: stage, the desktop app: link) are covered
+  # by empty ones, and -x stays out of them. The view is private first: else the covers would show in the running system too, over the update itself)
+  W=/run/r36-slot-from; if mountpoint -q $W; then umount -R $W; fi; mkdir -p $W; trap 'umount -R $W 2>/dev/null || true' EXIT
+  mount --bind / $W; mount --make-private $W
+  # (and the two places drives are mounted: what was once written there with the drive not mounted yet is not carried on)
+  for d in opt/r36-update/stage opt/r36-update/link games boot/firmware; do if [ -d $W/$d ] && [ ! -L $W/$d ]; then mount -t tmpfs -o ro,mode=755 none $W/$d; fi; done
+  live || exit 1; umount -R $W
+  lay "$U" $M; rm -f $M/var/lib/r36/slot-wentback.json $M/var/lib/r36/slot-writing-* $M/READY
+  sed -i -E "s#^PARTUUID=$ID-0[24] / #PARTUUID=$ID-0$([ "$N" = a ] && echo 2 || echo 4) / #" $M/etc/fstab
+  { test -x $M/sbin/init || test -L $M/sbin/init; } && test -s $M/etc/r36/version; sync; umount $M; e2fsck -fn "$P" >/dev/null
+  rm -f $V/slot-writing-$N; sync -f $V   # (before the trial opens: a note left behind would let the next write skip the look at a side that has started since)
+  # (24 Dec 2026: what starts first on that side is tried from here; if it does not run, the old way: DEFAULT names the side itself and setup.sh puts it back)
+  mount -o ro "$P" $M; L=$N; if [ "$(timeout 20 chroot $M /bin/sh /usr/local/lib/r36/try-init.sh --check 2>/dev/null)" = ok ]; then L=$(trylabel "$EXT" "$N" $M); fi; umount $M
+  state "$S" "$N" 1; setdef "$L" "$S"; log "slot $N written ($(tr -d '\n' < "$U/etc/r36/version" 2>/dev/null)): on trial at the next start" ;;
+*) echo "slot.sh boot | good | guard | status | write <folder>"; exit 2 ;;
+esac

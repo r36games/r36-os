@@ -1,0 +1,192 @@
+{
+ "about": "Checked-against: tools/ultrasim/gl-profiles.json key names. Read on the R36 Ultra by site/hwprobe through ultra-run (tools/capacity-sweep gl-limits phase), 12 Dec 2026 11:24.",
+ "device": "r36ultra",
+ "renderer": "Mali-G31 MC1 (Panfrost)",
+ "version": "WebGL 2.0 (ultra-run, OpenGL ES 3.1 Mesa 26.0.4)",
+ "measured": true,
+ "limits": {
+  "maxTexture": 16384,
+  "maxCubeTexture": 16384,
+  "maxRenderbuffer": 16384,
+  "maxTextureUnits": 32,
+  "maxVertexAttribs": 16,
+  "maxVertexUniformVectors": 4088,
+  "maxFragmentUniformVectors": 4095,
+  "maxVaryingVectors": 32,
+  "maxSamples": 4,
+  "maxDrawBuffers": 8,
+  "maxColorAttachments": 8,
+  "max3dTexture": 16384,
+  "maxArrayLayers": 2048,
+  "maxUniformBlockSize": 65536,
+  "highpFragment": true
+ },
+ "extensions": [
+  "EXT_texture_filter_anisotropic",
+  "EXT_color_buffer_float",
+  "EXT_color_buffer_half_float",
+  "OES_texture_float_linear"
+ ],
+ "compressed": {
+  "core_es3": [
+   "ETC2_RGB8",
+   "ETC2_SRGB8",
+   "ETC2_RGB8_PUNCHTHROUGH_A1",
+   "ETC2_RGBA8_EAC",
+   "EAC_R11",
+   "EAC_RG11"
+  ],
+  "from_extensions": []
+ },
+ "precision": {
+  "vertex_lowp_float": [
+   15,
+   15,
+   10
+  ],
+  "vertex_mediump_float": [
+   15,
+   15,
+   10
+  ],
+  "vertex_highp_float": [
+   127,
+   127,
+   23
+  ],
+  "vertex_lowp_int": [
+   31,
+   30,
+   0
+  ],
+  "vertex_mediump_int": [
+   31,
+   30,
+   0
+  ],
+  "vertex_highp_int": [
+   31,
+   30,
+   0
+  ],
+  "fragment_lowp_float": [
+   15,
+   15,
+   10
+  ],
+  "fragment_mediump_float": [
+   15,
+   15,
+   10
+  ],
+  "fragment_highp_float": [
+   127,
+   127,
+   23
+  ],
+  "fragment_lowp_int": [
+   31,
+   30,
+   0
+  ],
+  "fragment_mediump_int": [
+   31,
+   30,
+   0
+  ],
+  "fragment_highp_int": [
+   31,
+   30,
+   0
+  ]
+ },
+ "gpu_bench": {
+  "fill_opaque": {
+   "rate": 1188.3,
+   "unit": "Mpix/s",
+   "passes": 345,
+   "ms_per_pass": 6.98
+  },
+  "fill_blend": {
+   "rate": 773.2,
+   "unit": "Mpix/s",
+   "passes": 224,
+   "ms_per_pass": 10.73
+  },
+  "fill_texture": {
+   "rate": 1256,
+   "unit": "Mtexel-pix/s",
+   "passes": 371,
+   "ms_per_pass": 6.6
+  },
+  "triangles": {
+   "rate": 13,
+   "unit": "Mtri/s",
+   "passes": 81,
+   "ms_per_pass": 30.69
+  }
+ },
+ "all_limits": {
+  "MAX_TEXTURE_SIZE": 16384,
+  "MAX_CUBE_MAP_TEXTURE_SIZE": 16384,
+  "MAX_RENDERBUFFER_SIZE": 16384,
+  "MAX_3D_TEXTURE_SIZE": 16384,
+  "MAX_ARRAY_TEXTURE_LAYERS": 2048,
+  "MAX_TEXTURE_IMAGE_UNITS": 32,
+  "MAX_VERTEX_TEXTURE_IMAGE_UNITS": 32,
+  "MAX_COMBINED_TEXTURE_IMAGE_UNITS": 192,
+  "MAX_VERTEX_ATTRIBS": 16,
+  "MAX_VERTEX_UNIFORM_VECTORS": 4088,
+  "MAX_FRAGMENT_UNIFORM_VECTORS": 4095,
+  "MAX_VARYING_VECTORS": 32,
+  "MAX_VERTEX_UNIFORM_COMPONENTS": 16352,
+  "MAX_FRAGMENT_UNIFORM_COMPONENTS": 16380,
+  "MAX_VARYING_COMPONENTS": 128,
+  "MAX_VERTEX_OUTPUT_COMPONENTS": 128,
+  "MAX_FRAGMENT_INPUT_COMPONENTS": 64,
+  "MAX_VERTEX_UNIFORM_BLOCKS": 15,
+  "MAX_FRAGMENT_UNIFORM_BLOCKS": 15,
+  "MAX_COMBINED_UNIFORM_BLOCKS": 66,
+  "MAX_UNIFORM_BUFFER_BINDINGS": 105,
+  "MAX_UNIFORM_BLOCK_SIZE": 65536,
+  "UNIFORM_BUFFER_OFFSET_ALIGNMENT": 16,
+  "MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS": 262112,
+  "MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS": 262140,
+  "MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS": 4,
+  "MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS": 128,
+  "MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS": 128,
+  "MAX_DRAW_BUFFERS": 8,
+  "MAX_COLOR_ATTACHMENTS": 8,
+  "MAX_SAMPLES": 4,
+  "MAX_ELEMENTS_VERTICES": 3000,
+  "MAX_ELEMENTS_INDICES": 3000,
+  "MAX_ELEMENT_INDEX": 2147483647,
+  "MAX_TEXTURE_LOD_BIAS": 16,
+  "MIN_PROGRAM_TEXEL_OFFSET": -8,
+  "MAX_PROGRAM_TEXEL_OFFSET": 7,
+  "MAX_SERVER_WAIT_TIMEOUT": 2147483647,
+  "NUM_COMPRESSED_TEXTURE_FORMATS": 51,
+  "SUBPIXEL_BITS": 4,
+  "SAMPLES": 0,
+  "SAMPLE_BUFFERS": 0,
+  "RED_BITS": 8,
+  "GREEN_BITS": 8,
+  "BLUE_BITS": 8,
+  "ALPHA_BITS": 0,
+  "DEPTH_BITS": 0,
+  "STENCIL_BITS": 0,
+  "MAX_VIEWPORT_DIMS": [
+   16384,
+   16384
+  ],
+  "ALIASED_LINE_WIDTH_RANGE": [
+   1,
+   4095.9375
+  ],
+  "ALIASED_POINT_SIZE_RANGE": [
+   1,
+   4095.9375
+  ],
+  "MAX_TEXTURE_MAX_ANISOTROPY_EXT": 16
+ }
+}

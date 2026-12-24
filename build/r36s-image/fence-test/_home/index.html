@@ -1,0 +1,5 @@
+<!doctype html><!-- Checked-against: test-early-start.mjs (a pretend menu there). A menu that asks for the probe once, for test-game-fence.sh. 24 Dec 2026. -->
+<canvas id="c" width="720" height="720"></canvas><script type="module">
+const gl = document.getElementById('c').getContext('webgl2'), f = () => { gl.clearColor(.1, .1, .2, 1); gl.clear(gl.COLOR_BUFFER_BIT); requestAnimationFrame(f); }; f();
+const fs = process.getBuiltinModule('fs'), once = process.env.FT_DIR + '/asked'; if (!fs.existsSync(once)) { fs.writeFileSync(once, '1'); setTimeout(() => { process.getBuiltinModule('child_process').spawn('curl', ['-s', 'http://127.0.0.1:' + process.env.ULTRA_LAUNCHER_PORT + '/start?game=probe'], {stdio: 'ignore'}); const t = Date.now(); while (Date.now() - t < 4000); }, 500);   /* (a menu slow to close: it hears nothing for 4 s, and the game must wait for it) */ } else console.log('MENU BACK');
+</script>

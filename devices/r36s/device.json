@@ -1,0 +1,54 @@
+{
+  "id": "r36s",
+  "name": "R36S",
+  "status": "verified",
+  "screen": "640x480",
+  "slots": 2,
+  "clock_max_khz": 1296000,
+  "thermal_c": [
+    70,
+    85
+  ],
+  "panels": [
+    "rk3326-r36s-type2-with-amplifier.dtb",
+    "rk3326-gameconsole-r36s.dtb",
+    "rk3326-gameconsole-r36s-panel4.dtb",
+    "rk3326-gameconsole-r36s-panel3.dtb",
+    "rk3326-gameconsole-r36s-panel2.dtb",
+    "rk3326-r36s-type2-without-amplifier.dtb",
+    "rk3326-r36s-type3-panel1.dtb",
+    "rk3326-r36s-type3-panel2.dtb",
+    "rk3326-r36s-type4.dtb",
+    "rk3326-aislpc-k36s.dtb"
+  ],
+  "notes": "Device trees from the ROCKNIX/AmberELEC RK3326 family (GPL-2.0). Panel is chosen at first start: each candidate is tried until a button is pressed on a picture that can be seen.",
+  "charge_ua": 500000,
+  "verified": "R36 Games OS 0.3.0 public card booted on a real R36S (type 2 board with amplifier), 15 Dec 2026: splash, menu, controls",
+  "sound": {
+    "card": 0,
+    "codec": "rk817",
+    "module": "snd-soc-rk817",
+    "controls": [
+      "Playback Mux",
+      "Master Playback Volume"
+    ],
+    "about": "the card every program plays on (/etc/asound.conf hw:0,0); the codec module whose mixer the splash sound and r36-keys set; image-gate.sh checks it"
+  },
+  "power": {
+    "input_ua": 500000,
+    "input_min_uv": 4500000,
+    "safe_start_mv": 3450,
+    "critical_mv": 3350,
+    "empty_percent": 2,
+    "about": "0.3.6.2 charging that always works (pmic.py): the charger chip's input limit 500 mA over a 4.5 V floor (the factory tree; 1.5 A until 0.3.10), so a computer's weaker port is held at the floor, not pulled down; the battery charged at charge_ua; the start held at the charging screen under safe_start_mv with a charger in (ArkOS holds U-Boot under 3255 mV and leaves at 3290 mV, our start is heavier); no charger under critical_mv: Battery empty, then off; the menu running unplugged switches off cleanly at empty_percent (the backstop: the runtime owns that power off, criticalBattery 2 %)"
+  },
+  "battery": {
+    "charge-full-design-microamp-hours": 3124000,
+    "voltage-max-design-microvolt": 4200000,
+    "voltage-min-design-microvolt": 3000000
+  },
+  "rumble": {
+    "motor": false,
+    "about": "no vibration motor on the board (ArkOS: the pad has no EV_FF). The ROCKNIX tree still names pwm0 for one, so the pad reports FF_RUMBLE that drives nothing; the runtime (ultra_rumble.mjs) reads motor false and never opens it"
+  }
+}

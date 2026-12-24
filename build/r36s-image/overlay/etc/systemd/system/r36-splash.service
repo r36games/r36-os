@@ -1,0 +1,18 @@
+# Checked-against: ultra-splash.service (device-screens-20261214 2eba1a10)
+[Unit]
+Description=R36 Games power-on film and loader
+DefaultDependencies=no
+# (BOOT SPEED, 17 Dec 2026: the film draws on /dev/fb0, which the kernel makes at 0.45 s, and the root is mounted read-write by the
+# kernel line (rw), so it no longer waits for udev's coldplug and the remount: on the 0.3.5 Ultra it started about 4.4 s after the
+# kernel, now as soon as the journal socket listens (about 2.9 s). The sound is started by the film and keeps its time (r36-landing).)
+After=systemd-journald.socket
+ConditionPathExists=/dev/fb0
+[Service]
+Type=exec
+RemainAfterExit=yes
+KillMode=process
+Environment=ULTRA_SPLASH_DIR=/opt/r36/splash R36_LOADER=1
+ExecStart=/usr/local/bin/ultra-splash
+# (power off: r36-home.service ExecStopPost runs power-dark.py once the menu has let go of the screen: the same off picture, then a fade to dark)
+[Install]
+WantedBy=sysinit.target

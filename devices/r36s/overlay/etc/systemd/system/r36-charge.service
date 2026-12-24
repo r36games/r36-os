@@ -1,0 +1,29 @@
+# Checked-against: devices/r36-ultra/overlay/etc/systemd/system/r36-charge.service (the same unit name and place in the start on the
+# Ultra, 0.3.6.1), r36-splash.service and r36-home.service (they wait for it). 17 Dec 2026.
+# THE R36S CHARGE-ONLY START (0.3.6.2; before it the R36S had none, so a charger or a weak battery started it fully and, on a weak
+# charger, it browned out and started again all night). charge-start.sh decides in milliseconds; only when it says so does
+# r36s-charge hold the start at the charging picture: the level, then the screen off; any button shows it again; the power button held
+# 1 s starts the console, once the battery is over the safe start voltage. No charger and a battery under the critical voltage: the
+# "Battery empty" picture, then off.
+[Unit]
+Description=R36 Games charging screen (charger start, or a battery too low to start)
+DefaultDependencies=no
+After=sys-kernel-debug.mount systemd-udevd.service
+Before=sysinit.target r36-splash.service r36-home.service
+# (0.3.7) NEVER ON A RUNNING CONSOLE: plugging the charger into a running console sometimes brought this screen up over the menu (0.3.6.2,
+# both consoles: the screen went black, the charging screen took over, the link stopped). This one-shot is wanted by sysinit.target,
+# and a later start job (a unit started on the plug-in) can pull sysinit.target again; with the charger in and the chip's on-source
+# reading as a charger start, it ran a second time. /run/r36-stage is written by setup.sh at every start, after this unit's own boot-time
+# check, and only goes at power off: once it is there the system has started and this never runs. RemainAfterExit: once per boot.
+ConditionPathExists=/dev/fb0
+ConditionPathExists=!/run/r36-stage
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecCondition=/bin/sh /usr/local/lib/r36/charge-start.sh
+ExecStart=-/usr/bin/python3 -I /usr/local/lib/r36/r36s-charge.py
+TimeoutStartSec=infinity
+StandardOutput=journal
+StandardError=journal
+[Install]
+WantedBy=sysinit.target

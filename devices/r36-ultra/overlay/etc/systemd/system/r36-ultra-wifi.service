@@ -1,0 +1,14 @@
+[Unit]
+Description=R36 Games: the R36 Ultra built-in Wi-Fi (RK915); its radio then starts like any Wi-Fi (r36-wifi@.service)
+After=systemd-udevd.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# (lazy start, 15 Dec 2026: waits up to 15 s for the menu to draw, /run/r36-menu-up from home.sh, so it never competes with the menu)
+ExecStartPre=-/usr/bin/timeout 15 /bin/sh -c "until [ -e /run/r36-menu-up ]; do sleep 0.1; done"
+# (cards made from public source carry no Wi-Fi firmware in the image; the desktop app writes rk915_fw.bin and rk915_patch.bin to BOOT,
+# /boot/firmware/firmware/rockchip; each is copied in when missing and only when its sha256 is the known one)
+ExecStartPre=-/bin/sh -c "F=/usr/lib/firmware/rockchip; B=/boot/firmware/firmware/rockchip; mkdir -p $F; for x in rk915_fw.bin:f2d3a67176eaf06bce02a50ffc292c89c5f02fe33ba66daf18dec3389377e9e4 rk915_patch.bin:d63f8d62e0ae0d7b21fd7b031a6e8360bcf90b722516c7e1278ed72c2e62c275; do n=$${x%%%%:*}; h=$${x#*:}; [ -e $F/$n ] || [ ! -e $B/$n ] || { echo \"$h  $B/$n\" | sha256sum -c --status && cp $B/$n $F/$n.new && mv $F/$n.new $F/$n || echo rk915 firmware $n: wrong checksum, not copied; }; done"
+ExecStart=/bin/sh -c "grep -q ^rk915 /proc/modules || insmod /usr/lib/modules/$(uname -r)/extra/rk915.ko"
+[Install]
+WantedBy=multi-user.target

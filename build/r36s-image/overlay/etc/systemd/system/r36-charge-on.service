@@ -1,0 +1,16 @@
+# Checked-against: systemd.unit(5) (units stop in the reverse of their start order: this one starts before r36-keys, so at power off
+# it stops after it), pmic.py, r36-keys.py (smart charging pauses the charger, RK817 0xE6 bit 6, and slows it for games, 0xE4; the
+# chip keeps both for as long as the battery is in, and the 6.12 driver writes 0xE6 only at probe, keeping that bit). 17 Dec 2026.
+# CHARGING THAT ALWAYS WORKS WHILE OFF (0.3.6.2), both consoles: at every power off or restart, once r36-keys has stopped (however it
+# stopped), the charger chip is left charging at the board's current, so a switched-off console on a charger fills up overnight.
+[Unit]
+Description=R36 Games: the charger left on for the time the console is off
+Before=r36-keys.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=-/usr/bin/python3 -I -c "import sys; sys.path.insert(0, '/usr/local/lib/r36'); import pmic; print('charger on for the time off:', 'ok' if pmic.charge_on() else 'not confirmed')"
+TimeoutStopSec=5
+[Install]
+WantedBy=multi-user.target

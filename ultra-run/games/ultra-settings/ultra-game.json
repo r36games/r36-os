@@ -1,0 +1,10 @@
+{
+ "name": "SETTINGS",
+ "tagline": "Controls, screen, sound, power, saves",
+ "order": 1000,
+ "settingsApp": true,
+ "about": "Checked-against: the runtime's Settings sheet (ultra_settings.mjs), which opens over any game with SELECT + L1. This folder is the console menu's SETTINGS tile: a blank page the runtime opens straight into that sheet; closing it goes back to the menu.",
+ "audio": {
+  "bufferMs": 43
+ }
+}

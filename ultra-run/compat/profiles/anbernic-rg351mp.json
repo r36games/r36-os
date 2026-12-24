@@ -1,0 +1,131 @@
+{
+ "profile": 1,
+ "id": "anbernic-rg351mp",
+ "match": {
+  "model": "Anbernic RG351MP",
+  "compatible": [
+   "anbernic,rg351mp",
+   "rockchip,rk3326"
+  ]
+ },
+ "soc": "rk3326",
+ "cores": 4,
+ "cpu": "cortex-a35",
+ "gpu": "mali-g31",
+ "screen": {
+  "native": [
+   640,
+   480
+  ],
+  "modes_hz": [
+   49.95,
+   50.0,
+   50.01,
+   57.5,
+   59.73,
+   59.94,
+   60.0,
+   60.1,
+   75.47,
+   90.0,
+   120.0
+  ],
+  "default_hz": 60.0,
+  "size_mm": [
+   52,
+   70
+  ],
+  "panel": "rocknix,generic-dsi",
+  "source": "device-tree",
+  "rotation": 0,
+  "landscape": [
+   640,
+   480
+  ],
+  "max_hz": 120.0
+ },
+ "pad": {
+  "driver": "rocknix-singleadc-joypad",
+  "name": "retrogame_joypad",
+  "axes": 4,
+  "sticks": 2,
+  "buttons": [
+   "BTN_SOUTH",
+   "BTN_EAST",
+   "BTN_NORTH",
+   "BTN_WEST",
+   "BTN_TL",
+   "BTN_TR",
+   "BTN_TL2",
+   "BTN_TR2",
+   "BTN_SELECT",
+   "BTN_START",
+   "BTN_MODE",
+   "BTN_THUMBL",
+   "BTN_THUMBR",
+   "BTN_DPAD_UP",
+   "BTN_DPAD_DOWN",
+   "BTN_DPAD_LEFT",
+   "BTN_DPAD_RIGHT"
+  ],
+  "button_codes": {
+   "BTN_SOUTH": 304,
+   "BTN_EAST": 305,
+   "BTN_NORTH": 307,
+   "BTN_WEST": 308,
+   "BTN_TL": 310,
+   "BTN_TR": 311,
+   "BTN_TL2": 312,
+   "BTN_TR2": 313,
+   "BTN_SELECT": 314,
+   "BTN_START": 315,
+   "BTN_MODE": 316,
+   "BTN_THUMBL": 317,
+   "BTN_THUMBR": 318,
+   "BTN_DPAD_UP": 544,
+   "BTN_DPAD_DOWN": 545,
+   "BTN_DPAD_LEFT": 546,
+   "BTN_DPAD_RIGHT": 547
+  },
+  "l2r2": true,
+  "stick_clicks": 2,
+  "fn_buttons": 1,
+  "invert": [
+   "absx",
+   "absy"
+  ],
+  "rumble": null,
+  "source": "device-tree"
+ },
+ "lights": {
+  "stick_rgb": null,
+  "leds": [],
+  "source": "device-tree"
+ },
+ "sound": {
+  "card": "rk817_int",
+  "codec": "rk817",
+  "headphone_detect": true,
+  "speaker_amp": false,
+  "source": "device-tree"
+ },
+ "wifi": {
+  "on_board": null,
+  "second_card_slot": true,
+  "source": "device-tree",
+  "note": "no soldered Wi-Fi in the tree; a USB dongle may still be used"
+ },
+ "battery_mah": 3200,
+ "memory_mb": null,
+ "memory_note": "not in the device tree (the boot loader fills it in); read /proc/meminfo at run time",
+ "source": {
+  "tree": "ROCKNIX fork, projects/ROCKNIX/devices/RK3326/linux/dts/rockchip at commit c8f9cd8 (18 Nov 2026)",
+  "file": "rk3326-anbernic-rg351mp.dts",
+  "includes": [
+   "rk3326-gameconsole-r36s.dts",
+   "rk3326-gameconsole-r3xs.dtsi",
+   "rk3326-device-group-r36.dtsi"
+  ]
+ },
+ "verified_on_device": false
+}

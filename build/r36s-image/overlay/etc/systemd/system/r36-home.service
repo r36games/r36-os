@@ -1,0 +1,29 @@
+[Unit]
+Description=R36 Games: the menu and games
+# (15 Dec 2026: the menu starts as early as it can: after the card, the board setup and udev only, not after basic.target
+# sockets, timers and paths; Wi-Fi, the USB drive and the start report wait for the menu instead)
+DefaultDependencies=no
+Wants=r36-setup.service
+# (16 Dec 2026, FAST START: no longer after r36-setup, which takes 2 to 3 s at power-on (clocks, zram, heat points); the menu's node
+# starts beside it. home.sh makes /run/user/0 itself, and the power plans read the boot ceiling from cpuinfo, not from what setup wrote)
+# (19 Dec 2026: games.mount by name. /games is nofail in fstab, and systemd does not hold local-fs.target for such a mount, so this could start first: the menu's saves and
+# the media folders went into the empty folder underneath, out of sight once the drive was there. A drive that fails still lets this start: no Requires)
+After=local-fs.target games.mount systemd-udevd.service systemd-tmpfiles-setup.service
+# (24 Dec 2026: without the default dependencies nothing stopped this at switch-off: the games drive went first and the game's save failed. With these
+# two lines systemd stops the menu and the game, and waits for the save, before it takes /games away (the After above turned round))
+Conflicts=shutdown.target
+Before=shutdown.target
+StartLimitIntervalSec=0
+[Service]
+# (16 Dec: out of memory, the game goes first; the launcher; a game raises its own to 800, the menu to 0)
+OOMScoreAdjust=-500
+ExecStart=/bin/bash /usr/local/lib/r36/home.sh
+Restart=always
+RestartSec=1
+# (24 Dec 2026: 8 before. The longest save seen on a console took 5.8 s; twice that. It is only ever waited for in full by a game that hangs)
+TimeoutStopSec=12
+# power off: the off picture, a fade to dark, the backlight off (does nothing when the menu only restarts)
+ExecStopPost=-/usr/bin/python3 /usr/local/lib/r36/power-dark.py
+Nice=-5
+[Install]
+WantedBy=multi-user.target

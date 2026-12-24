@@ -1,0 +1,3 @@
+{"about": "Memory, in MB, our own checks saw a game hold (the most, from a cold start). Used only for a game that does not state memoryMB itself. Read by ultra_fits.mjs on the console and, as a copy, by the desktop app (assets/game-memory.json): keep the two the same.",
+ "games": {"blackline": {"1.9.19": 727, "1.9.30": 856}},
+ "same": {"blackline-public": "blackline"}}

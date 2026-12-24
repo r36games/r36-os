@@ -1,0 +1,1 @@
+# Your own titles that are not out yet: one folder name a line, matched against /opt/r36/games/<name>. Empty here. Keep yours out of git.

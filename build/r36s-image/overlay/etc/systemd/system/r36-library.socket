@@ -1,0 +1,6 @@
+[Unit]
+Description=R36 Games: the door of the media library (127.0.0.1:8738); the library starts when somebody asks
+[Socket]
+ListenStream=127.0.0.1:8738
+[Install]
+WantedBy=sockets.target

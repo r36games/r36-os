@@ -1,0 +1,519 @@
+{
+  "name": "R36 Games product standard",
+  "about": "One word list, one game life, one device state table and one loader look for every surface: the MCP, the site, the desktop app and the console. Not the factory's per-game standard (the runtime factory/standard/standard.json). Served at https://r36sgames.com/standard.json. Canonical copy: the site repo, public/r36-standard.json; the desktop app and the runtime vendor it, and tools/standard_check.py fails a build when user copy breaks it.",
+  "version": "2026-12-18.1",
+  "source": "The R36 Games product spec, 18 Dec 2026",
+  "words": [
+    "Add",
+    "Waiting to sync",
+    "Syncing",
+    "Synced",
+    "Update",
+    "Saves synced",
+    "Press A to sync",
+    "Sync to card",
+    "Install R36 Games OS",
+    "Publish",
+    "Private",
+    "Share by link",
+    "Store",
+    "Take down",
+    "My games",
+    "Play",
+    "Check",
+    "Remix",
+    "In progress",
+    "Projects"
+  ],
+  "banned": [
+    {
+      "phrase": "Send to my R36",
+      "use": "Sync (Sync / Sync to card / Press A to sync)"
+    },
+    {
+      "phrase": "Send to R36",
+      "use": "Sync"
+    },
+    {
+      "phrase": "open source",
+      "use": "free (R36 Games OS is private; a GPL source offer names the GPL)"
+    },
+    {
+      "phrase": "open-source",
+      "use": "free"
+    },
+    {
+      "phrase": "coming soon",
+      "use": "say what is there now, or nothing"
+    },
+    {
+      "phrase": "pre-order",
+      "use": "Buy: it is a finished business"
+    },
+    {
+      "phrase": "preorder",
+      "use": "Buy"
+    },
+    {
+      "phrase": "early access",
+      "use": "nothing: every game shipped is finished"
+    }
+  ],
+  "bannedMcp": [
+    {
+      "pattern": "(?<![./\\w])(zip|zips|unzip|zipped)(?![\\w.])",
+      "use": "games live in the account from start_game; never zip instructions"
+    }
+  ],
+  "gameStates": [
+    {
+      "id": "in_progress",
+      "label": "In progress"
+    },
+    {
+      "id": "passed_check",
+      "label": "Passed check"
+    },
+    {
+      "id": "published_private",
+      "label": "Private",
+      "group": "Publish"
+    },
+    {
+      "id": "published_link",
+      "label": "Share by link",
+      "group": "Publish"
+    },
+    {
+      "id": "published_store",
+      "label": "Store",
+      "group": "Publish"
+    },
+    {
+      "id": "taken_down",
+      "label": "Taken down",
+      "action": "Take down",
+      "undoable": true
+    }
+  ],
+  "gameActions": [
+    "Play",
+    "Check",
+    "Publish",
+    "Take down",
+    "Remix",
+    "Update"
+  ],
+  "deviceStates": [
+    {
+      "id": "not_on_device",
+      "label": "Add",
+      "look": "normal tile, with an Add button"
+    },
+    {
+      "id": "waiting",
+      "label": "Waiting to sync",
+      "look": "greyed"
+    },
+    {
+      "id": "syncing",
+      "label": "Syncing",
+      "look": "greyed, pills filling left to right"
+    },
+    {
+      "id": "on_device",
+      "label": "",
+      "look": "full colour, no words"
+    },
+    {
+      "id": "update_ready",
+      "label": "Update",
+      "look": "full colour, with a small badge"
+    },
+    {
+      "id": "wont_fit",
+      "label": "Needs {size} more",
+      "example": "Needs 300 MB more",
+      "look": "greyed, with a red note"
+    },
+    {
+      "id": "failed",
+      "label": "Will finish when your console is back",
+      "action": "Retry",
+      "look": "greyed, with a plain reason and Retry"
+    }
+  ],
+  "offListLabels": {
+    "Downloading": "Syncing",
+    "Transferring": "Syncing",
+    "Queued": "Waiting to sync",
+    "Pending": "Waiting to sync",
+    "Installed": "no words: the tile is full colour",
+    "Not installed": "Add",
+    "Update available": "Update",
+    "Draft": "In progress",
+    "Unlisted": "Share by link",
+    "Unpublish": "Take down",
+    "Unpublished": "Taken down",
+    "Fork": "Remix",
+    "Send to console": "Sync",
+    "Send to device": "Sync",
+    "Mine": "Projects"
+  },
+  "pills": {
+    "colours": [
+      "#ff5fa2",
+      "#ff9a3c",
+      "#ffd23f",
+      "#39c6ff",
+      "#a78bfa"
+    ],
+    "rule": "Every loader and progress indicator is the coloured pills, filling left to right. No spinners, gold bars or <progress>."
+  },
+  "look": [
+    "The coloured pills for every loader and progress indicator.",
+    "One design tokens file across the console, desktop and site.",
+    "The 3D renders for every console picture.",
+    "No popups that take focus: toasts only, and calm.",
+    "Real art at full resolution."
+  ],
+  "languages": {
+    "codes": [
+      "en",
+      "es-419"
+    ],
+    "default": "en",
+    "about": "One code per language on every surface. The console uses its Language setting (and the card's r36-settings.json), the desktop follows the computer's language unless chosen in Settings, the site follows the browser with the EN/ES switch (its URL path for es-419 is /es/).",
+    "sameEverywhere": [
+      "Remix",
+      "R36 Games OS"
+    ]
+  },
+  "strings": {
+    "en": {
+      "add": "Add",
+      "waiting": "Waiting to sync",
+      "syncing": "Syncing",
+      "synced": "Synced",
+      "update": "Update",
+      "savesSynced": "Saves synced",
+      "pressA": "Press A to sync",
+      "syncToCard": "Sync to card",
+      "sync": "Sync",
+      "installOs": "Install R36 Games OS",
+      "publish": "Publish",
+      "private": "Private",
+      "shareByLink": "Share by link",
+      "store": "Store",
+      "takeDown": "Take down",
+      "takenDown": "Taken down",
+      "myGames": "My games",
+      "play": "Play",
+      "check": "Check",
+      "passedCheck": "Passed check",
+      "remix": "Remix",
+      "inProgress": "In progress",
+      "retry": "Retry",
+      "needsMore": "Needs {size} more",
+      "willFinish": "Will finish when your console is back",
+      "new": "New",
+      "continue": "Continue",
+      "projects": "Projects"
+    },
+    "es-419": {
+      "add": "Agregar",
+      "waiting": "Esperando para sincronizar",
+      "syncing": "Sincronizando",
+      "synced": "Sincronizado",
+      "update": "Actualizar",
+      "savesSynced": "Partidas sincronizadas",
+      "pressA": "Presiona A para sincronizar",
+      "syncToCard": "Sincronizar con la tarjeta",
+      "sync": "Sincronizar",
+      "installOs": "Instalar R36 Games OS",
+      "publish": "Publicar",
+      "private": "Privado",
+      "shareByLink": "Compartir con enlace",
+      "store": "Tienda",
+      "takeDown": "Retirar",
+      "takenDown": "Retirado",
+      "myGames": "Mis juegos",
+      "play": "Jugar",
+      "check": "Revisar",
+      "passedCheck": "Revisión aprobada",
+      "remix": "Remix",
+      "inProgress": "En desarrollo",
+      "retry": "Reintentar",
+      "needsMore": "Faltan {size}",
+      "willFinish": "Terminará cuando tu consola vuelva",
+      "new": "Nuevo",
+      "continue": "Continuar",
+      "projects": "Proyectos"
+    }
+  },
+  "copyStyle": {
+    "rule": "Plain descriptive words: say what the thing is and what you can do with it. No ROM or emulator jargon, no lists of facts in marketing copy, no contrast lines, no em dashes.",
+    "bannedJargon": [
+      {
+        "phrase": "ROM",
+        "use": "game",
+        "case": true
+      },
+      {
+        "phrase": "ROMs",
+        "use": "games",
+        "case": true
+      },
+      {
+        "phrase": "ROM pack",
+        "use": "games",
+        "case": true
+      },
+      {
+        "phrase": "emulator",
+        "use": "say what it plays"
+      },
+      {
+        "phrase": "emulators",
+        "use": "say what it plays"
+      }
+    ]
+  },
+  "labels": {
+    "rule": "Row, tab, tile, section and button labels are one word. Two words only where one is impossible, and only those listed here.",
+    "twoWordExceptions": [
+      "My games",
+      "Take down",
+      "Sync to card",
+      "Share by link",
+      "Press A to sync",
+      "Waiting to sync",
+      "Saves synced",
+      "Passed check",
+      "In progress",
+      "Taken down",
+      "Install R36 Games OS",
+      "Mis juegos",
+      "Partidas sincronizadas",
+      "En desarrollo",
+      "Revisión aprobada"
+    ],
+    "renames": {
+      "Newest game": "New",
+      "Continue playing": "Continue"
+    }
+  },
+  "plainWords": {
+    "rule": "Machine words never reach players. Each has the plain word to use. MCP and connector are allowed only in the Make context (the make and connect pages and the MCP's own text).",
+    "words": [
+      {
+        "phrase": "home server",
+        "use": "your computer"
+      },
+      {
+        "phrase": "checksum",
+        "use": "say it did not arrive whole: try again"
+      },
+      {
+        "phrase": "checksums",
+        "use": "say it did not arrive whole"
+      },
+      {
+        "phrase": "pkexec",
+        "use": "say it asks for permission"
+      },
+      {
+        "phrase": "OAuth",
+        "use": "sign in",
+        "case": true
+      },
+      {
+        "phrase": "MHz",
+        "use": "speed",
+        "case": true
+      },
+      {
+        "phrase": "ping",
+        "use": "say if it is fast or slow"
+      },
+      {
+        "phrase": "image file",
+        "use": "R36 Games OS"
+      },
+      {
+        "phrase": "custom MCP server",
+        "use": "the R36 Games connector (Make only)"
+      },
+      {
+        "phrase": "Wi-Fi driver",
+        "use": "say what it lets you do"
+      },
+      {
+        "phrase": "Wi-Fi drivers",
+        "use": "say what it lets you do"
+      },
+      {
+        "phrase": "relay server",
+        "use": "say what happens: it connects"
+      },
+      {
+        "phrase": "every byte",
+        "use": "all of it"
+      }
+    ],
+    "makeOnly": [
+      {
+        "phrase": "MCP",
+        "case": true
+      },
+      {
+        "phrase": "connector"
+      },
+      {
+        "phrase": "connectors"
+      }
+    ]
+  },
+  "primaryLabels": {
+    "rule": "Console tab, tile, row and button labels come from this list: words a child of 8 can read. A new label is added here on purpose, never typed straight into a screen.",
+    "en": [
+      "A-Z",
+      "Action",
+      "Add",
+      "Adventure",
+      "All",
+      "Back",
+      "Check",
+      "Console",
+      "Continue",
+      "Done",
+      "Driving",
+      "Favourites",
+      "In progress",
+      "Kids",
+      "Library",
+      "Like",
+      "Make",
+      "Movies",
+      "Multiplayer",
+      "Music",
+      "My games",
+      "New",
+      "Photos",
+      "Play",
+      "Private",
+      "Projects",
+      "Publish",
+      "Puzzle",
+      "Racing",
+      "Recent",
+      "Remix",
+      "Remove",
+      "Retry",
+      "Settings",
+      "Share",
+      "Share by link",
+      "Shared",
+      "Similar",
+      "Size",
+      "Sports",
+      "Storage",
+      "Store",
+      "Surprise",
+      "Sync",
+      "Synced",
+      "Syncing",
+      "Take down",
+      "Top",
+      "Undo",
+      "Unplayed",
+      "Update",
+      "Updates",
+      "Waiting to sync"
+    ]
+  },
+  "onePrimary": {
+    "rule": "At most one filled button in the first screen of a site template and of a desktop page. The rest are quiet (ghost) buttons.",
+    "max": 1
+  },
+  "capitals": {
+    "rule": "No label typed all in capitals in a language file; a kicker style is the component's job.",
+    "allow": [
+      "R36",
+      "R36S",
+      "OS",
+      "SD",
+      "USB",
+      "PC",
+      "AI",
+      "MB",
+      "GB",
+      "EN",
+      "ES",
+      "A-Z",
+      "OK",
+      "QR",
+      "ID",
+      "FPS",
+      "HDMI",
+      "GPU",
+      "CPU",
+      "WI-FI",
+      "NEW",
+      "SELECT",
+      "START",
+      "GAMES",
+      "R36GAMES",
+      "APEX",
+      "ABCDEF",
+      "ACDEF-HJKMN"
+    ]
+  },
+  "places": {
+    "rule": "One name for each place and action, on every surface. The other names fail the check.",
+    "names": [
+      {
+        "name": "Install R36 Games OS",
+        "not": [
+          "Flash SD card",
+          "Flash card",
+          "Make a card"
+        ]
+      },
+      {
+        "name": "Retry",
+        "not": [
+          "Try again",
+          "Look again"
+        ]
+      },
+      {
+        "name": "Add",
+        "not": [
+          "Add to card",
+          "Add to my games",
+          "Install on my R36",
+          "Download game"
+        ]
+      },
+      {
+        "name": "Remove, then Removed. Undo",
+        "not": [
+          "Press A again to confirm",
+          "Take it off",
+          "Keep it"
+        ]
+      },
+      {
+        "name": "Store",
+        "not": [
+          "Community games"
+        ]
+      }
+    ],
+    "open": [
+      "My games (made games on the site and desktop vs every game on the console) and Library: open (ux-simplicity-pass.md section 6)",
+      "\"Link\" for Share by link on the console publish choices: fixed by label there; the bare word Link is also a plain action elsewhere, so it is not a banned label"
+    ]
+  }
+}

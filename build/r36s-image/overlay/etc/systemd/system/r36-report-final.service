@@ -1,0 +1,16 @@
+[Unit]
+Description=R36 Games: last report on the BOOT drive when the console is switched off cleanly
+# (device reports, 16 Dec 2026: started at boot and does nothing; its stop runs first when the console goes off, while the menu
+# and the BOOT mount are still there, and marks the report clean_stop true. No clean stop in the report = power was pulled.)
+RequiresMountsFor=/boot/firmware
+# (24 Dec 2026: not After=r36-home any more. What starts after the menu is stopped before it, one behind the other, and this report took 6 s on an R36 Ultra: the game
+# would have been told to end, and to save, only then. Now both are told at once)
+After=boot-firmware.mount systemd-journald.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/bin/python3 -I /usr/local/lib/r36/devreport.py final
+TimeoutStopSec=20
+[Install]
+WantedBy=multi-user.target

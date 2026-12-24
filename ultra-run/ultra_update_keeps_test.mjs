@@ -1,0 +1,73 @@
+// Checked-against: ultra_update.mjs makeBundleUpdater, ultra_update_swap.mjs, r36os build/test-update-cut.mjs (the hand made halves, games 5 to 12 moved). 23 Dec 2026.
+// AN UPDATE NEVER LOSES A PLAYER'S GAME, SAVE OR SETTING. One-drive cards; the real updater in its own program, stopped dead before every single thing it does to the drive: putting an update on, going back to the
+// version before, and putting right what an older updater left half done. After each cut the player goes on playing, then the next start gets the same update or a newer one.   node --test ultra-run/ultra_update_keeps_*.test.mjs
+// (the cards, the cuts and the questions; each ultra_update_keeps_*.test.mjs asks some of them, for a test program has 400 s in the suite. _test.mjs: never shipped)
+// R36_UPDATER=<another ultra_update.mjs>: the same questions to that one. A dead program leaves every write done so far; real power loss can also lose the last seconds, which only a real drive shows.
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import cp from 'node:child_process'; import {syncBuiltinESMExports} from 'node:module'; import {fileURLToPath, pathToFileURL} from 'node:url';
+const ME = fileURLToPath(import.meta.url), UPDATER = process.env.R36_UPDATER || path.join(path.dirname(ME), 'ultra_update.mjs'), sha = b => crypto.createHash('sha256').update(b).digest('hex');
+const put = (r, f, s) => { const p = path.join(r, f); fs.mkdirSync(path.dirname(p), {recursive: true}); fs.writeFileSync(p, s); };
+
+if (process.argv[2] === 'start') {   // one start of the console: start ROOT BUNDLE|- CUT [nolinks]. CUT: die before that change to the drive (0: never). Says how many there were
+  const [, , , R, B, CUT, MODE] = process.argv; let n = 0; const die = () => process.kill(process.pid, 'SIGKILL'), U = path.join(R, 'opt/r36-update');
+  const under = a => a.some(x => typeof x === 'string' && x.startsWith(R)), real = {...fs}, hit = a => under(a) && ++n === +CUT;
+  for (const k of ['renameSync', 'linkSync', 'symlinkSync', 'unlinkSync', 'mkdirSync', 'writeFileSync', 'cpSync', 'copyFileSync', 'rmdirSync', 'chmodSync', 'chownSync', 'utimesSync']) fs[k] = (...a) => { if (hit(a)) die(); if (MODE === 'nolinks' && k === 'linkSync') throw Object.assign(new Error('no links here'), {code: 'EPERM'}); return real[k](...a); };
+  fs.openSync = (...a) => { if (a[1] && a[1] !== 'r' && hit(a)) die(); return real.openSync(...a); };
+  fs.rmSync = (p, o) => { if (hit([p])) { if (o && o.recursive) for (const e of real.existsSync(p) && real.statSync(p).isDirectory() ? real.readdirSync(p).filter((_, i) => i % 2) : []) real.rmSync(path.join(p, e), {recursive: true, force: true}); die(); } return real.rmSync(p, o); };   // (a big removal is cut half way through)
+  const run = cp.execFileSync; cp.execFileSync = (c, a, o) => { if ((under(a || []) || c === 'sync') && ++n === +CUT) die(); return run(c, a, o); }; syncBuiltinESMExports();
+  process.env.R36_OS_ROOT = R; const {makeBundleUpdater} = await import(pathToFileURL(UPDATER).href), b = B === '-' ? null : {tz: fs.readFileSync(B + '.tar.zst'), man: fs.readFileSync(B + '.man', 'utf8'), sig: JSON.parse(fs.readFileSync(B + '.sig', 'utf8'))};
+  const u = makeBundleUpdater({L: {state: path.join(R, 'opt/r36/state')}, api: async () => { if (!b) throw Object.assign(new Error('none'), {status: 404}); return {manifest: b.man, sig: b.sig}; }, base: () => '', log: (...a) => console.log(a.join(' ')), busy: async () => null, lastBusyAt: () => 0,
+    sha: async f => sha(fs.readFileSync(f)), download: async (a, dst, s, h, on) => { fs.writeFileSync(dst, b.tz); on(b.tz.length); }});
+  if (b) await u.tick(null, true); console.log('CHANGES ' + n + ' ' + JSON.stringify(u.state().job)); process.exit(0); }
+
+const {default: test} = await import('node:test'), {default: assert} = await import('node:assert/strict');
+const K = crypto.generateKeyPairSync('ed25519'), PUB = K.publicKey.export({format: 'der', type: 'spki'}).subarray(-32).toString('hex'), T = fs.mkdtempSync(path.join(os.tmpdir(), 'ukeep-'));
+process.on('exit', () => fs.rmSync(T, {recursive: true, force: true}));
+const GAMES = Array.from({length: 13}, (_, i) => 'game-' + String(i).padStart(2, '0')), OURS = GAMES.slice(0, 2); let seq = 0;
+function bundle(v) { const d = path.join(T, 'b-' + v); for (let i = 0; i < 8; i++) put(d, `opt/r36/ultra_${i}.mjs`, v); put(d, 'opt/r36/only-' + v + '.mjs', v); for (const g of ['_home', ...OURS]) put(d, `opt/r36/games/${g}/index.html`, v); for (let i = 0; i < 3; i++) put(d, `usr/local/lib/r36/f${i}`, v); put(d, 'usr/local/lib/r36/new-' + v, v); put(d, 'etc/r36/version', 'R36 Games OS for r36-ultra ' + v);
+  cp.execFileSync('tar', ['--zstd', '-cf', d + '.tar.zst', '-C', d, '.']); const b = fs.readFileSync(d + '.tar.zst'), man = JSON.stringify({kind: 'r36os-bundle', device: 'r36-ultra', version: v, size: b.length, sha256: sha(b)}); fs.writeFileSync(d + '.man', man);
+  fs.writeFileSync(d + '.sig', JSON.stringify({alg: 'ed25519', key: PUB, sig: crypto.sign(null, Buffer.from('r36os-bundle-v1\0' + man), K.privateKey).toString('hex')})); return d; }
+const B9 = bundle('0.3.9'), B10 = bundle('0.4.0');
+function card() { const R = path.join(T, 'c' + ++seq); for (let i = 0; i < 8; i++) put(R, `opt/r36/ultra_${i}.mjs`, 'old'); for (const g of ['_home', ...OURS]) put(R, `opt/r36/games/${g}/index.html`, 'old'); for (const g of GAMES.slice(2)) { put(R, `opt/r36/games/${g}/index.html`, g); put(R, `opt/r36/games/${g}/art/cover.jpg`, 'cover of ' + g); }
+  put(R, 'opt/r36/state/profiles.json', '{"pin":1}'); put(R, 'opt/r36/state/settings.json', 'first'); put(R, 'opt/r36/state/game-05/save.json', 'level 3'); put(R, 'opt/r36/state/game-06/save.json', 'level 9'); fs.mkdirSync(path.join(R, 'opt/r36/state/empty')); fs.symlinkSync('../games/game-05', path.join(R, 'opt/r36/state/last'));
+  for (let i = 0; i < 3; i++) put(R, `usr/local/lib/r36/f${i}`, 'old'); put(R, 'etc/r36/version', 'R36 Games OS for r36-ultra 0.3.6.2'); put(R, 'etc/r36/device.json', '{"id":"r36-ultra"}'); return R; }
+const start = (R, b, cut = 0, mode = '') => new Promise(done => cp.execFile(process.execPath, [ME, 'start', R, b || '-', String(cut), mode], {env: {...process.env, ULTRA_OS_TRUST_KEYS: PUB, ULTRA_UPDATE_NORESTART: '1', ULTRA_NET_METERED: '0', R36_SLOT_SH: path.join(R, 'none')}}, (e, out, err) => done({dead: !!(e && e.signal === 'SIGKILL'), n: +(/CHANGES (\d+)/.exec(out) || [])[1] || 0, out: out + err})));
+const rd = (R, f) => { try { return fs.readFileSync(path.join(R, 'opt/r36', f), 'utf8'); } catch { return null; } }, version = R => fs.readFileSync(path.join(R, 'etc/r36/version'), 'utf8').split(' ').pop();
+/** what of the player's is not in the running system, as it stands now */
+function gone(R, want = {}) { const w = {'state/profiles.json': '{"pin":1}', 'state/settings.json': 'first', 'state/game-05/save.json': 'level 3', 'state/game-06/save.json': 'level 9'}; for (const g of GAMES.slice(2)) { w[`games/${g}/index.html`] = g; w[`games/${g}/art/cover.jpg`] = 'cover of ' + g; } Object.assign(w, want);
+  const out = Object.entries(w).filter(([f, s]) => rd(R, f) !== s).map(([f, s]) => f + ': ' + rd(R, f) + ' for ' + s); if (rd(R, 'ultra_0.mjs') === null) out.push('no system folder'); try { if (fs.readlinkSync(path.join(R, 'opt/r36/state/last')) !== '../games/game-05') out.push('the link'); } catch { out.push('the link'); } return out; }
+// the player goes on: a setting, a save, a new save, a game added (each written beside and renamed, as the programs of the console do)
+const PLAYED = {'state/settings.json': 'newer', 'state/game-05/save.json': 'level 4', 'state/game-07/save.json': 'level 1', 'games/added/index.html': 'added'};
+const play = R => { for (const [f, s] of Object.entries(PLAYED)) { put(R, 'opt/r36/' + f + '.new', s); fs.renameSync(path.join(R, 'opt/r36', f + '.new'), path.join(R, 'opt/r36', f)); } };
+const system = (R, v) => { const l = [...Array(8).keys()].map(i => rd(R, `ultra_${i}.mjs`)).concat(rd(R, 'games/_home/index.html'), [0, 1, 2].map(i => fs.readFileSync(path.join(R, `usr/local/lib/r36/f${i}`), 'utf8'))); return l.every(x => x === v) ? [] : ['a mixed system: ' + l.join()]; };
+const left = R => { const U = path.join(R, 'opt/r36-update'), st = path.join(U, 'stage'); return [...(fs.existsSync(st) ? fs.readdirSync(st) : []).map(x => 'left in stage: ' + x), ...fs.readdirSync(U).filter(x => /\.gone-|\.old-|^BACK|^kept/.test(x)).map(x => 'left: ' + x)]; };
+async function all(list, f, at = Math.min(8, os.cpus().length)) { const q = [...list], bad = []; await Promise.all(Array.from({length: at}, async () => { while (q.length) { const x = q.shift(), b = await f(x); if (b.length) bad.push(x + ': ' + b.slice(0, 4).join('; ')); } })); return bad; }
+const stayedUp = R => { const f = path.join(R, 'opt/r36-update/PENDING.json'); if (fs.existsSync(f)) fs.unlinkSync(f); };   // (a minute at the menu: what the updater's own timer does then)
+const range = n => Array.from({length: n}, (_, i) => i + 1);
+
+export function whole() {
+test('an update goes on, and everything of the player\'s goes with it', async () => { const R = card(), r = await start(R, B9); assert.equal(version(R), '0.3.9', r.out); assert.deepEqual([...gone(R), ...system(R, '0.3.9'), ...left(R)], []); assert.ok(fs.existsSync(path.join(R, 'opt/r36/state/empty')), 'an empty folder too'); });
+test('where the drive can\'t make links the files are copied', async () => { const R = card(), r = await start(R, B9, 0, 'nolinks'); assert.equal(version(R), '0.3.9', r.out); assert.deepEqual([...gone(R), ...system(R, '0.3.9'), ...left(R)], []); });
+test('a player\'s file that can\'t be put back: the folder stays and the update waits', async () => { const R = halved(true); fs.rmSync(path.join(R, 'opt/r36/games'), {recursive: true}); put(R, 'opt/r36/games', 'a file where the folder was'); fs.mkdirSync(path.join(R, 'opt/r36-update/kept'), {recursive: true}); fs.rmdirSync(path.join(R, 'opt/r36-update/kept')); put(R, 'opt/r36-update/kept', 'and no room beside');
+  await start(R, B10); assert.equal(rd(R, '../r36-update/stage/0.3.9/opt/r36/games/game-05/index.html'), 'game-05'); }); }
+
+const NEXT = {same: [B9, '0.3.9', 'the same update'], newer: [B10, '0.4.0', 'a newer one']};
+export function goingOn(which) { const [next, v, words] = NEXT[which]; test('power cut before every step of putting an update on; the player plays on; then ' + words, async t => {
+  const total = (await start(card(), B9)).n; assert.ok(total > 60, 'steps: ' + total); let cuts = 0;
+  const bad = await all(range(total), async i => { const R = card(), out = [], a = await start(R, B9, i); cuts += a.dead; out.push(...gone(R).map(x => 'straight after the cut: ' + x)); play(R); await start(R, null); stayedUp(R); out.push(...gone(R, PLAYED).map(x => 'after the next start: ' + x)); await start(R, next); stayedUp(R); const z = await start(R, next);
+    if (version(R) !== v) out.push('on ' + version(R) + ' ' + z.out.slice(-200)); else out.push(...gone(R, PLAYED), ...system(R, v), ...left(R)); fs.rmSync(R, {recursive: true, force: true}); return out; });
+  t.diagnostic(`${cuts} cuts at ${total} steps, ${bad.length} with anything lost or left`); assert.equal(cuts, total); assert.deepEqual(bad, []); }); }
+
+export const goingBack = () => test('power cut before every step of going back to the version before', async t => {
+  const failing = async () => { const R = card(); await start(R, B9); play(R); await start(R, null); await start(R, null); return R; };   // (two starts that did not stay up; the third goes back)
+  const R0 = await failing(), first = await start(R0, null); assert.equal(version(R0), '0.3.6.2', first.out); assert.deepEqual([...gone(R0, PLAYED), ...system(R0, 'old'), ...left(R0)], []); assert.ok(first.n > 40, 'steps: ' + first.n); let cuts = 0;
+  const bad = await all(range(first.n), async i => { const R = await failing(), out = [], a = await start(R, null, i); cuts += a.dead; out.push(...gone(R, PLAYED).map(x => 'straight after the cut: ' + x)); put(R, 'opt/r36/state/game-08/save.json', 'level 2'); await start(R, null); await start(R, B9);
+    if (version(R) !== '0.3.6.2') out.push('on ' + version(R)); out.push(...gone(R, {...PLAYED, 'state/game-08/save.json': 'level 2'}), ...system(R, 'old'), ...left(R)); if (!fs.existsSync(path.join(R, 'opt/r36-update/BAD.json'))) out.push('not held against it'); fs.rmSync(R, {recursive: true, force: true}); return out; });
+  t.diagnostic(`${cuts} cuts at ${first.n} steps, ${bad.length} with anything lost or left`); assert.equal(cuts, first.n); assert.deepEqual(bad, []); });
+
+// what an older updater left: eight games moved into the half made system, with the saves and settings or without them, and no list of what the bundle brought
+function halved(moved) { const R = card(), S = path.join(R, 'opt/r36-update/stage/0.3.9'); fs.mkdirSync(S, {recursive: true}); cp.execFileSync('tar', ['--zstd', '-xf', B9 + '.tar.zst', '-C', S]); fs.writeFileSync(path.join(S, 'READY'), '1'); for (const g of GAMES.slice(5)) fs.renameSync(path.join(R, 'opt/r36/games', g), path.join(S, 'opt/r36/games', g)); if (moved) fs.renameSync(path.join(R, 'opt/r36/state'), path.join(S, 'opt/r36/state')); put(R, 'opt/r36/state/settings.json', 'newer'); return R; }
+const kept = R => { const k = path.join(R, 'opt/r36-update/kept'); return fs.existsSync(k) ? fs.readdirSync(k, {recursive: true}).filter(x => x.endsWith('settings.json')).map(x => fs.readFileSync(path.join(k, x), 'utf8')) : []; }, notKept = R => left(R).filter(x => x !== 'left: kept');
+export function halfMade(moved, which) { const [next, v, words] = NEXT[which]; test(`eight games${moved ? ', the saves and the settings' : ''} in a folder an older updater left half made, then ${words}: all come back, whenever the power is cut`, async t => {
+  const N = {'state/settings.json': 'newer'}, R0 = halved(moved), r = await start(R0, next); assert.equal(version(R0), v, r.out); assert.deepEqual([...gone(R0, N), ...system(R0, v), ...notKept(R0)], []); if (moved) assert.deepEqual(kept(R0), ['first'], 'the older settings are kept beside the newer');
+  const bad = await all(range(r.n), async i => { const R = halved(moved), out = []; await start(R, next, i); stayedUp(R); await start(R, next); stayedUp(R); await start(R, next); if (version(R) !== v) out.push('on ' + version(R)); out.push(...gone(R, N), ...system(R, v), ...notKept(R)); if (moved && !kept(R).includes('first')) out.push('the older settings are gone'); fs.rmSync(R, {recursive: true, force: true}); return out; });
+  t.diagnostic(`cut at each of ${r.n} steps, ${bad.length} with anything lost or left`); assert.deepEqual(bad, []); }); }

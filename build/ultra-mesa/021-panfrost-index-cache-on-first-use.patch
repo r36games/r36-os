@@ -1,0 +1,60 @@
+--- a/src/gallium/drivers/panfrost/pan_helpers.c
++++ b/src/gallium/drivers/panfrost/pan_helpers.c
+@@ -3,6 +3,7 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
++#include "util/u_atomic.h"
+ #include "util/u_vbuf.h"
+ #include "pan_context.h"
+ 
+@@ -126,6 +127,16 @@
+       *max_index = info->max_index;
+       needs_indices = false;
+    } else if (!info->has_user_indices) {
++      /* A buffer first filled through another binding point has no cache yet: ANGLE (WebGL in Chromium and
++       * WebKit) uploads every buffer through GL_ARRAY_BUFFER, so its index buffers are created without
++       * PIPE_BIND_INDEX_BUFFER and every draw would re-read the index range from the write-combined BO.
++       * Writes already invalidate the cache of any buffer that has one. */
++      if (unlikely(!rsrc->index_cache) && !rsrc->index_cache_off) {
++         struct pan_minmax_cache *c = CALLOC_STRUCT(pan_minmax_cache);
++         if (c && p_atomic_cmpxchg_ptr(&rsrc->index_cache, NULL, c) != NULL)
++            free(c);
++      }
++
+       /* Check the cache */
+       needs_indices =
+          !pan_minmax_cache_get(rsrc->index_cache, info->index_size, draw->start,
+--- a/src/gallium/drivers/panfrost/pan_resource.c
++++ b/src/gallium/drivers/panfrost/pan_resource.c
+@@ -1747,8 +1747,15 @@
+ 
+       unsigned dpw = PIPE_MAP_DIRECTLY | PIPE_MAP_WRITE | PIPE_MAP_PERSISTENT;
+ 
+-      if ((usage & dpw) == dpw && rsrc->index_cache)
+-         return NULL;
++      if ((usage & dpw) == dpw && rsrc->index_cache) {
++         if (rsrc->base.bind & PIPE_BIND_INDEX_BUFFER)
++            return NULL;
++
++         /* The cache was created on first use as an index buffer: give it up rather than refuse the map */
++         free(rsrc->index_cache);
++         rsrc->index_cache = NULL;
++         rsrc->index_cache_off = true;
++      }
+ 
+       transfer->base.stride =
+          rsrc->plane.layout.slices[level].tiled_or_linear.row_stride_B;
+--- a/src/gallium/drivers/panfrost/pan_resource.h
++++ b/src/gallium/drivers/panfrost/pan_resource.h
+@@ -99,6 +99,10 @@
+    /* Cached min/max values for index buffers */
+    struct pan_minmax_cache *index_cache;
+ 
++   /* Set when a cache that was created on first use as an index buffer had to be dropped (see
++    * panfrost_get_index_buffer_bounded); it is not created again. */
++   bool index_cache_off;
++
+    /* Whether the resource owns the backing BO's label */
+    bool owns_label;
+ 

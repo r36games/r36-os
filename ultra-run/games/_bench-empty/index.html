@@ -1,0 +1,9 @@
+<!doctype html>
+<!-- OS 0.3.8 devkit bench: the empty frame. One clear a frame and the runtime swap after it, nothing else, so the frame record shows
+     the console floor: rt.present (the swap), rt.loop, rt.input and rt.audio apart, with js near zero. -->
+<canvas id="c"></canvas>
+<script type="module">
+const c = document.getElementById("c"), gl = c.getContext("webgl2"); let n = 0;
+const f = () => { gl.clearColor(0.05, 0.05, (n++ % 60) / 600, 1); gl.clear(gl.COLOR_BUFFER_BIT); requestAnimationFrame(f); };
+console.log("[bench] empty frame: clear and swap only"); requestAnimationFrame(f);
+</script>

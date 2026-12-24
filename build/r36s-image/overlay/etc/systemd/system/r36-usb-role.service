@@ -1,0 +1,11 @@
+[Unit]
+Description=USB-C port role: always a device (no 5 V from the console); a host only for Play over cable, with no outside VBUS, dropped at once when a charger comes in
+# (0.3.6, 17 Dec 2026) before the gadget: usb-drive.sh binds only once this has set the role to device
+Before=r36-usb-drive.service
+After=systemd-udevd.service
+[Service]
+ExecStart=/bin/bash /usr/local/lib/r36/usb-role.sh
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target
