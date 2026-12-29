@@ -10,12 +10,12 @@
 //   PUT  /v1/update/<id>  the bundle bytes (the signed body sha256 is the bundle's) -> 202 {"ok": true}; then: every path under opt,
 //        etc or usr, unpacked, slot.sh write onto the spare slot (on trial), the restart; kept only when the menu draws (slot.sh good).
 //   GET  /v1/update/status -> {"stage": "receiving|checking|writing|ready|restarting|done|failed", "done": n, "total": n, "version", "error"}
-//        "ready" (18 Dec): the spare slot is written; the screen says "Update ready. Press A to restart" ("message") and the console
-//        restarts only when the player presses A. Never on its own.
+//        "ready": the spare slot is written and only the restart is left. (27 Dec 2026) The console's menu counts down from 10 and restarts; A there: now, B: not now, then the next
+//        start takes it. This service never restarts for an update. "restarting" is no longer said here: the console goes away and comes back as the new version
 // An OS older than 0.3.7 has no /v1/update: link.mjs answers 404 there, which the app reads as "too old".
 // The same status file (RUN/update.json) is what the menu reads for its screen.
 // Test roots: R36_OS_ROOT (etc/r36/version, etc/r36/device.json), R36_RT (the runtime folder with ultra_update.mjs), R36_SLOT (slot.sh),
-// R36_SYSTEMCTL, R36_OTA_DIR (where the bundle lands), R36_PS (power_supply), ULTRA_OS_TRUST_KEYS (a test key, read by ultra_update.mjs).
+// R36_OTA_DIR (where the bundle lands), R36_PS (power_supply), ULTRA_OS_TRUST_KEYS (a test key, read by ultra_update.mjs).
 import crypto from 'node:crypto';
 import {testKey} from './test-door.mjs';
 import path from 'node:path';
@@ -23,28 +23,20 @@ import {pathToFileURL} from 'node:url';
 import {execFile, execFileSync} from 'node:child_process';
 import {createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statfsSync, unlinkSync, writeFileSync} from 'node:fs';
 const E = process.env, ROOT = E.R36_OS_ROOT || '/', RT = E.R36_RT || '/opt/r36', SLOT = E.R36_SLOT || '/usr/local/lib/r36/slot.sh';
-const OTA = E.R36_OTA_DIR || path.join(ROOT, 'opt/r36-update/link'), PS = E.R36_PS || '/sys/class/power_supply', RESTART = ['re', 'boot'].join('');   // (systemctl's verb, as /v1/power)
+const OTA = E.R36_OTA_DIR || path.join(ROOT, 'opt/r36-update/link'), PS = E.R36_PS || '/sys/class/power_supply';
 const ACTIVE = ['receiving', 'checking', 'writing', 'ready', 'restarting'], WAIT_PUT_MS = 15 * 60e3;
 const safeRel = rp => rp && !path.isAbsolute(rp) && !rp.split('/').includes('..') && /^(opt|etc|usr)(\/|$)/.test(rp);
 const newerV = (a, b) => !!a && a !== b && String(a).localeCompare(String(b || ''), 'en', {numeric: true}) > 0;
 const rd = f => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
 const gone = f => { try { unlinkSync(f); } catch {} }, GIVEN_KEYS = !!E.ULTRA_OS_TRUST_KEYS;   // (given: the tests' own)
 function battery() { let pct = null, chg = false;   // (slot.sh write's own rule: under 30 % only on the charger)
-  try { for (const d of readdirSync(PS)) { const t = rd(path.join(PS, d, 'type')).trim();
+  try { for (const d of readdirSync(PS)) { if (rd(path.join(PS, d, 'scope')).trim() === 'Device') continue; /* a pad's own battery */ const t = rd(path.join(PS, d, 'type')).trim();
     if (t === 'Battery') { const c = +rd(path.join(PS, d, 'capacity')); if (Number.isFinite(c)) pct = c; if (/Charging|Full/.test(rd(path.join(PS, d, 'status')))) chg = true; }
     else if (rd(path.join(PS, d, 'online')).trim() === '1') chg = true; } } catch {}
   return {pct, chg, ok: pct == null || chg || pct > 30}; }
-// The player's A press on the console's own pad (kernel 6.12 'retrogame_joypad': A is BTN_EAST 0x131, devkit-link.mjs BUTTONS).
-// R36_PAD: a test stand-in (a FIFO of input_event records). Each 64-bit input_event is 24 bytes: time 16, type u16, code u16, value s32.
-export const READY_TEXT = 'Update ready. Press A to restart', BTN_A = 0x131;
-function pads() { if (E.R36_PAD) return [E.R36_PAD];
-  try { return readdirSync('/sys/class/input').filter(n => /^event\d+$/.test(n)).filter(n => /joypad|gamepad/i.test(rd(`/sys/class/input/${n}/device/name`))).map(n => '/dev/input/' + n); } catch { return []; } }
-function waitForA(go) { let done = false; const streams = [];
-  const fire = () => { if (done) return; done = true; for (const s of streams) s.destroy(); go(); };
-  const open = f => { if (done) return; let buf = Buffer.alloc(0); const s = createReadStream(f); streams.push(s);
-    s.on('data', d => { buf = Buffer.concat([buf, d]); for (; buf.length >= 24; buf = buf.subarray(24)) if (buf.readUInt16LE(16) === 1 && buf.readUInt16LE(18) === BTN_A && buf.readInt32LE(20) === 1) return fire(); });
-    s.on('error', () => setTimeout(() => open(f), 2000)); s.on('end', () => setTimeout(() => open(f), 50)); };
-  const list = pads(); if (!list.length) return setTimeout(() => waitForA(go), 5000); for (const f of list) open(f); }
+// (27 Dec 2026) THE CONSOLE'S MENU RESTARTS, not this service: it counts down from 10 (the runtime's ultra_restart_count.mjs), only at the menu and awake, A restarts now, B leaves it for the next start.
+// Before, this file read the pad itself and restarted on the first A anywhere, in the middle of a game too
+export const READY_TEXT = 'Update ready. The console restarts from its menu';
 // THE SAME UPDATE FROM THE CARD (24 Dec 2026): the desktop app, with the card in a computer, leaves the three signed files in R36GAMES/.r36/update (manifest.json, manifest.json.sig, bundle.tar.zst). fromDrive() takes
 // them once the menu is up: the same checks, the same spare side, the same trial, and it says how it went in status.json there. Nothing in that folder is trusted: only the signature counts.
 export function makeOta({RUN, log, check, send}) {
@@ -54,9 +46,9 @@ export function makeOta({RUN, log, check, send}) {
   const tidy = () => { try { if (lstatSync(OTA).isDirectory()) for (const n of readdirSync(OTA)) rmSync(path.join(OTA, n), {recursive: true, force: true}); } catch (e) { if (e.code !== 'ENOENT') log('left in the update folder:', e.message); } };
   tidy();
   const status = s => { const v = {stage: s.stage, done: s.done ?? 0, total: s.total ?? 0, version: s.version || (job && job.man.version) || '', error: s.error || '', at: Date.now()};
-    if (s.stage === 'ready') v.message = READY_TEXT;   // (the menu's update screen shows this line and its A button)
+    if (s.stage === 'ready') v.message = READY_TEXT;
     try { mkdirSync(RUN, {recursive: true}); writeFileSync(SF + '.new', JSON.stringify(v)); renameSync(SF + '.new', SF); } catch {}
-    try { if (ACTIVE.includes(v.stage)) writeFileSync(MARK, '1'); else gone(MARK); } catch {} };
+    try { if (ACTIVE.includes(v.stage) && v.stage !== 'ready') writeFileSync(MARK, '1'); else gone(MARK); } catch {} };
   const failed = (error, version) => { status({stage: 'failed', error, version}); log('update failed:', error); tidy(); job = null; };
   const refuse = (res, error) => { log('update refused:', error); return send(res, 400, {error}); };
   const slotStatus = () => new Promise(r => execFile(SLOT, ['status'], {timeout: 20e3}, (e, o) => { try { r(JSON.parse(String(o).trim().split('\n').pop())); } catch { r({slots: 0}); } }));
@@ -116,13 +108,10 @@ export function makeOta({RUN, log, check, send}) {
     const used = p => { try { const s = statfsSync(p); return (s.blocks - s.bfree) * s.bsize; } catch { return 0; } }, total = used(ROOT);
     status({stage: 'writing', done: 0, total});
     const tick = setInterval(() => { for (const n of ['a', 'b']) { const u = used('/run/r36-slot-' + n); if (u > 0) status({stage: 'writing', done: Math.min(u, total), total}); } }, 1000);
-    execFile(SLOT, ['write', dir], {timeout: 1800e3, maxBuffer: 4e6}, (e, out, err) => { clearInterval(tick); const said = String(out || err || '').trim().split('\n').pop();
+    execFile(SLOT, ['write', dir], {timeout: 1800e3, maxBuffer: 4e6}, (e, out, err) => { clearInterval(tick); const said = String(out || err || '').trim().split('\n').filter(x => !/^pct \d/.test(x)).pop();
       if (e) { failed(said || 'the spare slot could not be written'); return end(said || 'the spare slot could not be written'); }
       tidy(); end('');
-      // (18 Dec) the console never restarts by itself: the screen says READY_TEXT and the restart waits for the player's A press
-      status({stage: 'ready', done: total, total}); log('update', j.man.version, 'on the spare slot, on trial: waiting for A to restart');
-      waitForA(() => { status({stage: 'restarting', done: total, total}); log('update', j.man.version, 'A pressed: restarting');
-        setTimeout(() => execFile(E.R36_SYSTEMCTL || 'systemctl', [RESTART], () => {}), 1500); }); }); }
+      status({stage: 'ready', done: total, total}); log('update', j.man.version, 'on the spare slot, on trial: the menu counts down and restarts, or the next start takes it'); }); }
   // ---- from the card's own R36GAMES drive ----
   const DONE = new Set(['installed', 'refused', 'wentback']);   // (said once; the app takes the files away or brings a newer one)
   let boxAt = 0, boxSaid = '';

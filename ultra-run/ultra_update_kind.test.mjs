@@ -1,7 +1,7 @@
 // Checked-against: ultra_update.mjs (updaterKind, isOsCard, osRoot), ultra_store_client.mjs (SYS: the updater it runs). 18 Dec 2026.
 // An R36 Games OS card takes the signed OS bundles in any device, the Ultra included (its card has /opt/ultra-device.json); a stock
 // Ultra with release slots keeps the slot updater.   node --test ultra-run/ultra_update_kind.test.mjs
-import test from 'node:test';
+import './own_tmp.mjs'; import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

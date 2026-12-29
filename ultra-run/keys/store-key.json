@@ -1,8 +1,0 @@
-{
- "alg": "Ed25519",
- "format": "spki-der-base64",
- "key": "MCowBQYDK2VwAyEAov28hLg1vS7FOoyXGdTs1POdh6hB8pXPSKo2Jmr5VcE=",
- "from": "https://r36sgames.com/api/store/key",
- "fetched": "2026-12-16",
- "signs": "library manifests (GET /api/account/library sig), store licences and the console inbox: one key, STORE_SIGNING_KEY"
-}

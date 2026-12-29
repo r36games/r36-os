@@ -1,113 +1,121 @@
 # R36 Games OS
 
-R36 Games OS is an operating system for the R36S and R36 Ultra handhelds. It runs from its own SD card. Turn the console on and it goes
-straight to a menu of games. Games are web games: HTML and JavaScript, played by a small player with no browser on the console.
+A free operating system for the **R36S** and **R36 Ultra** handhelds, and for a **Raspberry Pi 4** on a television. It goes on a spare
+SD card. The console starts on a menu of games, and you add more games from there.
 
-<img src="docs/pictures/menu.png" width="360" alt="The home menu"> <img src="docs/pictures/game-page.png" width="360" alt="A game's page in the menu">
+[**Download**](https://r36sgames.com/download/) · [Install it](#install-it) · [Get games](#get-games) · [Make a game](#make-a-game) ·
+[Build it yourself](#build-it-yourself) · [Report a problem](https://github.com/r36games/r36-os/issues/new/choose)
 
-The home menu and a game's page at the R36 Ultra's size. The pictures come from the player in this repo, run on a computer.
+<img src="docs/pictures/my-games.png" width="32%" alt="My games, the first screen"> <img src="docs/pictures/find-games.png" width="32%" alt="Find games, where you add more"> <img src="docs/pictures/game-page.png" width="32%" alt="A game's own page">
 
-This repo is the operating system: the card, the player, the home menu, settings, updates and the start screen. It does not hold the
-website, the Store's server or the games you see in the Store. Two small example games are here, Paper Wing and Bumper Park.
-Make, our model editor on the console, is not here either, so **Open in Studio** in the Store's Library has nothing to open.
+*My games, Find games and a game's own page. The pictures were taken by a real R36 Ultra with version 0.3.16.1.*
+
+- **New games, not old ones.** They are made for these screens and buttons. There is no emulator in it, and no copies of other consoles' games.
+- **Your old card stays as it is.** The system lives on its own card and writes nothing to the storage inside the console.
+- **It keeps itself up to date** over Wi-Fi on the R36 Ultra. The R36S has no Wi-Fi, so it gets new versions from the R36 Games app on a
+  computer, over a USB cable. Today's card for the Raspberry Pi 4 does not update itself yet: a new one is being made
+  ([known problems](docs/BUILD.md#known-problems)).
+- **Films, music and photos** play from the card too.
+- **You can make games for it,** in plain HTML and JavaScript, or by asking ChatGPT or Claude.
 
 ## Which consoles
 
-| Console | Screen | What is proven |
+| Console | Screen | What we have seen |
 |---|---|---|
-| R36S, type 2 board with amplifier | 640 x 480 | Our 0.3.0 card started on a real one on 15 Dec 2026: start screen, menu and controls. A 0.3.10 test card has run on one since |
-| Other R36S boards | 640 x 480 | Board files for nine more are on the card. We have not tried them |
-| R36 Ultra | 720 x 720 | Our cards up to 0.3.9, and a 0.3.10 test card, have run on a real one |
+| R36 Ultra | 720 x 720 | 0.3.16.1 runs on our own three |
+| R36S, type 2 board with amplifier | 640 x 480 | 0.3.16.1 runs on a real one |
+| Other R36S boards | 640 x 480 | Files for many other kinds of board are on the card. Most of them have not been seen on a real console ([the list](devices/kinds.json)). If you try one, please [tell us how it went](https://github.com/r36games/r36-os/issues/new?template=device-report.yml) |
+| Raspberry Pi 4B | your television | Our first cards have started on one. A Pi 400 uses the same card, but we have not tried it |
 
-**Not proven yet:** the code here is 0.3.12, which is newer than the cards you can download. No card has been built from this repo from start to finish,
-and none has been started on a console. Treat it as a build for people who like to try things.
+[Which R36S board do I have?](https://r36sgames.com/guides/which-r36s-board-do-i-have/)
 
-## Install
+## Install it
 
-You need a microSD card of 16 GB or more and a computer that can write it. **Writing the card wipes it.**
+You need a microSD card of 16 GB or more, a card reader, and a computer with Windows or Linux. **Everything on that card is replaced,** so use a
+spare one and keep the card that came with your console.
 
-1. Keep the card that came with your console somewhere safe. Use a different card for this.
-2. Get the image for your console from the [0.3.6.2 release](https://github.com/r36games/r36-games-app-releases/releases/tag/os-v0.3.6.2):
-   `r36games-os-0.3.6.2-r36s.img.zst` for the R36S, `r36games-ultra-0.3.6.2.img.zst` for the R36 Ultra.
-3. Write it with the R36 Games desktop app, which downloads and checks it for you. Or unpack the `.zst` and write the `.img` with a card
-   writer. The `.sha256` file beside each image lets you check your download.
-4. Turn the console off and put the card in. If your console has two slots, use **TF1** ([which slot](docs/card-slots.md)).
-5. Turn it on. When you see the picture, press any button. On an R36S that stays black, wait about two minutes: it switches off by
-   itself. Turn it on again and it tries the next kind of screen.
+1. Get the free [R36 Games app](https://r36sgames.com/download/) and open it.
+2. Put the spare card in your computer. Open **My devices**, pick the card and press **Install R36 Games OS**.
+3. Press **Console** and pick yours. For an R36 Ultra or a Raspberry Pi, press **Edit settings** and put in your Wi-Fi. The R36 Ultra joins
+   2.4 GHz networks only. Then press **Install**.
+4. The app asks before it erases the card. Check the name and press **Yes**. If Windows then offers to format the card, press **Cancel**: the
+   card is ready as it is.
+5. Switch the console off and swap the cards. If there are two slots, use **TF1** ([which slot](docs/card-slots.md)).
+6. Switch it on. When you see the menu, press any button.
 
-Your own games go on the card's drive called **R36GAMES**: a `.html` file, a `.zip`, or a folder with an `index.html`.
+**The screen stays black?** Switch off, check that the card is pushed all the way in, and switch on again. The R36S is made with several different
+screens and the card tries them one at a time: wait about two minutes, it switches off by itself, and the next start tries the next one. If it never
+shows a picture, put the card in a computer. The BOOT drive has a file called `R36-REPORT.txt` that says what happened. Your old card still works.
 
-**A game is a program. Only put games on your card that come from someone you trust.** There is no fence around a game yet: it can reach
-your other games, your saves, your account and your Wi-Fi settings on the card. We are working on one.
+**To go back,** switch off and put your old card in.
 
-**If a child uses the console, set your own parents' PIN first.** On 0.3.6.2 there is no PIN until you set one: Settings, Parents. In the newer
-code here it starts as 0000 until you change it: Settings, Family, Parents.
+The same steps with pictures: [R36 Ultra](https://r36sgames.com/guides/r36-ultra-firmware/) · [R36S](https://r36sgames.com/guides/install-r36-games-os-r36s/) ·
+[Raspberry Pi 4](https://r36sgames.com/guides/raspberry-pi-4-game-console/). On a Mac, or without the app: [write the card by hand](docs/BUILD.md#write-a-card-by-hand).
 
-## Go back
+## Get games
 
-Turn the console off, take the card out, and put your old card back. R36 Games OS never writes to storage inside the console, so
-nothing in it has changed. Copy your games and saves off the R36GAMES drive first if you want to use the card for something else.
+- **R36 Ultra and Raspberry Pi 4:** open **Find games**, pick one and add it. It comes over Wi-Fi.
+- **R36S:** put the card in your computer, open it in the R36 Games app and press **Add games**.
+- **Your own:** copy a `.html` file, a `.zip`, or a folder with an `index.html` to the card's drive called **R36GAMES**.
 
-If the screen stays black, put the card in a computer. The BOOT drive has a file called `R36-REPORT.txt` that says what happened.
+All of our games play [in a browser](https://r36sgames.com/games/) too, so you can try them first. That page also says which ones are ready for which console.
 
-## Known problems in 0.3.6.2
+## New versions
 
-- Kid mode is not finished in that version. Do not rely on it alone.
-- A parent PIN must be exactly 4 numbers. A longer one is not saved.
-- Playing with other people does not start.
-- It cannot update itself over Wi-Fi. A newer version needs a new card.
+- **R36 Ultra:** they come by themselves. When one is ready the menu counts down from ten and restarts into it, never during a game. **Later**
+  puts it off.
+- **R36S:** connect it to your computer with a USB cable while the R36 Games app is open. The app puts the newest version on, and then your games.
+  This works from version 0.3.7 on. A card with an older version has to be made again: back up your saves in the app first.
+- **Raspberry Pi 4:** not by themselves yet. Today's card, 0.3.16.1, cannot put an update on; a new card that can is being made
+  ([known problems](docs/BUILD.md#known-problems)).
 
-## What it sends
+The code here is **0.3.16.1**. The cards you download are 0.3.16 for the R36 Ultra and the R36S, which then update to 0.3.16.1, and 0.3.16.1 for the
+Raspberry Pi 4. What changed in each one: [docs/release-notes](docs/release-notes).
 
-With no Wi-Fi it sends nothing. On Wi-Fi it sets its clock and talks to r36sgames.com for the Store, your account and updates.
-What the site does with it is in the [privacy policy](https://r36sgames.com/legal/privacy/).
+## Make a game
 
-- **Play reports are on by default.** After a game the console sends the kind of console, the game and version, how long you played, how it
-  ended, errors, and picture speed. No names, saves or typed text. This version can't say whose profile was playing, so the site doesn't
-  count its reports, and it keeps no play report. Turn them off in Settings, System, About.
-- **Once you link the console to an account**, it tells the site its system version, which games are on it and how much room is left. While
-  you play it also sends which game is running and how fast. The site keeps the latest answer, not a history. If the account has a child's
-  profile, the site doesn't keep or show what is being played. The play reports switch does not stop this. Unlinking the console does.
-- **Crash reports are off** until you say yes. One holds the game, the versions, the error and the last part of the console's log. The site
-  deletes it after 90 days. With them on, the console also sends its heat, battery and picture speed once a minute, and the site throws
-  that away. Change your answer in Settings, System, About. On 0.3.6.2 both switches are in Settings, About.
+A game is a web page: HTML, JavaScript and WebGL, 720 x 720 on the R36 Ultra and 640 x 480 on the R36S.
 
-A build of your own talks to the same address. Set `ULTRA_CRASH_URL` and the Store address in `ultra-run/ultra_store_client.mjs` to change that.
+- **Two small examples with their source:** [Paper Wing](ultra-run/games/duskwing) and [Bumper Park](ultra-run/games/bumper-park).
+- **Ready parts:** [`ultra-run/kit`](ultra-run/kit) has menus, buttons, sound, saves and online play. Start with
+  [MAKING-A-GAME.md](ultra-run/kit/MAKING-A-GAME.md).
+- **Try it without a console:** [the player on a computer](docs/BUILD.md#the-player-on-a-computer).
+- **Or ask an AI to make it:** add the free connector `https://r36sgames.com/mcp` to ChatGPT or Claude and say what you want to play.
+  [How it works](https://r36sgames.com/blog/make-an-r36-game-with-chatgpt-or-claude/).
 
-## Build it
+Made something? [Show us](https://github.com/r36games/r36-os/issues/new?template=game-submission.yml).
 
-You need Linux, Docker, git, make, about 25 GB of free disk, and a few hours the first time.
+## Know this before you use it
+
+- **A game is a program. Only put games on your card that come from someone you trust.** There is no fence around a game yet: it can reach your
+  other games, your saves, your account and your Wi-Fi settings on the card.
+- **If a child uses the console:** Kids is one switch in Settings. It hides games that are not for children and playing with people online, and
+  nothing else. Turning it off asks for a PIN, which is 0000 until you change it, so change it, and do not rely on Kids alone.
+- **On Wi-Fi the console talks to r36sgames.com, and play reports are on by default.** [What it sends, and how to turn it off](docs/BUILD.md#what-it-sends).
+- [Known problems](docs/BUILD.md#known-problems).
+
+## Build it yourself
+
+You need an ordinary (x86-64) Linux computer with Docker, git, make, curl and python3, about 25 GB of free disk, and a few hours the first time.
+For the R36 Ultra, [add its Wi-Fi files](docs/BUILD.md#the-r36-ultras-wi-fi-firmware) first.
 
 ```
 git clone https://github.com/r36games/r36-os && cd r36-os
-make image DEVICE=r36s          # or DEVICE=r36-ultra
+make image DEVICE=r36s UPDATES=off          # or DEVICE=r36-ultra
 ```
 
-The card is in `dist/`. Every source is downloaded at a fixed version. One step runs a `--privileged` container.
+The card's image is in `dist/`. **`UPDATES=off` matters if you change anything.** Without it your card takes our updates by itself and restarts into
+our system, in place of yours. The Raspberry Pi 4's card is put together on a Raspberry Pi: [devices/rpi4/README.md](devices/rpi4/README.md).
 
-**R36 Ultra Wi-Fi.** The built-in Wi-Fi needs two firmware files that we found no licence for, so they are not here. You can add your own
-copy: see [docs/BUILD.md](docs/BUILD.md). A USB Wi-Fi stick works without them if its chip is supported.
+**Not proven yet:** no card has been built from this repo from start to finish. The scripts are the ones our own cards are made with. If a step stops, please
+open an issue with its last lines. Everything longer is in [docs/BUILD.md](docs/BUILD.md): your own updates, the checks, and what is in which folder.
 
-To try the player on a computer, with no console:
+**What is here:** the card, the player, the home menu, settings, updates, the start screen and two example games. **What is not:** the website, the
+server behind Find games, the other games, and the model editor.
 
-```
-cd ultra-run && npm ci && npm run build && npm run demo
-```
+## Help and licence
 
-## What is where
+Fixes, device reports and translations are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). Found a security problem? [SECURITY.md](SECURITY.md).
 
-| Folder | What it holds |
-|---|---|
-| `build/` | makes the card, checks it, makes updates |
-| `build/r36s-image/overlay/` | the card's own services: start, keys, charging, Wi-Fi, updates |
-| `devices/` | one folder for each console |
-| `ultra-run/` | the player, home menu, settings and store screen |
-| `ultra-run/kit/` | parts a game can use: menus, pad, sound, online play |
-| `docs/` | how it works |
-
-## Licence
-
-The OS is [MPL-2.0](LICENSES/MPL-2.0.txt). The kit and example games are [MIT](LICENSES/MIT.txt). Kernel and driver patches are GPL-2.0.
-Details: [LICENSING.md](LICENSING.md), [other people's work](THIRD-PARTY-NOTICES.md), [names](TRADEMARKS.md).
-
-Help is welcome: [CONTRIBUTING.md](CONTRIBUTING.md). Found a security problem? [SECURITY.md](SECURITY.md).
+The system is [MPL-2.0](LICENSES/MPL-2.0.txt). The kit and the example games are [MIT](LICENSES/MIT.txt). Kernel and driver patches are GPL-2.0. Details:
+[LICENSING.md](LICENSING.md), [other people's work](THIRD-PARTY-NOTICES.md), [names](TRADEMARKS.md).

@@ -1,0 +1,2 @@
+# Checked-against: firstboot.sh names() (what computers leave is not a person's). kept FOLDER: how many files, and one sum of all names and bytes; our note is made anew, so it is left out
+kept() { (cd "$1" && find . -type f ! -path './System Volume Information/*' ! -name 'PUT YOUR GAMES HERE.txt' ! -path './.r36/console.json' -print0 | sort -z | xargs -0 sha256sum > /run/kept.txt; echo "$(wc -l < /run/kept.txt) $(sha256sum < /run/kept.txt | cut -c1-24)"); }

@@ -2,7 +2,7 @@
 # Checked-against: home.sh (its warm jobs looked for a running game only before they began), shader-warm.sh (looked every 2 s), usb-drive.sh gamebusy. 19 Dec 2026.
 # ONE BACKGROUND JOB AT A TIME, NEVER BESIDE A GAME. A 1 GB console had 176 MB left a minute after its first start: the screen check, the
 # compile warm-up and the startup snapshot all ran at once, and a game started then would have had no room.
-# It is paused while the first-run screens are up or the menu is being used, see hold.sh. (20 Dec 2026, "super slow" on a new card: the code cache, the startup picture, the read-ahead notes and whole games run for their shaders all worked beside the first-run screens, for only a game counted as busy)
+# It is paused while the first-run screens are up or the menu is being used, see hold.sh. (20 Dec 2026, very slow on a new card: the code cache, the startup picture, the read-ahead notes and whole games run for their shaders all worked beside the first-run screens, for only a game counted as busy)
 #   bg.sh NAME NEED_MB command...    waits until no other job runs, no game is open and NEED_MB is free; then runs the command.
 # A game started meanwhile ends it at once: launcher.mjs writes /run/r36-game and kills what /run/r36-bg/* names, and this watches too.
 # Memory under 100 MB ends it as well. A job that was ended goes on again later from its start; the exit code is the command's own.

@@ -1,0 +1,7 @@
+// Checked-against: ultra_pc_test.mjs (--runtime, --out, --quick; report-a.json, picture.png), 26 Dec 2026.   node --test kit/pc-test-old-report.test.mjs
+// A run that did not happen is never judged on the files an earlier run left in the same folder.
+import '../own_tmp.mjs'; import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import {spawnSync} from 'node:child_process';
+test('the runtime cannot start: the test says so, with the old report and the old picture lying there', () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pct-')), at = (...p) => path.join(d, ...p); for (const f of ['rt', 'game', 'out']) fs.mkdirSync(at(f));
+  fs.writeFileSync(at('rt', 'ultra-run.mjs'), "console.error('no runtime here'); process.exit(1);\n"); fs.writeFileSync(at('game', 'ultra-game.json'), '{"name": "Old"}'); fs.writeFileSync(at('out', 'report-a.json'), JSON.stringify({faults: 0, faultList: [], droveSeconds: 20, frames: 900, playShare: 1, reports: []})); fs.writeFileSync(at('out', 'picture.png'), 'old');
+  const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'ultra_pc_test.mjs'), at('game'), '--runtime=' + at('rt'), '--out=' + at('out'), '--quick', '--seconds=1'], {encoding: 'utf8', timeout: 90000});
+  assert.match(r.stdout, /did not run to the end here/); assert.doesNotMatch(r.stdout, /ran with 0 fault/); assert.notEqual(r.status, 0); assert.ok(!fs.existsSync(at('out', 'picture.png'))); });

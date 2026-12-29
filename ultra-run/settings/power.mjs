@@ -11,9 +11,10 @@
 // factory/power.json from the factory's console visit (needed 950 MHz or more, or ran at 70 C or more: Full; needed 650 MHz or
 // less and drained 0.4 % a minute or less: Saver); otherwise Balanced. The player changes it in the game's pause Settings >
 // Power > This game; it is kept per game (settings.json power.games). ULTRA_SYS is the /sys root (a sim's fake tree).
+import {performance, setTimeout, clearTimeout} from '../ultra_realtime.mjs';
 import {readFileSync, writeFileSync, readdirSync, existsSync} from 'node:fs';
 import path from 'node:path';
-import {t} from '../lang/index.mjs';
+import {t} from '../lang/index.mjs'; import {everyOf} from '../ultra_report.mjs';
 // (NAMES are getters, read at draw time, so a language change shows at once)
 export const PLANS = ['auto', 'saver', 'balanced', 'full'], NAMES = {get saver() { return t('power.saver'); }, get balanced() { return t('power.balanced'); }, get full() { return t('power.full'); }};
 const SYS = process.env.ULTRA_SYS || '/sys';
@@ -85,6 +86,9 @@ function writeCpu(S, p, cpu, log) {
   else (S.written ??= new Map()).set(p, target);
 }
 
+// A PLAN THE GAME RUNS ON IS A FIXED STEP OF THE GRAPHICS CHIP (28 Dec 2026): Full its top, Balanced one step below, Saver the middle one, and it stays there. Balanced and Saver were a ceiling with simple_ondemand under it, and
+// a clock that goes up and down while a game plays is what the owner saw flicker on 17 Dec. Only the menu, a pause and Settings (idle) let it fall. A game without a note is on Full, as before
+const gpuGov = (plan, settle) => plan !== 'idle' || settle ? 'performance' : 'simple_ondemand';
 export function apply(S, plan, log = () => {}, settle = false) {
   const c = S[plan]; if (!c) return false;
   for (const p of S.pols) writeCpu(S, p, c.cpu, log);
@@ -96,10 +100,10 @@ export function apply(S, plan, log = () => {}, settle = false) {
   if (S.dmc) { const top = Math.max(0, ...rd(S.dmc + '/available_frequencies').split(/\s+/).map(Number).filter(Boolean));
     if (top && +rd(S.dmc + '/max_freq') !== top) wr(S.dmc + '/max_freq', top); if (rd(S.dmc + '/governor') !== 'performance') wr(S.dmc + '/governor', 'performance'); }
   // the graphics governor (16 Dec, measured on the R36 Ultra with BLACKLINE: GPU-bound; performance = 11.3 fps, the GPU at 200 MHz = 3.7):
-  // a game on Full keeps the GPU at its top; menus, pauses and lower plans go back to simple_ondemand. The memory is held at its top (below).
+  // a game on Full keeps the GPU at its top; menus and pauses go back to simple_ondemand. The memory is held at its top (below).
   // (17 Dec, on a real console: the faint flicker showed at the switch from a game to the menu and in a game's first seconds, then
   // settled) while settling after a start or a plan switch the GPU stays on performance, so its clock does not ramp mid-frame
-  if (S.gpu) { const want = plan === 'full' || settle ? 'performance' : 'simple_ondemand'; if (rd(S.gpu + '/governor') !== want) wr(S.gpu + '/governor', want); }
+  if (S.gpu) { const want = gpuGov(plan, settle); if (rd(S.gpu + '/governor') !== want) wr(S.gpu + '/governor', want); }
   // the processor governor the same way (measured): a game on Full runs performance at its ceiling (1008 MHz on the Ultra); menus and
   // lower plans go back to schedutil
   { const want = plan === 'full' ? 'performance' : 'schedutil'; for (const p of S.pols) if (rd(p + '/scaling_governor') !== want) wr(p + '/scaling_governor', want); }
@@ -119,7 +123,7 @@ export function drifted(S, plan, settle = false) { const c = S[plan]; if (!c || 
     if (rd(p + '/scaling_governor') !== g) return true;
   }
   if (S.dmc && rd(S.dmc + '/governor') !== 'performance') return true;   /* (the memory is held at its top: image setup.sh writes dmc_ondemand at boot) */
-  return !!S.gpu && rd(S.gpu + '/governor') !== (plan === 'full' || settle ? 'performance' : 'simple_ondemand'); }
+  return !!S.gpu && rd(S.gpu + '/governor') !== gpuGov(plan, settle); }
 
 export const SETTLE_MS = 8000;   // how long the GPU holds performance after a program starts or the plan switches
 export function mountPower(host) {
@@ -161,7 +165,7 @@ export function mountPower(host) {
       if (reads > 0 && reads <= want) log('heat: cap', path.basename(p), reads); else log('heat: cap refused', path.basename(p), 'want', want, 'reads', reads || 'nothing'); }
     else log('heat: cap off');
   }
-  tick(); setInterval(tick, 1000).unref();
+  tick(); everyOf(host)('power', tick, 1000);
   // INPUT BOOST: a button or a stick move lifts the processor's floor (scaling_min_freq) to the plan's top step for 300 ms, then
   // back to the lowest step, so a menu answers at once on Saver and the clock drops straight after (heat pass, 15 Dec 2026)
   const low = S.cpuLow; let upTo = 0, boostT = null;
@@ -178,6 +182,6 @@ export function section(k) {
   return {id: 'gamepower', under: 'power',
     row: () => { if (k.isApp()) return null; const g = k.game, A = autoPlan(k.CFGDIR, k.cfg);
       if (!k.S.power.games) k.S.power.games = {};
-      return k.choice(t('power.thisgame'), () => k.S.power.games[g] || 'auto', v => { k.S.power.games = {...k.S.power.games}; if (v === 'auto') delete k.S.power.games[g]; else k.S.power.games[g] = v; }, PLANS,
+      return k.choice(t('pw.perf'), () => k.S.power.games[g] || 'auto', v => { k.S.power.games = {...k.S.power.games}; if (v === 'auto') delete k.S.power.games[g]; else k.S.power.games[g] = v; }, PLANS,
         v => v === 'auto' ? t('power.auto', {plan: NAMES[A]}) : NAMES[v]); }};
 }

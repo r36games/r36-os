@@ -2,7 +2,7 @@
 // It plays BLACKLINE off screen for 12 s with ULTRA_AUDIO_DUMP (the mix as played, 32-bit float) and reads the mean of the first channel.
 // Needs out/x64/ultra_native.node built from native/ultra_audio.c and the game in ULTRA_DC_SITE (default games/).
 //   node --test native/audio-dc.test.mjs
-import {test} from 'node:test'; import assert from 'node:assert/strict';
+import '../own_tmp.mjs'; import {test} from 'node:test'; import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process'; import {readFileSync, rmSync, existsSync} from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 const HERE = path.dirname(path.dirname(new URL(import.meta.url).pathname));
 test('the master output has no DC: mean under -60 dBFS while BLACKLINE plays', {timeout: 120000}, () => {

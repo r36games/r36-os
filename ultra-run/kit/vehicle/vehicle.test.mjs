@@ -45,3 +45,8 @@ test('player, rivals and showroom stay within per-car submission budgets',()=>{
     assert.throws(()=>checkVehicle(kind,Array(d+1).fill(3)),RangeError)
   }
 })
+// 25 Dec 2026: the body bobbed on a clock, also while the car stood still
+test('the body rides the road: still at a stand however long, the same rise at the same place whatever the steps, less of it when slow', () => {
+  const road = {slope: () => 0, height: () => 0}, V = createVehicle(road, {autoDrive: false, startSpeed: 0}), s = V.reset({}, 3); for (let i = 0; i < 5; i++) V.step(s, 1 / 60, 0, 0); const at = s.bob; if (Math.abs(s.speed) < 1e-6) for (let i = 0; i < 200; i++) { V.step(s, 1 / 60, 0, 0); assert.ok(Math.abs(s.bob - at) < 1e-9, 'still') }
+  const run = dt => { const W = createVehicle(road, {}), c = W.reset({}, 0); let most = 0; while (c.z < 60) { W.step(c, dt, 0); most = Math.max(most, Math.abs(c.bob)) } return most }; assert.ok(run(1 / 60) > .008 && run(1 / 60) < .012); assert.ok(Math.abs(run(1 / 60) - run(1 / 30)) < .002)
+})

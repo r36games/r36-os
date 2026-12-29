@@ -5,7 +5,7 @@
 // the list makes tiles at once and installs them one at a time; a kid profile gets kid-safe games only; a cut download resumes
 // from what landed; a game starting mid-download stops it and it finishes later; an offline start keeps the tiles; a full card
 // waits as "full"; a game taken off My games stays installed; the door off is quiet.   node --test ultra-run/ultra_mygames.test.mjs
-import test from 'node:test';
+import './own_tmp.mjs'; import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,10 +27,12 @@ const GAMES = {
 for (const g of Object.values(GAMES)) g.bufs = Object.fromEntries(Object.entries(g.files).map(([k, v]) => [k, Buffer.from(v)]));
 const man = id => { const g = GAMES[id]; return JSON.stringify({id, version: '1.0.0', name: id.toUpperCase(), size: g.size || Object.values(g.bufs).reduce((n, b) => n + b.length, 0),
   files: Object.fromEntries(Object.entries(g.bufs).map(([k, b]) => [k, {size: b.length, sha256: h(b)}]))}); };
+let more = {}, playedDoor = true; const told = [];
 let mine = [], door = true, cutOnce = new Set(), slowMs = 0; const ranges = [], authOk = [], reports = [];
 const srv = http.createServer(async (q, r) => { const u = new URL(q.url, 'http://x'), P = u.pathname.split('/').filter(Boolean).map(decodeURIComponent), j = (c, v) => { r.writeHead(c, {'content-type': 'application/json'}); r.end(JSON.stringify(v)); };
   if (u.pathname === '/api/account/mygames.json') { authOk.push(q.headers.authorization === 'Bearer ' + TOKEN); if (!door) return j(404, {error: 'Not found.'});
-    if (q.headers.authorization !== 'Bearer ' + TOKEN) return j(401, {error: 'Pair this device first.'}); return j(200, {device: 'dev1', games: mine.map(id => ({id, name: id, addedAt: '2026-12-17T00:00:00Z'}))}); }
+    if (q.headers.authorization !== 'Bearer ' + TOKEN) return j(401, {error: 'Pair this device first.'}); return j(200, {device: 'dev1', games: mine.map(id => ({id, name: id, addedAt: '2026-12-17T00:00:00Z'})), ...more}); }
+  if (u.pathname === '/api/account/played.json') { let b = ''; for await (const c of q) b += c; told.push(JSON.parse(b)); return j(playedDoor ? 200 : 404, {ok: true}); }
   if (u.pathname === '/api/account/installed') { let b = ''; for await (const c of q) b += c; reports.push(Object.assign(JSON.parse(b), {auth: q.headers.authorization === 'Bearer ' + TOKEN})); return j(200, {ok: true}); }
   if (u.pathname === '/api/catalog') return j(200, {games: Object.entries(GAMES).map(([id, g]) => ({id, name: id.toUpperCase(), version: '1.0.0', rating: g.rating, kidSafe: g.kidSafe})), system: null});
   if (P[1] === 'pkgsig') { const m = man(P[2]); return j(200, {manifest: m, sig: {alg: 'ed25519', key: PUB, sig: crypto.sign(null, Buffer.concat([Buffer.from('r36games-package-v1\0', 'latin1'), Buffer.from(m)]), privateKey).toString('hex')}}); }
@@ -76,28 +78,26 @@ test('on start, a My games game already here is reported once', async () => {
 test('a game taken off My games on the site stays on the console', async () => {
   mine = []; const r = await client().mygames.pass(); assert.deepEqual(r.installed, []); assert.equal(live('zz-alpha', 'index.mjs'), '// alpha\n'); assert.equal(live('zz-bravo', 'index.mjs'), '// bravo\n'); });
 
-test('kid mode: only kid-safe games, the others get no tile', async () => {
-  for (const g of ['zz-alpha', 'zz-bravo']) await client().remove(g);
-  kid(true); mine = ['zz-bravo', 'zz-alpha']; const r = await client().mygames.pass();
-  assert.deepEqual(r.hidden, ['zz-bravo']); assert.deepEqual(r.installed, ['zz-alpha']); assert.ok(!fs.existsSync(path.join(L.site, 'zz-bravo', 'index.mjs')));
-  assert.deepEqual(tiles(), {}); kid(false); });
+test('Kids on: the account\'s games come as without it (the menu hides what is not for children)', async () => {
+  const {clearOff} = await import('./ultra_takeoff.mjs'); for (const g of ['zz-alpha', 'zz-bravo']) await client().remove(g); clearOff(L.state, ['zz-alpha', 'zz-bravo']);
+  kid(true); mine = ['zz-bravo', 'zz-alpha']; const r = await client().mygames.pass(); assert.deepEqual(r.hidden, []); assert.deepEqual(r.installed.sort(), ['zz-alpha', 'zz-bravo']); kid(false);
+  await client().remove('zz-bravo'); clearOff(L.state, ['zz-bravo']); });
 
 test('a full card: that game waits as "full" (the CARD FULL card when opened), the next still installs', async () => {
   mine = ['zz-huge', 'zz-bravo']; const c = client(), r = await c.mygames.pass();
   assert.deepEqual(r.full, ['zz-huge']); assert.deepEqual(r.installed, ['zz-bravo']); assert.deepEqual(tiles(), {'zz-huge': 'full'});
   assert.match(c.mygames.view('zz-huge').error, /space/); });
 
-test('a cut download resumes from what landed', async () => {
+test('a cut download goes on by itself from what landed', async () => {
   mine = ['zz-slow']; cutOnce.add('zz-slow'); ranges.length = 0; const c = client();
-  const r1 = await c.mygames.pass(true); assert.deepEqual(r1.installed, []); assert.equal(tiles()['zz-slow'], 'error');
-  const r2 = await c.mygames.pass(true); assert.deepEqual(r2.installed, ['zz-slow']);
+  const r = await c.mygames.pass(true); assert.deepEqual(r.installed, ['zz-slow']);   // (25 Dec 2026: nobody has to press again)
   assert.deepEqual(ranges.map(x => x[0] === 'zz-slow' && x[1] > 0), [false, true], 'the second try asked only for the rest');
   assert.equal(live('zz-slow', 'big.bin').length, 400000);
   assert.deepEqual(reports.filter(x => x.id === 'zz-slow').map(x => [x.version, x.target, x.auth]), [['1.0.0', 'console', true]], 'reported once, after the resumed install landed');
   await c.remove('zz-slow'); });
 
 test('a game starts mid-download: it stops at once, the tile says waiting, and it finishes later without starting over', async () => {
-  mine = ['zz-slow']; slowMs = 40; ranges.length = 0; const c = client();
+  mine = ['zz-slow']; slowMs = 150; ranges.length = 0; const c = client();
   const p = c.mygames.pass(true); setTimeout(() => { playing = 'playing some-game'; }, 150); const r1 = await p;
   assert.deepEqual(r1.waiting, ['zz-slow']); assert.equal(tiles()['zz-slow'], 'waiting'); assert.ok(!fs.existsSync(path.join(L.site, 'zz-slow')));
   assert.deepEqual(await c.mygames.pass(true), {skipped: 'playing some-game'}, 'nothing while a game is played');
@@ -122,12 +122,10 @@ test('not signed in, signed out on the site, or the door off: quiet', async () =
   signIn(BASE); door = false; assert.deepEqual(await c.mygames.pass(), {skipped: 'off'}); const n = authOk.length;
   assert.deepEqual(await c.mygames.pass(), {skipped: 'later'}); assert.equal(authOk.length, n, 'not asked again for 30 minutes'); door = true; });
 
-// (18 Dec, device journey) games arriving: the home top bar's "Syncing N games" and its bar, the same file for a computer or the account
-test('syncing: the words and the bar from _incoming.json; nothing when total 0, all done or stale', async () => {
+// (18 Dec, device journey) games arriving: the arrow in the top line, the same file for a computer or the account
+test('games arriving, from _incoming.json; nothing when total 0, all done or stale', async () => {
   const NG = await import('./ultra_newgames.mjs'), now = Date.now();
   assert.deepEqual(NG.syncingOf({total: 4, done: 1, at: now}, now), {total: 4, done: 1, left: 3, frac: .25});
-  assert.equal(NG.syncingText(NG.syncingOf({total: 4, done: 1, at: now}, now)), 'Syncing 3');
-  assert.equal(NG.syncingText(NG.syncingOf({total: 2, done: 1, at: now}, now)), 'Syncing 1');
   assert.equal(NG.syncingOf({total: 0, done: 0, at: now}, now), null); assert.equal(NG.syncingOf({total: 2, done: 2, at: now}, now), null);
   assert.equal(NG.syncingOf({total: 2, done: 0, at: now - 121e3}, now), null, 'older than 2 minutes: nothing arriving'); assert.equal(NG.syncingOf(null), null);
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'incoming-')); NG.writeIncoming(d, 3, 0, 'computer'); assert.equal(NG.readIncoming(d).left, 3); });
@@ -138,3 +136,11 @@ test('an account sync drives the same Syncing file: total while it installs, the
   const tick = setInterval(() => { const g = NG.readIncoming(L.state); if (g) seen.push(g.total + '/' + g.done); }, 2); await c.mygames.pass(true); clearInterval(tick);
   assert.ok(seen.length && seen.every(x => /^\d+\/\d+$/.test(x)) && seen.some(x => x.startsWith('2/')), 'Syncing shown while the account games install: ' + seen.slice(0, 4));
   assert.equal(NG.readIncoming(L.state), null, 'nothing arriving once the pass is over'); });
+test('Kids on: a play is not sent, not written down, and not told when Kids is off again; a grown-up play from before waits', async () => { const c = client(), PF = path.join(L.state, '_played.json'), was = [mine, more]; signIn(BASE); door = true; mine = ['zz-alpha']; more = {played: {}, versions: {}}; fs.rmSync(PF, {force: true}); told.length = 0;
+  try { fs.writeFileSync(PF, JSON.stringify({games: {'zz-alpha': 5}})); kid(true); await c.mygames.played({'zz-bravo': 7}); await c.mygames.look(); assert.deepEqual(told, []); assert.doesNotMatch(fs.readFileSync(PF, 'utf8'), /zz-bravo/); kid(false); await c.mygames.look(); assert.deepEqual(told, [{games: {'zz-alpha': 5}}]); }
+  finally { kid(false); fs.rmSync(PF, {force: true}); [mine, more] = was; told.length = 0; } });
+test('one list: the list is read on a phone\'s internet too, only the games wait; what was played is told, and told again when it got lost there', async () => { const c = client(), F = path.join(L.state, '_mygames.json'), r = () => JSON.parse(fs.readFileSync(F, 'utf8')); fs.rmSync(ACC, {force: true}); signIn(BASE); door = true; mine = ['zz-alpha', 'zz-new']; more = {played: {'zz-alpha': 5}, versions: {}}; process.env.ULTRA_NET_METERED = '1';
+  try { await c.mygames.look(); assert.deepEqual(r().list.map(x => x.id), ['zz-alpha', 'zz-new']); assert.deepEqual(r().played, {'zz-alpha': 5}); told.length = 0; await c.mygames.played({'zz-alpha': 9, 'no such/id': 4}); assert.deepEqual(told, [{games: {'zz-alpha': 9}}]); assert.equal(r().played['zz-alpha'], 9);
+    await c.mygames.played({'zz-alpha': 9}); assert.equal(told.length, 1, 'once'); await c.mygames.look(); await c.mygames.look(); assert.equal(told.length, 2, 'the account does not have it: told again'); playedDoor = false; more = {}; await c.mygames.look(); assert.equal(r().played, undefined, 'a website that does not know it: this console by itself'); playedDoor = true;
+    more = {played: {}, removed: [{id: 'zz-alpha', at: new Date(Date.now() + 5e3).toISOString()}]}; mine = ['zz-new']; assert.ok(c.installed()['zz-alpha']); await c.mygames.look(); await c.mygames.look(); assert.ok(!c.installed()['zz-alpha'], 'taken off'); assert.deepEqual(r().leaving, []); c.mygames.out(); assert.equal(r().signed, false); }
+  finally { process.env.ULTRA_NET_METERED = '0'; more = {}; mine = []; } });

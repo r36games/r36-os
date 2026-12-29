@@ -3,7 +3,7 @@
 // 17 Dec 2026, on the R36 Ultra, 0.3.4: Settings > Wi-Fi > Look again, the console got hot and froze. Against a fake wpa_cli
 // (a scan that takes 3 s, and one that hangs): ten fast presses give one scan process at a time, the frame loop is never held
 // over 100 ms, this program uses under 30 % of a core over the 10 s, the hang ends in the timeout, and nothing scans in a loop.
-import {test} from 'node:test';
+import './own_tmp.mjs'; import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, writeFileSync, readFileSync, chmodSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';

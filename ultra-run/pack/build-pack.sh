@@ -2,7 +2,7 @@
 # Checked-against: ../../build/make-rto.sh (the player's own files, laid over this), build/r36s-image/assemble.sh (unpacks this into
 # /opt/r36), the file list of a 0.3.10 card. 23 Dec 2026.
 # Makes dist/r36-player-base.zip: what the player needs beside its own files. Node.js for arm64, its two libraries, the native part, the
-# fonts, sounds, console pictures, the store's public key and the licences. Run native/build-arm64.sh first. Every download is checked.
+# fonts, sounds, console pictures and the licences. Run native/build-arm64.sh first. Every download is checked.
 #   bash ultra-run/pack/build-pack.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."; R=$PWD; TOP=$(cd .. && pwd); NV=22.24.0
@@ -14,7 +14,7 @@ tar -xJf ".cache/$T" -C "$B" "node-v$NV-linux-arm64/bin/node" "node-v$NV-linux-a
 mv "$B/node-v$NV-linux-arm64/bin/node" "$P/node/bin/node"; mv "$B/node-v$NV-linux-arm64/LICENSE" "$P/licenses/node-LICENSE.txt"
 cp package.json package-lock.json "$P/"; (cd "$P" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --os=linux --cpu=arm64 --libc=glibc >/dev/null)
 [ -f "$P/node_modules/@napi-rs/canvas-linux-arm64-gnu/skia.linux-arm64-gnu.node" ] || { echo "the arm64 canvas module is missing"; exit 1; }
-cp fonts/R36Sans-*.ttf "$P/fonts/"; cp out/a64/ultra_native.node "$P/out/a64/"; cp -r keys net device-art menu-sounds "$P/"
+cp fonts/R36Sans-*.ttf "$P/fonts/"; cp out/a64/ultra_native.node "$P/out/a64/"; cp -r net device-art menu-sounds "$P/"
 cp "$TOP/LICENSING.md" "$TOP/THIRD-PARTY-NOTICES.md" "$TOP/TRADEMARKS.md" "$P/"; cp -r "$TOP/LICENSES/." "$P/licenses/"; cp native/minimp3-LICENSE.txt "$P/licenses/"
 python3 - "$B" "$TOP/dist/r36-player-base.zip" <<'PY'
 import os, sys, zipfile

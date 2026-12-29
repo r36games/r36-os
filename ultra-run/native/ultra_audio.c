@@ -39,7 +39,7 @@ enum { N_FREE, N_GAIN, N_SRC, N_COMP, N_DEST, N_FILT, N_DELAY, N_CONV, N_PAN }; 
 enum { E_SET = 1, E_LIN, E_EXP, E_TARGET };
 typedef struct { int type; double time, v, tc; } Ev;
 typedef struct { double cur, baseV, baseT, target, tStart, vStart, tc; int mode /* 0 hold, 1 target */; Ev ev[MAXE]; int n; double v0, v1; uint64_t stamp; } Param;
-typedef struct { int type, outs[MAXO], nout; void *fx; Param p; int buf, loop, state /* 0 idle, 1 booked, 2 playing, 3 done */; double pos, startAt, stopAt, endPos; int reported; double z1, z2, z3, z4 /* a filter's; z1 of an N_PAN: where it was at the end of the last block, z2: it has been somewhere */; } Node;
+typedef struct { int type, outs[MAXO], nout; void *fx; Param p; int buf, loop, state /* 0 idle, 1 booked, 2 playing, 3 done */; double pos, startAt, stopAt, endPos; int reported; double z1, z2 /* of an N_PAN: where it was at the end of the last block, and: it has been somewhere */; } Node;
 /* A RECORDING (24 Dec 2026). It is kept as it came: whole numbers of 16 bits where every sample is one, else floats, at its own rate.
  * What the card's rate asks for on top (`lev` doublings, `frames` and `sr` are after them) is worked out while it plays, for the few
  * samples a block needs. Until then a song was doubled and copied three times in one go on the game's thread (a large game, stops of a
@@ -124,7 +124,13 @@ static double evalAt(Param *p, double t) {
 static void block(Param *p, double t0, double t1) { if (p->stamp == blockNo) return; p->stamp = blockNo; p->v0 = evalAt(p, t0); p->v1 = evalAt(p, t1); }
 
 /* ---- (0.3.7) ways out: a node may send to up to MAXO others (Web Audio fan-out: a dry and a wet send). ---- */
-typedef struct { double g0, g1; Node *flt; float *to; double p0, p1; int pan; } Route;
+typedef struct Filt Filt;
+typedef struct { double g0, g1; Filt *f; float *to; double p0, p1; int pan; } Route;   /* f: it goes into this filter, else to `to` */
+/* A FILTER TAKES IN EVERYTHING THAT IS SENT TO IT, THEN RUNS ONCE A BLOCK over the sum, and what comes out goes on along its ways (27 Dec 2026). It has one memory. Until then each sound was put through it by itself, one after the other, with
+ * that one memory: the second began every block with what the first had left, a jump at each block's edge, 375 a second, a crackle in every game that joined two sounds in one filter or sent one filter's sound to two places (measured on plain
+ * sines: 1,180 times the ordinary step at the edge). A browser does it as here, so it was only heard on the console.
+ * l, r: what the left and the right have more or less than the one channel, with headphones in. Of two filters in a row only the first is worked out, as before. */
+struct Filt { float in[BLK], l[BLK], r[BLK]; double z[6]; uint64_t seen; Route rt[MAXR]; int nr, got, two, wet /* it still rings */, late /* a convolver sends to it */; };
 static float bus[BLK], tmp[BLK];
 /* ---- LEFT AND RIGHT (24 Dec 2026). The mix stays what it always was, one channel (bus), and the console's one speaker plays that, sample for sample as before: its amplifier is fed by the left side alone (rk817_codec.c: "the speaker
  * output and L headphone pin are internally the same"), so left and right must never be sent there. With headphones in (aWide 1) what each side has MORE OR LESS than that one channel is added up beside it (exL, exR: only for sounds that
@@ -133,40 +139,50 @@ static float bus[BLK], tmp[BLK];
 static float exL[BLK], exR[BLK], tmpS[BLK]; static int wideWant, wideOn /* this block is worked out for two sides */; static double wide;
 static int fxs[MAXFX], nfx;   /* the delay and convolver nodes, in the order they were made */
 static int visits;            /* nodes looked at by one walk (at most 256: a graph that loops without a delay cannot hang the sound thread) */
-static int walk(int from, Route *rt, int nr, double g0, double g1, Node *flt, int depth, double t0, double t1, double pan, double pan1, int panned) {
+static int fls[MAXN], nfl, graphNew;   /* the filters of this block; the ways were changed since the last one */
+static int waysOf(Node *g, double t0, double t1);
+static int walk(int from, Route *rt, int nr, double g0, double g1, int flt /* through a filter already */, int depth, double t0, double t1, double pan, double pan1, int panned) {
   const Node *f = &nodes[from];
   for (int j = 0; j < f->nout; j++) { int at = f->outs[j]; if (at < 0 || at >= MAXN) continue; Node *g = &nodes[at];
-    if (at == 0) { if (nr < MAXR) rt[nr++] = (Route){g0, g1, flt, bus, pan < -1 ? -1 : pan > 1 ? 1 : pan, pan1 < -1 ? -1 : pan1 > 1 ? 1 : pan1, panned}; continue; }   /* (node 0 is the output) */
-    if ((g->type == N_DELAY || g->type == N_CONV) && g->fx) { if (nr < MAXR) rt[nr++] = (Route){g0, g1, flt, g->type == N_DELAY ? ((FxDelay *)g->fx)->in : ((FxConv *)g->fx)->in, 0, 0, 0}; continue; }
+    if (at == 0) { if (nr < MAXR) rt[nr++] = (Route){g0, g1, NULL, bus, pan < -1 ? -1 : pan > 1 ? 1 : pan, pan1 < -1 ? -1 : pan1 > 1 ? 1 : pan1, panned}; continue; }   /* (node 0 is the output) */
+    if ((g->type == N_DELAY || g->type == N_CONV) && g->fx) { if (nr < MAXR) rt[nr++] = (Route){g0, g1, NULL, g->type == N_DELAY ? ((FxDelay *)g->fx)->in : ((FxConv *)g->fx)->in, 0, 0, 0}; continue; }
     if (depth >= 32 || nr >= MAXR || ++visits > 256) continue;
-    double a0 = g0, a1 = g1, q0 = pan, q1 = pan1; Node *fl = flt;
-    if (g->type == N_GAIN) { block(&g->p, t0, t1); a0 *= g->p.v0; a1 *= g->p.v1; } else if (g->type == N_FILT) { if (!fl) { fl = g; block(&g->p, t0, t1); } } else if (g->type == N_PAN) { if (g->p.stamp != blockNo) { block(&g->p, t0, t1); if (g->z2) g->p.v0 = g->z1; g->z1 = g->p.v1; g->z2 = 1; } q0 += g->p.v0; q1 += g->p.v1; }   /* (it glides from where it was, however it was moved) */
-    else if (g->type != N_COMP) continue;
-    nr = walk(at, rt, nr, a0, a1, fl, depth + 1, t0, t1, q0, q1, panned || g->type == N_PAN); }
+    if (g->type == N_FILT && g->fx && !flt) { if (waysOf(g, t0, t1) && nr < MAXR) rt[nr++] = (Route){g0, g1, g->fx, ((Filt *)g->fx)->in, pan < -1 ? -1 : pan > 1 ? 1 : pan, pan1 < -1 ? -1 : pan1 > 1 ? 1 : pan1, panned}; continue; }
+    double a0 = g0, a1 = g1, q0 = pan, q1 = pan1;
+    if (g->type == N_GAIN) { block(&g->p, t0, t1); a0 *= g->p.v0; a1 *= g->p.v1; } else if (g->type == N_PAN) { if (g->p.stamp != blockNo) { block(&g->p, t0, t1); if (g->z2) g->p.v0 = g->z1; g->z1 = g->p.v1; g->z2 = 1; } q0 += g->p.v0; q1 += g->p.v1; }   /* (it glides from where it was, however it was moved) */
+    else if (g->type != N_COMP && g->type != N_FILT) continue;
+    nr = walk(at, rt, nr, a0, a1, flt, depth + 1, t0, t1, q0, q1, panned || g->type == N_PAN); }
   return nr; }
-static int routes(const Node *s, Route *rt, double t0, double t1) { visits = 0; return walk((int)(s - nodes), rt, 0, 1, 1, NULL, 0, t0, t1, 0, 0, 0); }
+static int routes(const Node *s, Route *rt, double t0, double t1) { visits = 0; return walk((int)(s - nodes), rt, 0, 1, 1, 0, 0, t0, t1, 0, 0, 0); }
+static int loud(Route *rt, int nr) { int k = 0; for (int r = 0; r < nr; r++) if (!(fabs(rt[r].g0) < 1e-5 && fabs(rt[r].g1) < 1e-5)) rt[k++] = rt[r]; return k; }
+/* a filter's ways on, looked up once a block. None that is heard: nothing is mixed for it either */
+static int waysOf(Node *g, double t0, double t1) { Filt *f = g->fx; if (f->seen == blockNo) return f->nr; f->seen = blockNo; const int was = visits; visits = 0; f->nr = loud(f->rt, walk((int)(g - nodes), f->rt, 0, 1, 1, 1, 0, t0, t1, 0, 0, 0)); visits = was; block(&g->p, t0, t1);
+  if (!f->nr) { memset(f->z, 0, sizeof f->z); f->wet = 0; } return f->nr; }
 /* a sound's two channels to the two sides at a place (Web Audio's rules for one and for two channels, one channel at our loudness): m[0] left to left, [1] right to left, [2] left to right, [3] right to right */
 static void sides(double p, int two, double *m) { if (!two) { m[0] = M_SQRT2 * cos((p + 1) * M_PI / 4); m[2] = M_SQRT2 * sin((p + 1) * M_PI / 4); m[1] = m[3] = 0; }
   else if (p <= 0) { m[0] = 1; m[1] = cos((p + 1) * M_PI / 2); m[2] = 0; m[3] = sin((p + 1) * M_PI / 2); } else { m[0] = cos(p * M_PI / 2); m[1] = 0; m[2] = sin(p * M_PI / 2); m[3] = 1; } }
-/* x[first..upto) through the way's filter, at its gain gliding over the block, added to where it goes. side: half of left less right of a recording with two channels (x is half their sum), or NULL */
-static void send(const Route *r, const float *x, const float *side, int first, int upto, int n) { Node *flt = r->flt; double fb0 = 1, fb1 = 0, fb2 = 0, fa1 = 0, fa2 = 0, g0 = r->g0, g1 = r->g1; float *to = r->to;
-  if (flt) { double fc = flt->p.v1; if (fc < 10) fc = 10; if (fc > SR * .45) fc = SR * .45; double w = 2 * M_PI * fc / SR, cs = cos(w), al = sin(w) / (2 * .7071), a0 = 1 + al;   /* (the standard two-pole filter, Q .707) */
-    if (flt->loop == 1) { fb0 = (1 + cs) / 2 / a0; fb1 = -(1 + cs) / a0; fb2 = fb0; } else { fb0 = (1 - cs) / 2 / a0; fb1 = (1 - cs) / a0; fb2 = fb0; } fa1 = -2 * cs / a0; fa2 = (1 - al) / a0; }
-  if (wideOn && to == bus && (side || r->pan)) { double a[4], b[4]; sides(r->p0, side != NULL, a); sides(r->p1, side != NULL, b);
-    for (int k = first; k < upto; k++) { double f = (double)k / n; float v = x[k], s = side ? side[k] : 0;
-      if (flt) { double y = fb0 * v + flt->z1; flt->z1 = fb1 * v - fa1 * y + flt->z2; flt->z2 = fb2 * v - fa2 * y; v = (float)y; if (side) { y = fb0 * s + flt->z3; flt->z3 = fb1 * s - fa1 * y + flt->z4; flt->z4 = fb2 * s - fa2 * y; s = (float)y; } }
-      float g = (float)(g0 + (g1 - g0) * f), l = v + s, q = side ? v - s : 0; if (!side) l = v;
-      to[k] += v * g; exL[k] += g * ((float)(a[0] + (b[0] - a[0]) * f) * l + (float)(a[1] + (b[1] - a[1]) * f) * q - v); exR[k] += g * ((float)(a[2] + (b[2] - a[2]) * f) * l + (float)(a[3] + (b[3] - a[3]) * f) * q - v); }
+/* x[first..upto) at the way's gain gliding over the block, added to where it goes. side: half of left less right of a recording with two channels (x is half their sum), or NULL. xl, xr: what a filter's left and right have more than x, or NULL */
+static void send(const Route *r, const float *x, const float *side, const float *xl, const float *xr, int first, int upto, int n) { Filt *const f = r->f; const double g0 = r->g0, g1 = r->g1; float *to = r->to, *eL = f ? f->l : exL, *eR = f ? f->r : exR; if (f) f->got = 1;
+  if (wideOn && (f || to == bus) && (side || xl || r->pan)) { double a[4], b[4]; sides(r->p0, side || xl, a); sides(r->p1, side || xl, b); if (f) f->two = 1;
+    for (int k = first; k < upto; k++) { double at = (double)k / n; float v = x[k];
+      float g = (float)(g0 + (g1 - g0) * at), l = side ? v + side[k] : xl ? v + xl[k] : v, q = side ? v - side[k] : xl ? v + xr[k] : 0;
+      to[k] += v * g; eL[k] += g * ((float)(a[0] + (b[0] - a[0]) * at) * l + (float)(a[1] + (b[1] - a[1]) * at) * q - v); eR[k] += g * ((float)(a[2] + (b[2] - a[2]) * at) * l + (float)(a[3] + (b[3] - a[3]) * at) * q - v); }
     return; }
   const double per = n == BLK ? 1.0 / BLK : 0;   /* (a block of 64: k / 64 is k times 1/64 to the last bit, without a division a sample) */
-  if (!flt && per) { for (int k = first; k < upto; k++) to[k] += x[k] * (float)(g0 + (g1 - g0) * (k * per)); return; }
-  double z1 = flt ? flt->z1 : 0, z2 = flt ? flt->z2 : 0;
-  for (int k = first; k < upto; k++) { double f = per ? k * per : (double)k / n; float v = x[k];
-    if (flt) { double y = fb0 * v + z1; z1 = fb1 * v - fa1 * y + z2; z2 = fb2 * v - fa2 * y; v = (float)y; }
-    to[k] += v * (float)(g0 + (g1 - g0) * f); }
-  if (flt) { flt->z1 = z1; flt->z2 = z2; } }
-static void fxsend(const Node *e, const float *x, int n, double t0, double t1) { Route rt[MAXR]; visits = 0; int nr = walk((int)(e - nodes), rt, 0, 1, 1, NULL, 0, t0, t1, 0, 0, 0);
-  for (int r = 0; r < nr; r++) if (!(fabs(rt[r].g0) < 1e-5 && fabs(rt[r].g1) < 1e-5)) send(&rt[r], x, NULL, 0, n, n); }
+  if (per) { for (int k = first; k < upto; k++) to[k] += x[k] * (float)(g0 + (g1 - g0) * (k * per)); return; }
+  for (int k = first; k < upto; k++) to[k] += x[k] * (float)(g0 + (g1 - g0) * ((double)k / n)); }
+static void fxsend(const Node *e, const float *x, int n, double t0, double t1) { Route rt[MAXR]; const int nr = loud(rt, routes(e, rt, t0, t1)); for (int r = 0; r < nr; r++) send(&rt[r], x, NULL, NULL, NULL, 0, n, n); }
+/* the standard two-pole filter, Q .707, over one channel; it says whether anything is left in it */
+static int pole(float *x, double *z, int n, const double *c) { double z1 = z[0], z2 = z[1]; const double b0 = c[0], b1 = c[1], b2 = c[2], a1 = c[3], a2 = c[4];
+  for (int k = 0; k < n; k++) { const double v = x[k], y = b0 * v + z1; z1 = b1 * v - a1 * y + z2; z2 = b2 * v - a2 * y; x[k] = (float)y; }
+  const int left = fabs(z1) + fabs(z2) > 1e-7; z[0] = left ? z1 : 0; z[1] = left ? z2 : 0; return left; }
+static void filter(Node *g, int n, double t0, double t1) { Filt *f = g->fx; if (!f || (!f->got && !f->wet)) return; if (!waysOf(g, t0, t1)) { if (f->got) { memset(f->in, 0, sizeof f->in); memset(f->l, 0, sizeof f->l); memset(f->r, 0, sizeof f->r); f->got = f->two = 0; } return; }
+  double fc = g->p.v1; if (fc < 10) fc = 10; if (fc > SR * .45) fc = SR * .45; const double w = 2 * M_PI * fc / SR, cs = cos(w), al = sin(w) / (2 * .7071), a0 = 1 + al, b0 = (g->loop == 1 ? 1 + cs : 1 - cs) / 2 / a0, c[5] = {b0, g->loop == 1 ? -2 * b0 : 2 * b0, b0, -2 * cs / a0, (1 - al) / a0};
+  const int two = wideOn && (f->two || f->z[2] || f->z[3] || f->z[4] || f->z[5]); f->wet = pole(f->in, f->z, n, c); if (two) { f->wet |= pole(f->l, f->z + 2, n, c); f->wet |= pole(f->r, f->z + 4, n, c); } else memset(f->z + 2, 0, 4 * sizeof(double));
+  for (int r = 0; r < f->nr; r++) send(&f->rt[r], f->in, NULL, two ? f->l : NULL, f->r, 0, n, n);
+  memset(f->in, 0, sizeof f->in); if (two) { memset(f->l, 0, sizeof f->l); memset(f->r, 0, sizeof f->r); } f->got = f->two = 0; }
+/* the filters a convolver sends to run after it, all others before, so that no sound waits a block */
+static void behind(int from, int depth) { const Node *f = &nodes[from]; for (int j = 0; j < f->nout; j++) { const int at = f->outs[j]; if (at <= 0 || at >= MAXN || depth >= 32 || ++visits > 256) continue; Node *g = &nodes[at]; if (g->type == N_FILT && g->fx) ((Filt *)g->fx)->late = 1; else if (g->type == N_GAIN || g->type == N_PAN || g->type == N_COMP) behind(at, depth + 1); } }
 
 static double now_s(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec * 1e-9; }
 static void mix(void *ud, Uint8 *stream, int len) { (void)ud; double tm0 = now_s(); float *out = (float *)stream; int total = len / (int)(sizeof(float) * outCh); memset(stream, 0, len);
@@ -174,14 +190,15 @@ static void mix(void *ud, Uint8 *stream, int len) { (void)ud; double tm0 = now_s
   const double dcR = exp(-2 * M_PI * 10.0 / (SR > 0 ? SR : 24000)); const float rel = 1.0f - expf(-1.0f / (.07f * (SR > 0 ? SR : 24000)));   /* (worked out once a call, not once a sample) */
   for (int done = 0; done < total; done += BLK) { int n = total - done < BLK ? total - done : BLK; double t0 = frames / SR, t1 = (frames + n) / SR; blockNo++;
     memset(bus, 0, sizeof bus); wideOn = outCh == 2 && (wideWant || wide > 0); if (wideOn) { memset(exL, 0, sizeof exL); memset(exR, 0, sizeof exR); }
-    for (int i = 1; i < top; i++) { Node *s = &nodes[i]; if (s->type != N_SRC || s->state == 0 || s->state == 3) continue;
+    if (graphNew) { graphNew = 0; for (int i = 1; i < top; i++) if (nodes[i].type == N_FILT && nodes[i].fx) ((Filt *)nodes[i].fx)->late = 0; for (int f = 0; f < nfx; f++) if (nodes[fxs[f]].type == N_CONV) { visits = 0; behind(fxs[f], 0); } } nfl = 0;
+    for (int i = 1; i < top; i++) { Node *s = &nodes[i]; if (s->type == N_FILT) { fls[nfl++] = i; continue; } if (s->type != N_SRC || s->state == 0 || s->state == 3) continue;
       if (s->state == 1) { if (s->startAt >= t1) continue; s->state = 2; }
       Buf *b = bufOf(s->buf);
       if (!b || !b->n || b->frames < 2 || (s->stopAt >= 0 && s->stopAt <= t0)) { s->state = 3; continue; }
       block(&s->p, t0, t1);
       /* every way from this recording to the output or into an echo (0.3.7: a node may have several ways out), each with the gain
-         of the stages along it and its first filter. A single way works out exactly as the one-way mixer did before 0.3.7. */
-      Route rt[MAXR]; int nr = routes(s, rt, t0, t1), heard = 0; for (int r = 0; r < nr; r++) if (!(fabs(rt[r].g0) < 1e-5 && fabs(rt[r].g1) < 1e-5)) rt[heard++] = rt[r];
+         of the stages along it. A single way works out exactly as the one-way mixer did before 0.3.7. */
+      Route rt[MAXR]; const int heard = loud(rt, routes(s, rt, t0, t1));
       double step0 = s->p.v0 * b->sr / SR, step1 = s->p.v1 * b->sr / SR, pos = s->pos, end = s->endPos > 0 && s->endPos < b->frames ? s->endPos : b->frames;
       int silent = !heard, first = s->startAt > t0 ? (int)((s->startAt - t0) * SR) : 0, last = s->stopAt >= 0 && s->stopAt < t1 ? (int)((s->stopAt - t0) * SR) : n, upto = first;
       if (silent) { pos += (step0 + step1) * .5 * (last - first); if (s->loop) pos = fmod(pos, b->frames); else if (pos >= end) s->state = 3; }
@@ -199,13 +216,15 @@ static void mix(void *ud, Uint8 *stream, int len) { (void)ud; double tm0 = now_s
           float fr = (float)(pos - ip); const float *d = w[0] + (ip - w0); float x = d[0] + (d[1] - d[0]) * fr;   /* (a loop runs from its last sample into its first) */
           if (two) { d = w[1] + (ip - w0); float y = d[0] + (d[1] - d[0]) * fr; if (wideOn) tmpS[k] = (x - y) * .5f; x = (x + y) * .5f; }
           tmp[k] = x; upto = k + 1; pos += step0 + (step1 - step0) * f; }
-        for (int r = 0; r < heard; r++) send(&rt[r], tmp, wideOn && b->ch > 1 ? tmpS : NULL, first, upto, n); }
+        for (int r = 0; r < heard; r++) send(&rt[r], tmp, wideOn && b->ch > 1 ? tmpS : NULL, NULL, NULL, first, upto, n); }
       s->pos = pos; if (last < n) s->state = 3; }
     /* (0.3.7) the echoes: delays give what was written before this block, convolvers what came into them; each passes its
        sound on along its own ways out, then the delays take in this block. All of it reaches the bus before the master guard. */
-    if (nfx) { double tf0 = now_s(); for (int f = 0; f < nfx; f++) { Node *e = &nodes[fxs[f]]; if (e->type != N_DELAY || !e->fx) continue; FxDelay *d = e->fx; block(&e->p, t0, t1);
+    double tf0 = nfx ? now_s() : 0; if (nfx) for (int f = 0; f < nfx; f++) { Node *e = &nodes[fxs[f]]; if (e->type != N_DELAY || !e->fx) continue; FxDelay *d = e->fx; block(&e->p, t0, t1);
         fx_delay_read(d, e->p.v0 * SR, e->p.v1 * SR, n); if (d->hot > 0) fxsend(e, d->out, n, t0, t1); }
-      for (int f = 0; f < nfx; f++) { Node *e = &nodes[fxs[f]]; if (e->type != N_CONV || !e->fx) continue; FxConv *c = e->fx; fx_conv_run(c, n); if (c->hot > 0) fxsend(e, c->out, n, t0, t1); }
+    for (int i = 0; i < nfl; i++) if (nodes[fls[i]].fx && !((Filt *)nodes[fls[i]].fx)->late) filter(&nodes[fls[i]], n, t0, t1);
+    if (nfx) { for (int f = 0; f < nfx; f++) { Node *e = &nodes[fxs[f]]; if (e->type != N_CONV || !e->fx) continue; FxConv *c = e->fx; fx_conv_run(c, n); if (c->hot > 0) fxsend(e, c->out, n, t0, t1); }
+      for (int i = 0; i < nfl; i++) if (nodes[fls[i]].fx && ((Filt *)nodes[fls[i]].fx)->late) filter(&nodes[fls[i]], n, t0, t1);
       for (int f = 0; f < nfx; f++) { Node *e = &nodes[fxs[f]]; if (e->type == N_DELAY && e->fx) fx_delay_write(e->fx, n); } fxSec += now_s() - tf0; }
     /* gain stages with nothing playing still follow their bookings, so a later sound starts from the right level */
     static double dx[2], dy[2]; static float lg = 1;
@@ -311,16 +330,16 @@ FN(aHeld) { napi_value r; napi_create_array(env, &r); double v[4] = {held, (doub
 /* aBuffer(Float32Array, channels, rate): a recording ready made at the mixer's rate (the tools and the replay use it). It stays for good */
 FN(aBuffer) { ARGS(3); napi_typedarray_type t; size_t n; void *d; if (napi_get_typedarray_info(env, a[0], &t, &n, &d, NULL, NULL) != napi_ok || t != napi_float32_array) return num(env, -1); int id = newBuf(); if (id < 0) return num(env, -1);
   Buf *b = bufOf(id); int ch = I(env, a[1]); if (ch < 1) ch = 1; b->own = malloc(n * 4 + 4); memcpy(b->own, d, n * 4); b->real = 1; b->stride = ch; b->ch = ch > MAXC ? MAXC : ch; b->n = (int)(n / ch); for (int c = 0; c < b->ch; c++) b->c[c] = (float *)b->own + c; setRate(b, D(env, a[2]), 0); count(env, b, (int64_t)n * 4); return num(env, id); }
-FN(aNode) { ARGS(1); int id = -1; LOCK; for (int i = 1; i < MAXN; i++) if (nodes[i].type == N_FREE) { id = i; if (i >= top) top = i + 1; break; }
-  if (id > 0) { Node *n = &nodes[id]; memset(n, 0, sizeof *n); n->type = I(env, a[0]); n->buf = -1; n->stopAt = -1; n->p.cur = n->p.baseV = n->type == N_PAN ? 0 : 1; if (n->type == N_COMP) hasComp = 1; if ((n->type == N_DELAY || n->type == N_CONV) && nfx < MAXFX) fxs[nfx++] = id; else if (n->type == N_DELAY || n->type == N_CONV) n->type = N_FREE, id = -1; } UNLOCK; return num(env, id); }
-FN(aFree) { ARGS(1); int id = I(env, a[0]); if (id > 0 && id < MAXN) { void *fx; int type; LOCK; type = nodes[id].type; fx = nodes[id].fx; nodes[id].fx = NULL; nodes[id].type = N_FREE; while (top > 1 && nodes[top - 1].type == N_FREE) top--; nodes[id].nout = 0;
+FN(aNode) { ARGS(1); int id = -1; Filt *ff = I(env, a[0]) == N_FILT ? calloc(1, sizeof *ff) : NULL; LOCK; graphNew = 1; for (int i = 1; i < MAXN; i++) if (nodes[i].type == N_FREE) { id = i; if (i >= top) top = i + 1; break; }
+  if (id > 0) { Node *n = &nodes[id]; memset(n, 0, sizeof *n); n->type = I(env, a[0]); n->buf = -1; n->stopAt = -1; n->p.cur = n->p.baseV = n->type == N_PAN ? 0 : 1; if (n->type == N_FILT) { n->fx = ff; ff = NULL; } if (n->type == N_COMP) hasComp = 1; if ((n->type == N_DELAY || n->type == N_CONV) && nfx < MAXFX) fxs[nfx++] = id; else if (n->type == N_DELAY || n->type == N_CONV) n->type = N_FREE, id = -1; } UNLOCK; free(ff); return num(env, id); }
+FN(aFree) { ARGS(1); int id = I(env, a[0]); if (id > 0 && id < MAXN) { void *fx; int type; LOCK; graphNew = 1; type = nodes[id].type; fx = nodes[id].fx; nodes[id].fx = NULL; nodes[id].type = N_FREE; while (top > 1 && nodes[top - 1].type == N_FREE) top--; nodes[id].nout = 0;
     if (type == N_DELAY || type == N_CONV) { int k = 0; for (int f = 0; f < nfx; f++) if (fxs[f] != id) fxs[k++] = fxs[f]; nfx = k; } UNLOCK;
-    if (type == N_DELAY) fx_delay_free(fx); else if (type == N_CONV) fx_conv_free(fx); } return NULL; }
+    if (type == N_DELAY) fx_delay_free(fx); else if (type == N_CONV) fx_conv_free(fx); else free(fx); } return NULL; }
 /* aConnect(id, to): one more way out (0.3.7; before, a second connect replaced the first). aDisconnect(id[, to]): every way, or the one to `to` */
-FN(aConnect) { ARGS(2); int id = I(env, a[0]), to = I(env, a[1]); if (id > 0 && id < MAXN && to >= 0 && to < MAXN && to != id) { LOCK; Node *n = &nodes[id]; int have = 0;
+FN(aConnect) { ARGS(2); int id = I(env, a[0]), to = I(env, a[1]); if (id > 0 && id < MAXN && to >= 0 && to < MAXN && to != id) { LOCK; graphNew = 1; Node *n = &nodes[id]; int have = 0;
     for (int j = 0; j < n->nout; j++) if (n->outs[j] == to) have = 1;
     if (!have && n->nout < MAXO) n->outs[n->nout++] = to; UNLOCK; } return NULL; }
-FN(aDisconnect) { ARGS(2); int id = I(env, a[0]), to = argc > 1 ? I(env, a[1]) : -1; if (id > 0 && id < MAXN) { LOCK; Node *n = &nodes[id];
+FN(aDisconnect) { ARGS(2); int id = I(env, a[0]), to = argc > 1 ? I(env, a[1]) : -1; if (id > 0 && id < MAXN) { LOCK; graphNew = 1; Node *n = &nodes[id];
     if (to < 0) n->nout = 0; else { int k = 0; for (int j = 0; j < n->nout; j++) if (n->outs[j] != to) n->outs[k++] = n->outs[j]; n->nout = k; } UNLOCK; } return NULL; }
 /* aDelay(id, maxDelayTime s): the delay's ring (a delay node before this call passes nothing) */
 FN(aDelay) { ARGS(2); int id = I(env, a[0]); if (id <= 0 || id >= MAXN) return NULL; FxDelay *d = fx_delay_new(D(env, a[1]), SR), *old = NULL;

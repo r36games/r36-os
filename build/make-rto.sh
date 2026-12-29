@@ -2,8 +2,8 @@
 # THE RUNTIME OVERLAY (RTO=<folder> for patch-image.sh and sign-update.sh) made from one runtime commit, with only what a console runs.
 #   bash build/make-rto.sh [RUNTIME_REPO] [COMMIT]     (defaults: this repo, HEAD) -> $HOME/r36os-build/rto-<short commit>
 # The add-on, node, its two libraries, fonts and sounds are not here: pack/build-pack.sh puts those on the base card.
-# Shipped into /opt/r36: the top-level *.mjs and *.json of ultra-run/, and games/, kit/, settings/, lang/ (the words, 16 Dec: without it the runtime does not start), vendor/ (the linkedom bundle, fast start). Never shipped: tests (*.test.mjs,
-# *_test.mjs, test/ folders), docs (*.md), kit/demo, any proof/ or dev/ folder, shell and Python tools, compat/, net/, tools/.
+# Shipped into /opt/r36: what build/runtime-top.txt has under "in" (29 Dec 2026: every file and folder at the top of ultra-run/ stands there, in or out; one that stands in neither stops the build). Never shipped: tests (*.test.mjs,
+# *_test.mjs, own_tmp.mjs (the tests' own helper), test/ folders), docs (*.md), kit/demo, any proof/ or dev/ folder, and what runtime-top.txt has under "out".
 # The files come from git (git archive of the commit), not the working tree, so nothing uncommitted or untracked gets in.
 # Ends with the same private-string scan image-gate.sh makes on a PUBLIC=1 card, as a warning: the image gate is the hard stop.
 set -euo pipefail
@@ -19,10 +19,10 @@ STUB=""; for g in $(git -C "$U" ls-tree --name-only "$C" ultra-run/games/ | sed 
 PTX=""; if [ "${PUBLIC:-0}" = 1 ]; then while read -r t; do case "$t" in ""|"#"*) continue;; esac; PTX="$PTX --exclude=ultra-run/games/$t"; done < "$(dirname "$0")/private-titles.txt"; fi
 offlist() { bash "$(dirname "${BASH_SOURCE[0]}")/games-off.sh" "$(dirname "${BASH_SOURCE[0]}")/../devices" "$1"; }   # (devices/preload-off.txt: preloaded games left off)
 for t in $(offlist all); do STUB="$STUB --exclude=ultra-run/games/$t"; echo "left off (devices/preload-off.txt): $t"; done
-git -C "$U" archive --format=tar "$C" ultra-run | tar -x -C "$O" --strip-components=1 --wildcards --no-wildcards-match-slash \
-  'ultra-run/*.mjs' 'ultra-run/*.json' \
-  --wildcards-match-slash 'ultra-run/games/*' 'ultra-run/kit/*' 'ultra-run/settings/*' 'ultra-run/lang/*' 'ultra-run/vendor/*' \
-  --exclude='*.test.mjs' --exclude='*_test.mjs' --exclude='*.md' --exclude='test' --exclude='proof' --exclude='dev' --exclude='tools' --exclude='tests' --exclude='ultra-run/games/*/factory' --exclude='ultra-run/kit/demo' $PTX $STUB
+# (29 Dec 2026) what goes in is named, and so is what stays out: runtime-top.py gives the names, or says which one nobody has decided about
+TOP=$(python3 -I "$(dirname "$0")/runtime-top.py" "$U" "$C") || { printf '%s\n' "$TOP"; echo "no overlay"; mv "$R" "$R.failed-top"; exit 1; }; readarray -t TOP <<< "$TOP"
+git -C "$U" archive --format=tar "$C" ultra-run | tar -x -C "$O" --strip-components=1 --wildcards --wildcards-match-slash "${TOP[@]}" \
+  --exclude='*.test.mjs' --exclude='*_test.mjs' --exclude='own_tmp.mjs' --exclude='*.md' --exclude='test' --exclude='proof' --exclude='dev' --exclude='tools' --exclude='tests' --exclude='ultra-run/kit/jobs/test-jobs.mjs' --exclude='ultra-run/kit/lifesim/props/make-*.mjs' --exclude='ultra-run/games/*/factory' --exclude='ultra-run/kit/demo' --exclude='ultra-run/kit/shell/brand/make-*.mjs' $PTX $STUB
 # a game's factory/ folder is the factory's working notes (book state, dials, prechecks), never shipped; only its measured power
 # profile, factory/power.json, is read on the console (settings/power.mjs autoPlan), so that one file comes back
 git -C "$U" archive --format=tar "$C" ultra-run/games | tar -x -C "$O" --strip-components=1 --wildcards --no-wildcards-match-slash 'ultra-run/games/*/factory/power.json' $STUB 2>/dev/null || true
@@ -31,10 +31,13 @@ git -C "$U" archive --format=tar "$C" ultra-run/games | tar -x -C "$O" --strip-c
 git -C "$U" archive --format=tar "$C" ultra-run/games | tar -x -C "$O" --strip-components=1 --wildcards --no-wildcards-match-slash 'ultra-run/games/*/credits/CREDITS.md' $PTX $STUB 2>/dev/null || true
 # every game's loader is the console's current one (release-build.sh does the same): a game carries a copy of kit/shell in its shell/
 # folder, and an old copy showed the old logo on that game's loading screen (test6, 16 Dec)
-for g in "$O"/games/*/shell; do [ -f "$g/ultra-load.mjs" ] || continue; for f in ultra-load.mjs load-card.mjs loading-news.mjs; do [ -f "$O/kit/shell/$f" ] && cp -f "$O/kit/shell/$f" "$g/"; done; mkdir -p "$g/brand"; cp -f "$O"/kit/shell/brand/* "$g/brand/"; done
+# (29 Dec 2026) and one that carries only the brand's drawings (the menu, the transfer page) has the current ones too
+for g in "$O"/games/*/shell; do if [ -f "$g/ultra-load.mjs" ]; then for f in ultra-load.mjs load-card.mjs loading-news.mjs; do [ -f "$O/kit/shell/$f" ] && cp -f "$O/kit/shell/$f" "$g/"; done; elif [ ! -d "$g/brand" ]; then continue; fi; mkdir -p "$g/brand"; cp -f "$O"/kit/shell/brand/* "$g/brand/"; done
 # PUBLIC=1: the home menu's own art for the private titles goes too (never on a public card)
 if [ "${PUBLIC:-0}" = 1 ]; then while read -r t; do case "$t" in ""|"#"*) continue;; esac; for f in "$O"/games/_home/art/$t-* "$O"/games/_home/pack/$t.*; do [ -f "$f" ] && rm -f "$f"; done; done < "$(dirname "$0")/private-titles.txt"; fi
 n=$(find "$R" -type f | wc -l); echo "runtime $C -> $R ($n files)"
+# (29 Dec 2026) every file a program of the runtime names is in this overlay, or needs-known.txt says who makes it; and no key, token or password is in it
+for g in "needs-gate.py --runtime" secret-gate.py; do python3 -I "$(dirname "$0")/"$g "$R" || { echo "overlay $R not made"; mv "$R" "$R.failed-files"; exit 1; }; done
 # THE LOOK CHECK (16 Dec): the home menu drawn from this overlay must match the runtime's approved pictures (ultra-run/proof/reference,
 # tools/visual_check.mjs), or no overlay is made. LOOK=0 skips it (a runtime with no check, or no screen to draw on).
 if [ "${LOOK:-1}" = 1 ] && [ -f "$U/tools/visual_check.mjs" ]; then NODE=${NODE:-node}

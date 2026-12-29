@@ -102,4 +102,34 @@ mk 1 0 device; ask; once; chg 0 2>/dev/null; echo 0 > "$T/sys/class/power_supply
 # 15. --state, as the start report prints it
 mk 1 1 device; st=$(R36_SYS=$T/sys R36_RUN=$T/run bash "$S" --state)
 [ "$st" = "role=device vbus=present source=power_supply/rk817-charger,extcon/extcon0 charger=1 otg_vbus=1 vcc_host=disabled cable=off otg_switch=unknown" ] && ok "--state: $st" || bad "--state: $st"
+# THE FLIPPING PIN (26 Dec 2026, an R36 Ultra on battery: 28 events a second without an end). Every case twice, with a calm pin and with a flipping one. "flip" sends the events straight at the watcher, whatever it listens to
+ms() { echo $(($(date +%s%N) / 1000000)); }
+flip() { FP=; [ "$1" = calm ] || { ( while echo "UDEV  [1.0] change   /devices/x/extcon/extcon0 (extcon)" >&7; do sleep 0.035; done ) 2>/dev/null & FP=$!; }; sleep 0.6; }
+unflip() { [ -n "$FP" ] && { kill $FP; wait $FP; } 2>/dev/null; FP=; }
+gone() { local i t0=$(ms); T1=; for i in $(seq 1 $((${1:-5} * 100))); do [ "$(RF)" = device ] && { T1=$(($(ms) - t0)); return 0; }; sleep 0.01; done; return 1; }
+for pin in calm flipping; do [ $pin = calm ] && MOST=150 || MOST=1200
+  # 16. play cable, then a charger, five times: the slowest counts
+  slow=0; r=0; for k in 1 2 3 4 5; do mk 0 0 device; start; flip $pin; ask; once; vh enabled; ex 1; peer; sleep 0.$((k * 17 + 10)); h=$(RF); chg 1; if [ "$h" = host ] && gone; then [ $T1 -gt $slow ] && slow=$T1; else slow=99999; fi
+    sleep 0.05; grep -q "host refused: charger online" "$T/log" && [ ! -e "$T/run/r36-cable-host" ] && r=$((r + 1)); unflip; vh disabled; stop; done
+  [ $r = 5 ] && [ $slow -lt $MOST ] && ok "$pin pin, play cable then charger: let go in $slow ms at the slowest of 5" || bad "$pin pin, play cable then charger: $slow ms, $r of 5 refused $(cat $T/log)"
+  # 17. the same, and the charger's own event never comes (lost, or late behind others): the look finds it
+  mk 0 0 device; start; flip $pin; ask; once; vh enabled; ex 1; peer; sleep 0.6; h=$(RF); echo 1 > "$PS/rk817-charger/online"; gone && [ "$h" = host ] && [ $T1 -lt 1200 ] && ok "$pin pin, no event from the charger: let go in $T1 ms" || bad "$pin pin, no charger event: was $h, ${T1:-never} ms"; unflip; vh disabled; stop
+  # 18. a charger, then play cable is asked for: refused, never host
+  mk 1 0 device; spy; start; flip $pin; ask; once; sleep 1.4; [ "$(RF)" = device ] && [ "$(unspy)" = no ] && [ ! -e "$T/run/r36-cable-host" ] && grep -q "host refused: charger online" "$T/log" && ok "$pin pin, charger then play cable: refused, never host" || bad "$pin pin, charger then cable: $(RF) $(cat $T/log)"; unflip; stop
+  # 19. the cable comes out while hosting: the port stops giving power after PEER_WAIT (2 s here), and not before
+  mk 0 0 device; start; flip $pin; ask; once; vh enabled; ex 1; peer; sleep 1.5; h=$(RF); rmdir "$T/sys/devices/platform/ff300000.usb/usb1/1-1"; gone 8; [ "$h" = host ] && [ -n "$T1" ] && [ $T1 -gt 900 ] && [ $T1 -lt 4500 ] && ok "$pin pin, cable out while hosting: device after $T1 ms" || bad "$pin pin, cable out: was $h, ${T1:-never} ms $(cat $T/log)"; unflip; vh disabled; stop
+  # 20. a USB card reader (anything that enumerates) stays powered, well past PEER_WAIT
+  mk 0 0 device; start; flip $pin; ask; once; vh enabled; ex 1; peer; sleep 4.5; [ "$(RF)" = host ] && [ "$(changes)" = 1 ] && ok "$pin pin, card reader on the port: stays powered" || bad "$pin pin, card reader: $(RF) $(cat $T/log)"; unflip; vh disabled; stop
+  # 21. a computer goes in and comes out, then a charger, none with an event of its own: device throughout, never written, and each is in the log within 1.3 s
+  mk 0 0 device; m0=$(mt); start; flip $pin; ex 1; sleep 1.3; a=$(grep -c "otg_vbus=1" "$T/log"); ex 0; sleep 1.3; echo 1 > "$PS/rk817-charger/online"; sleep 1.3; b=$(grep -c "power: charger=online" "$T/log")
+  [ "$(mt)" = "$m0" ] && [ "$a" = 1 ] && [ "$b" = 1 ] && ok "$pin pin, computer in and out, charger in: device, each seen within 1.3 s" || bad "$pin pin, computer and charger: $a $b $(cat $T/log)"; unflip; stop
+done
+# 22. what the watcher listens to: the charger and the role, not the port's sense (the flipping pin's events come from there)
+E22=$(grep '^EV=' "$S"); case "$E22" in *extcon*) bad "it still listens to extcon: $E22";; *--udev*power_supply*usb_role*) ok "it listens to power_supply and usb_role, not to extcon";; *) bad "it does not listen to the charger: $E22";; esac
+# THE LIGHT LOOK (26 Dec 2026): what moves is still seen within a second though nothing announces it, and a charger's millivolts are no news
+mk 1 0 device; start; sleep 0.3; n=$(grep -c "power: " "$T/log"); for v in 5011000 5013000 4999000 5020000 5001000 5012000 5007000; do echo $v > "$PS/rk817-charger/voltage_avg"; sleep 1; done
+[ "$(grep -c "power: " "$T/log")" = "$n" ] && ok "millivolts moving for 7 s: no line in the journal" || bad "millivolts: $(cat $T/log)"
+for i in 1 2 3; do vh enabled; sleep 1.3; vh disabled; sleep 1.3; done; [ "$(grep -c "WARNING: vcc_host is on while the port is not a host" "$T/log")" = 3 ] && ok "vcc_host on while a device, no event, three times: warned within 1.3 s each time" || bad "vcc_host without an event: $(cat $T/log)"
+for i in 1 2 3; do echo host > "$RL/role"; gone 2 && [ $T1 -lt 1300 ] && x=ok || { x=bad; break; }; sleep 0.4; done; [ $x = ok ] && ok "role flipped to host three times, no event: back within 1.3 s each time" || bad "flipped role: ${T1:-never}"
+for i in 1 2 3; do echo 0 > "$PS/rk817-charger/online"; sleep 1.3; a=$(tail -n 1 "$T/log"); echo 1 > "$PS/rk817-charger/online"; sleep 1.3; b=$(tail -n 1 "$T/log"); case "$a$b" in *charger=offline*charger=online*) x=ok;; *) x=bad; break;; esac; done; [ $x = ok ] && ok "charger out and in three times, no event: each seen within 1.3 s" || bad "charger without an event: $a / $b"; stop
 [ $FAILS = 0 ] && echo "usb-role: all passed" || { echo "usb-role: $FAILS failed"; exit 1; }

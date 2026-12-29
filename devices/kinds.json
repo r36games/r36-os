@@ -1,0 +1,3379 @@
+{
+ "format": 1,
+ "draft": false,
+ "about": "One record a kind of R36-family board. Format: docs/boards-kinds.md. Only a real console's report moves \"state\". Made by boards-41/tools/fold-kinds.py from the research of 28 Dec 2026.",
+ "seed": "boards-41-20261228",
+ "rails_of": {
+  "a": [
+   "rk3326-gameconsole-r36ultra-v2.dtb",
+   "rk3326-gameconsole-r36ultra.dtb",
+   "rk3326-r36s-type2-panel2-with-amplifier.dtb",
+   "rk3326-r36s-type2-panel2-without-amplifier.dtb",
+   "rk3326-r36s-type2-stick-b4-with-amplifier.dtb",
+   "rk3326-r36s-type2-stick-b4-without-amplifier.dtb",
+   "rk3326-r36s-type2-with-amplifier.dtb",
+   "rk3326-r36s-type2-without-amplifier.dtb",
+   "rk3326-xifan-r36max.dtb",
+   "rk3326-xifan-r36pro.dtb"
+  ],
+  "b": [
+   "rk3326-gameconsole-r36s-panel2.dtb",
+   "rk3326-gameconsole-r36s-panel3.dtb",
+   "rk3326-gameconsole-r36s.dtb",
+   "rk3326-gameconsole-r36splus.dtb",
+   "rk3326-gameconsole-rg36.dtb"
+  ],
+  "c": [
+   "rk3326-gameconsole-hg36.dtb",
+   "rk3326-r36s-type3-panel1-60hz.dtb",
+   "rk3326-r36s-type3-panel1-stick-b3.dtb",
+   "rk3326-r36s-type3-panel1.dtb",
+   "rk3326-r36s-type3-panel2.dtb",
+   "rk3326-r36s-type4-panel-a.dtb",
+   "rk3326-r36s-type4.dtb"
+  ],
+  "h": [
+   "rk3326-r36s-sauce-panel1-60hz.dtb",
+   "rk3326-r36s-sauce-panel1.dtb",
+   "rk3326-r36s-sauce-panel2-60hz.dtb",
+   "rk3326-r36s-sauce-panel2.dtb",
+   "rk3326-r36s-sauce-panel3.dtb",
+   "rk3326-r36s-sauce-panel4-60hz.dtb",
+   "rk3326-r36s-sauce-panel4.dtb",
+   "rk3326-r36s-sauce-panel5.dtb"
+  ],
+  "p": [
+   "rk3326-gameconsole-r36s-panel4-type2.dtb",
+   "rk3326-gameconsole-r36s-panel4.dtb",
+   "rk3326-gameconsole-r36s-v30.dtb"
+  ]
+ },
+ "kinds": [
+  {
+   "id": "hl-r36h-v20-2024-05-18",
+   "row": 1,
+   "names": {
+    "darkosre": "HL-R36H-V20 2024-05-18",
+    "arkos4clone": null,
+    "plain": "R36H, board V20"
+   },
+   "family": "genuine",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-r36s-panel4.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel4.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36S Panel4"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "a9e7dc076e01a602",
+     "n": 153,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "hl-r36h-v20 2024-05-18"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/HL-R36H-V20 2024-05-18/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "HL-R36H-V20 2024-05-18",
+    "shell": "R36H",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "p",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "r36s-v12-2023-08-18-panel-4"
+   ]
+  },
+  {
+   "id": "hl-r36h-v21-2024-11-18",
+   "row": 2,
+   "names": {
+    "darkosre": "HL-R36H-V21 2024-11-18",
+    "arkos4clone": null,
+    "plain": "R36H, board V21"
+   },
+   "family": "genuine",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-r36s-panel4-type2.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-gameconsole-r36s-panel4-type2.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel4.dts",
+     "https://github.com/lcdyk0517/arkos.bsp.4.4 commit 026af67eeb606c9c43dd7eeeddb49b6a339d7c40, arch/arm64/boot/dts/rockchip/rk3326-r36s-panel4-type2-linux.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36S Panel4 Type2"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "9f41d96cbdc9e61c",
+     "n": 151,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "hl-r36h-v21 2024-11-18"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/HL-R36H-V21 2024-11-18/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "HL-R36H-V21 2024-11-18",
+    "shell": "R36H",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "p",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "r36s-v21-2024-12-18-2550",
+    "r36s-v21-2024-12-18-2551",
+    "r36s-v21-2024-12-18-2552",
+    "r36s-v22-2024-12-18",
+    "r36xx-v21-2024-12-18"
+   ]
+  },
+  {
+   "id": "r36s-plus-v20-2025-03-18-2551",
+   "row": 3,
+   "names": {
+    "darkosre": "R36S Plus-V20 2025-03-18 2551",
+    "arkos4clone": null,
+    "plain": "R36S Plus, batch 2551"
+   },
+   "family": "genuine",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36-ultra",
+   "dtb": "rk3326-gameconsole-r36splus.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36splus.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36sPlus"
+   ],
+   "compatible": [
+    "gameconsole,r36splus"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "3f9e0f03e91ce70a",
+     "n": 17,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36s plus-v20 2025-03-18"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36S Plus-V20 2025-03-18/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S Plus-V20 2025-03-18 2551",
+    "shell": "R36S Plus",
+    "notes": ""
+   },
+   "screen": "720x720",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "b",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "r36s-plus-v20-2025-03-18"
+   ]
+  },
+  {
+   "id": "r36s-v12-2023-08-18-panel-0",
+   "row": 4,
+   "names": {
+    "darkosre": "R36S-V12 2023-08-18 Panel 0",
+    "arkos4clone": null,
+    "plain": "Genuine R36S, board V12, first screen"
+   },
+   "family": "genuine",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-r36s.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36S Panel1"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4296843481cf1b82",
+     "n": 22,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36s-v12 2023-08-18 panel 0"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36S-V12 2023-08-18 Panel 0/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V12 2023-08-18",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "b",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "r36s-v12-2023-08-18-panel-4",
+   "row": 5,
+   "names": {
+    "darkosre": "R36S-V12 2023-08-18 Panel 4",
+    "arkos4clone": null,
+    "plain": "Genuine R36S, board V12, later screen"
+   },
+   "family": "genuine",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-r36s-panel4.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel4.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36S Panel4"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "a9e7dc076e01a602",
+     "n": 153,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36s-v12 2023-08-18 panel 4"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36S-V12 2023-08-18 Panel 4/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V12 2023-08-18",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "p",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "hl-r36h-v20-2024-05-18"
+   ]
+  },
+  {
+   "id": "r36s-v21-2024-12-18-2550",
+   "row": 6,
+   "names": {
+    "darkosre": "R36S-V21 2024-12-18 2550",
+    "arkos4clone": null,
+    "plain": "Genuine R36S, board V21, batch 2550"
+   },
+   "family": "genuine",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-r36s-panel4-type2.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-gameconsole-r36s-panel4-type2.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel4.dts",
+     "https://github.com/lcdyk0517/arkos.bsp.4.4 commit 026af67eeb606c9c43dd7eeeddb49b6a339d7c40, arch/arm64/boot/dts/rockchip/rk3326-r36s-panel4-type2-linux.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36S Panel4 Type2"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "9f41d96cbdc9e61c",
+     "n": 151,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36s-v21 2024-12-18 2550"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36S-V21 2024-12-18 2550/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V21 2024-12-18 2550",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "p",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "hl-r36h-v21-2024-11-18",
+    "r36s-v21-2024-12-18-2551",
+    "r36s-v21-2024-12-18-2552",
+    "r36s-v22-2024-12-18",
+    "r36xx-v21-2024-12-18"
+   ]
+  },
+  {
+   "id": "r36s-v21-2024-12-18-2551",
+   "row": 7,
+   "names": {
+    "darkosre": "R36S-V21 2024-12-18 2551",
+    "arkos4clone": null,
+    "plain": "Genuine R36S, board V21, batch 2551"
+   },
+   "family": "genuine",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-r36s-panel4-type2.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-gameconsole-r36s-panel4-type2.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel4.dts",
+     "https://github.com/lcdyk0517/arkos.bsp.4.4 commit 026af67eeb606c9c43dd7eeeddb49b6a339d7c40, arch/arm64/boot/dts/rockchip/rk3326-r36s-panel4-type2-linux.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36S Panel4 Type2"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "9f41d96cbdc9e61c",
+     "n": 151,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36s-v21 2024-12-18 2551"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36S-V21 2024-12-18 2551/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V21 2024-12-18 2551",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "p",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "hl-r36h-v21-2024-11-18",
+    "r36s-v21-2024-12-18-2550",
+    "r36s-v21-2024-12-18-2552",
+    "r36s-v22-2024-12-18",
+    "r36xx-v21-2024-12-18"
+   ]
+  },
+  {
+   "id": "r36s-v21-2024-12-18-2552",
+   "row": 8,
+   "names": {
+    "darkosre": "R36S-V21 2024-12-18 2552",
+    "arkos4clone": null,
+    "plain": "Genuine R36S, board V21, batch 2552"
+   },
+   "family": "genuine",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-r36s-panel4-type2.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-gameconsole-r36s-panel4-type2.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel4.dts",
+     "https://github.com/lcdyk0517/arkos.bsp.4.4 commit 026af67eeb606c9c43dd7eeeddb49b6a339d7c40, arch/arm64/boot/dts/rockchip/rk3326-r36s-panel4-type2-linux.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36S Panel4 Type2"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "9f41d96cbdc9e61c",
+     "n": 151,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36s-v21 2024-12-18 2552"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36S-V21 2024-12-18 2552/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V21 2024-12-18 2552",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "p",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "hl-r36h-v21-2024-11-18",
+    "r36s-v21-2024-12-18-2550",
+    "r36s-v21-2024-12-18-2551",
+    "r36s-v22-2024-12-18",
+    "r36xx-v21-2024-12-18"
+   ]
+  },
+  {
+   "id": "r36s-v22-2024-12-18",
+   "row": 9,
+   "names": {
+    "darkosre": "R36S-V22 2024-12-18",
+    "arkos4clone": null,
+    "plain": "Genuine R36S, board V22"
+   },
+   "family": "genuine",
+   "status_there": "untested",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-r36s-panel4-type2.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-gameconsole-r36s-panel4-type2.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel4.dts",
+     "https://github.com/lcdyk0517/arkos.bsp.4.4 commit 026af67eeb606c9c43dd7eeeddb49b6a339d7c40, arch/arm64/boot/dts/rockchip/rk3326-r36s-panel4-type2-linux.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36S Panel4 Type2"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "9f41d96cbdc9e61c",
+     "n": 151,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36s-v22 2024-12-18"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36S-V22 2024-12-18/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V22 2024-12-18",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "p",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "hl-r36h-v21-2024-11-18",
+    "r36s-v21-2024-12-18-2550",
+    "r36s-v21-2024-12-18-2551",
+    "r36s-v21-2024-12-18-2552",
+    "r36xx-v21-2024-12-18"
+   ]
+  },
+  {
+   "id": "r36s-v30-2025-11-18-2552",
+   "row": 10,
+   "names": {
+    "darkosre": "R36S-V30 2025-11-18 2552",
+    "arkos4clone": null,
+    "plain": "Genuine R36S, board V30"
+   },
+   "family": "genuine",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-r36s-v30.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-gameconsole-r36s-v30.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel4.dts",
+     "https://github.com/AveyondFly/distribution_rocknix commit c371e7c542ba29cfedb5ce4a8fabf618cb284c8e, projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-anbernic-rg351mp.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36S V30"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "34200a0b2a21f0e2",
+     "n": 184,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36s-v30 2025-11-18"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36S-V30 2025-11-18/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V30 2025-11-18 2552",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "p",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "r36s-y02-2024-12-18",
+   "row": 11,
+   "names": {
+    "darkosre": "R36S-Y02 2024-12-18",
+    "arkos4clone": null,
+    "plain": "R36S, board Y02"
+   },
+   "family": "genuine",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-rg36.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-rg36.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Game Console RG36"
+   ],
+   "compatible": [
+    "gameconsole,rg36"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36s-y02 2024-12-18"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36S-Y02 2024-12-18/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-Y02 2024-12-18",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "b",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "r36s-plus-v20-2025-03-18",
+   "row": 12,
+   "names": {
+    "darkosre": "R36S Plus-V20 2025-03-18",
+    "arkos4clone": null,
+    "plain": "R36S Plus"
+   },
+   "family": "genuine",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36-ultra",
+   "dtb": "rk3326-gameconsole-r36splus.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36splus.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36sPlus"
+   ],
+   "compatible": [
+    "gameconsole,r36splus"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "3f9e0f03e91ce70a",
+     "n": 17,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36s plus-v20 2025-03-18"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36S Plus-V20 2025-03-18/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S Plus-V20 2025-03-18",
+    "shell": "R36S Plus",
+    "notes": ""
+   },
+   "screen": "720x720",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "b",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "r36s-plus-v20-2025-03-18-2551"
+   ]
+  },
+  {
+   "id": "r36xx-v21-2024-12-18",
+   "row": 13,
+   "names": {
+    "darkosre": "R36XX-V21 2024-12-18",
+    "arkos4clone": null,
+    "plain": "R36XX, board V21"
+   },
+   "family": "genuine",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-gameconsole-r36s-panel4-type2.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-gameconsole-r36s-panel4-type2.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel4.dts",
+     "https://github.com/lcdyk0517/arkos.bsp.4.4 commit 026af67eeb606c9c43dd7eeeddb49b6a339d7c40, arch/arm64/boot/dts/rockchip/rk3326-r36s-panel4-type2-linux.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Game Console R36S Panel4 Type2"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "9f41d96cbdc9e61c",
+     "n": 151,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [
+      "r36xx-v21 2024-12-18"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/r36s/R36XX-V21 2024-12-18/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36XX-V21 2024-12-18",
+    "shell": "R36XX",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "p",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "hl-r36h-v21-2024-11-18",
+    "r36s-v21-2024-12-18-2550",
+    "r36s-v21-2024-12-18-2551",
+    "r36s-v21-2024-12-18-2552",
+    "r36s-v22-2024-12-18"
+   ]
+  },
+  {
+   "id": "g80c-mb-v1-1-20250319-panel-8",
+   "row": 14,
+   "names": {
+    "darkosre": "G80C-MB V1.1-20250319 Panel 8",
+    "arkos4clone": null,
+    "plain": "R36S copy, board G80C, first screen"
+   },
+   "family": "clone",
+   "status_there": "untested",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-without-amplifier.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-without-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Without Amplifier"
+   ],
+   "compatible": [
+    "g28,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "g80c-mb v1.1-20250319 panel 8"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/G80C-MB V1.1-20250319 Panel 8/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "G80C-MB V1.1-20250319",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "g80ca-mb-v1-2-20250422-panel-8",
+    "g80ca-mb-v1-2-20250423-panel-8",
+    "g80ca-mb-v1-3-20251212-panel-8",
+    "g80d-mb-v1-0-20250609-panel-8"
+   ]
+  },
+  {
+   "id": "g80c-mb-v1-1-20250319-panel-9",
+   "row": 15,
+   "names": {
+    "darkosre": "G80C-MB V1.1-20250319 Panel 9",
+    "arkos4clone": null,
+    "plain": "R36S copy, board G80C, second screen"
+   },
+   "family": "clone",
+   "status_there": "untested",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-panel2-without-amplifier.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-type2-panel2-without-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-without-amplifier.dts",
+     "https://github.com/AveyondFly/distribution_rocknix commit c371e7c542ba29cfedb5ce4a8fabf618cb284c8e, projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type3-panel1.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Panel2 Without Amplifier"
+   ],
+   "compatible": [
+    "g28,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "6665e732b53231a2",
+     "n": 149,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "g80c-mb v1.1-20250319 panel 9"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/G80C-MB V1.1-20250319 Panel 9/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "G80C-MB V1.1-20250319",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "g80ca-mb-v1-2-20250422-panel-9",
+    "g80ca-mb-v1-2-20250423-panel-9"
+   ]
+  },
+  {
+   "id": "g80ca-mb-v1-2-20250422-panel-8",
+   "row": 16,
+   "names": {
+    "darkosre": "G80CA-MB V1.2-20250422 Panel 8",
+    "arkos4clone": null,
+    "plain": "R36S copy, board G80CA of 22 April 2025, first screen"
+   },
+   "family": "clone",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-without-amplifier.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-without-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Without Amplifier"
+   ],
+   "compatible": [
+    "g28,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "g80ca-mb v1.2-20250422 panel 8"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/G80CA-MB V1.2-20250422 Panel 8/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "G80CA-MB V1.2-20250422",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "g80c-mb-v1-1-20250319-panel-8",
+    "g80ca-mb-v1-2-20250423-panel-8",
+    "g80ca-mb-v1-3-20251212-panel-8",
+    "g80d-mb-v1-0-20250609-panel-8"
+   ]
+  },
+  {
+   "id": "g80ca-mb-v1-2-20250422-panel-9",
+   "row": 17,
+   "names": {
+    "darkosre": "G80CA-MB V1.2-20250422 Panel 9",
+    "arkos4clone": null,
+    "plain": "R36S copy, board G80CA of 22 April 2025, second screen"
+   },
+   "family": "clone",
+   "status_there": "untested",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-panel2-without-amplifier.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-type2-panel2-without-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-without-amplifier.dts",
+     "https://github.com/AveyondFly/distribution_rocknix commit c371e7c542ba29cfedb5ce4a8fabf618cb284c8e, projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type3-panel1.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Panel2 Without Amplifier"
+   ],
+   "compatible": [
+    "g28,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "6665e732b53231a2",
+     "n": 149,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "g80ca-mb v1.2-20250422 panel 9"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/G80CA-MB V1.2-20250422 Panel 9/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "G80CA-MB V1.2-20250422",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "g80c-mb-v1-1-20250319-panel-9",
+    "g80ca-mb-v1-2-20250423-panel-9"
+   ]
+  },
+  {
+   "id": "g80ca-mb-v1-2-20250423-panel-8",
+   "row": 18,
+   "names": {
+    "darkosre": "G80CA-MB V1.2-20250423 Panel 8",
+    "arkos4clone": null,
+    "plain": "R36S copy, board G80CA of 23 April 2025, first screen"
+   },
+   "family": "clone",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-without-amplifier.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-without-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Without Amplifier"
+   ],
+   "compatible": [
+    "g28,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "g80ca-mb v1.2-20250423 panel 8"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/G80CA-MB V1.2-20250423 Panel 8/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "G80CA-MB V1.2-20250423",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "g80c-mb-v1-1-20250319-panel-8",
+    "g80ca-mb-v1-2-20250422-panel-8",
+    "g80ca-mb-v1-3-20251212-panel-8",
+    "g80d-mb-v1-0-20250609-panel-8"
+   ]
+  },
+  {
+   "id": "g80ca-mb-v1-2-20250423-panel-9",
+   "row": 19,
+   "names": {
+    "darkosre": "G80CA-MB V1.2-20250423 Panel 9",
+    "arkos4clone": null,
+    "plain": "R36S copy, board G80CA of 23 April 2025, second screen"
+   },
+   "family": "clone",
+   "status_there": "untested",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-panel2-without-amplifier.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-type2-panel2-without-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-without-amplifier.dts",
+     "https://github.com/AveyondFly/distribution_rocknix commit c371e7c542ba29cfedb5ce4a8fabf618cb284c8e, projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type3-panel1.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Panel2 Without Amplifier"
+   ],
+   "compatible": [
+    "g28,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "6665e732b53231a2",
+     "n": 149,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "g80ca-mb v1.2-20250423 panel 9"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/G80CA-MB V1.2-20250423 Panel 9/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "G80CA-MB V1.2-20250423",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "g80c-mb-v1-1-20250319-panel-9",
+    "g80ca-mb-v1-2-20250422-panel-9"
+   ]
+  },
+  {
+   "id": "g80ca-mb-v1-3-20251212-panel-8",
+   "row": 20,
+   "names": {
+    "darkosre": "G80CA-MB V1.3-20251212 Panel 8",
+    "arkos4clone": null,
+    "plain": "R36S copy, board G80CA V1.3"
+   },
+   "family": "clone",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-without-amplifier.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-without-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Without Amplifier"
+   ],
+   "compatible": [
+    "g28,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "g80ca-mb v1.3-20251212 panel 8"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/G80CA-MB V1.3-20251212 Panel 8/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "G80CA-MB V1.3-20251212",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "g80c-mb-v1-1-20250319-panel-8",
+    "g80ca-mb-v1-2-20250422-panel-8",
+    "g80ca-mb-v1-2-20250423-panel-8",
+    "g80d-mb-v1-0-20250609-panel-8"
+   ]
+  },
+  {
+   "id": "g80d-mb-v1-0-20250609-panel-8",
+   "row": 21,
+   "names": {
+    "darkosre": "G80D-MB V1.0-20250609 Panel 8",
+    "arkos4clone": null,
+    "plain": "R36S copy, board G80D"
+   },
+   "family": "clone",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-without-amplifier.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-without-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Without Amplifier"
+   ],
+   "compatible": [
+    "g28,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "g80d-mb v1.0-20250609 panel 8"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/G80D-MB V1.0-20250609 Panel 8/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "G80D-MB V1.0-20250609",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "g80c-mb-v1-1-20250319-panel-8",
+    "g80ca-mb-v1-2-20250422-panel-8",
+    "g80ca-mb-v1-2-20250423-panel-8",
+    "g80ca-mb-v1-3-20251212-panel-8"
+   ]
+  },
+  {
+   "id": "r36-ultra",
+   "row": 22,
+   "names": {
+    "darkosre": "GR36S-MB V1.4-2025-07-30 R36 Ultra",
+    "arkos4clone": null,
+    "plain": "R36 Ultra"
+   },
+   "family": "clone",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36-ultra",
+   "dtb": "rk3326-gameconsole-r36ultra.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36ultra.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [
+    "rk3326-gameconsole-r36ultra-v2.dtb"
+   ],
+   "model": [
+    "Game Console R36Ultra",
+    "Game Console R36Ultra V2"
+   ],
+   "compatible": [
+    "gameconsole,r36u"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "0ae64f0b515aa69a",
+     "n": 22,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "gr36-mb v1.1-20250422"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/GR36-MB V1.1-20250422/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "GR36S-MB V1.4-2025-07-30",
+    "shell": "R36 Ultra",
+    "notes": "Stick lights and Wi-Fi."
+   },
+   "screen": "720x720",
+   "wifi": true,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "plays-30",
+   "seen": {
+    "date": "2026-12-08",
+    "what": "our own R36 Ultras: start, menu, Store games (our notes)"
+   },
+   "fit": "seen"
+  },
+  {
+   "id": "r36s-v12-2023-08-18-r36-max",
+   "row": 23,
+   "names": {
+    "darkosre": "R36S-V12 2023-08-18 R36 MAX",
+    "arkos4clone": null,
+    "plain": "R36 Max"
+   },
+   "family": "clone",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36-ultra",
+   "dtb": "rk3326-xifan-r36max.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-xifan-r36max.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "XiFan R36Max"
+   ],
+   "compatible": [
+    "xifan,r36Max"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "0ae64f0b515aa69a",
+     "n": 22,
+     "rst": "ff270000 15 low",
+     "en": "ff040000 13 high",
+     "mux_en": "ff260000 12 low",
+     "amp": "ff270000 7 high",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [],
+     "from": "arkos4clone 98e7982b r36max-type1 (by the name only: no source ties a tree to this row)"
+    },
+    {
+     "cmds_sha": "0ae64f0b515aa69a",
+     "n": 22,
+     "rst": "ff270000 27 low",
+     "en": "ff270000 3 high",
+     "mux_en": "ff260000 12 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [],
+     "from": "arkos4clone 98e7982b r36max-type2 (by the name only: no source ties a tree to this row)"
+    },
+    {
+     "cmds_sha": "0ae64f0b515aa69a",
+     "n": 22,
+     "rst": "ff270000 15 low",
+     "en": "ff040000 13 high",
+     "mux_en": "ff260000 12 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [],
+     "from": "arkos4clone 98e7982b r36max-type3 (by the name only: no source ties a tree to this row)"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V12 2023-08-18",
+    "shell": "R36 Max",
+    "notes": "Three makers' files are known for this name; which one this row is, no source says."
+   },
+   "screen": "720x720",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "by name only"
+  },
+  {
+   "id": "r36s-v12-2023-08-18-variant-1-panel-3-a",
+   "row": 24,
+   "names": {
+    "darkosre": "R36S-V12 2023-08-18 Variant 1 Panel 3 A",
+    "arkos4clone": null,
+    "plain": "R36S copy, board V12 variant 1, second screen"
+   },
+   "family": "clone",
+   "status_there": "untested",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-panel2-with-amplifier.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-type2-panel2-with-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-with-amplifier.dts",
+     "https://github.com/AveyondFly/distribution_rocknix commit c371e7c542ba29cfedb5ce4a8fabf618cb284c8e, projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type3-panel1.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Panel2 With Amplifier"
+   ],
+   "compatible": [
+    "xifan,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "6665e732b53231a2",
+     "n": 149,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "ff270000 7 high",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "r36s-v12 2023-08-18 variant 1 panel 3 a"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/R36S-V12 2023-08-18 Variant 1 Panel 3 A/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V12 2023-08-18",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "r36s-v12-2023-08-18-variant-1-panel-8-a",
+   "row": 25,
+   "names": {
+    "darkosre": "R36S-V12 2023-08-18 Variant 1 Panel 8 A",
+    "arkos4clone": null,
+    "plain": "R36S copy, board V12 variant 1"
+   },
+   "family": "clone",
+   "status_there": "untested",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-with-amplifier.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-with-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 With Amplifier"
+   ],
+   "compatible": [
+    "xifan,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "ff270000 7 high",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "r36s-v12 2023-08-18 variant 1 panel 8 a"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/R36S-V12 2023-08-18 Variant 1 Panel 8 A/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V12 2023-08-18",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "menu",
+   "seen": {
+    "date": "2026-12-15",
+    "what": "R36 Games OS 0.3.0 public card on a real R36S with this board file: splash, menu, controls (devices/r36s/device.json \"verified\"). Which row of the community table it is, is worked out from the board file, not read off the board"
+   },
+   "fit": "seen"
+  },
+  {
+   "id": "r36s-v12-2023-08-18-variant-2-panel-1",
+   "row": 26,
+   "names": {
+    "darkosre": "R36S-V12 2023-08-18 Variant 2 Panel 1",
+    "arkos4clone": null,
+    "plain": "R36S copy, board V12 variant 2, no amplifier"
+   },
+   "family": "clone",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-stick-b4-without-amplifier.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-type2-stick-b4-without-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-without-amplifier.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Stick B4 Without Amplifier"
+   ],
+   "compatible": [
+    "g28,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 12 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "r36s-v12 2023-08-18 variant 2 panel 1"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/R36S-V12 2023-08-18 Variant 2 Panel 1/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V12 2023-08-18",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "r36s-v12-2023-08-18-variant-2-panel-1-a",
+   "row": 27,
+   "names": {
+    "darkosre": "R36S-V12 2023-08-18 Variant 2 Panel 1 A",
+    "arkos4clone": null,
+    "plain": "R36S copy, board V12 variant 2"
+   },
+   "family": "clone",
+   "status_there": "untested",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type2-stick-b4-with-amplifier.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-type2-stick-b4-with-amplifier.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-with-amplifier.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 2 Stick B4 With Amplifier"
+   ],
+   "compatible": [
+    "xifan,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 27 low",
+     "en": "none",
+     "mux_en": "ff260000 12 low",
+     "amp": "ff270000 7 high",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "r36s-v12 2023-08-18 variant 2 panel 1 a"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/R36S-V12 2023-08-18 Variant 2 Panel 1 A/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V12 2023-08-18",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "r36s-v12-2023-08-18-variant-3-panel-a",
+   "row": 28,
+   "names": {
+    "darkosre": "R36S-V12 2023-08-18 Variant 3 Panel A",
+    "arkos4clone": null,
+    "plain": "R36S copy, board V12 variant 3, first screen"
+   },
+   "family": "clone",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type4-panel-a.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-type4-panel-a.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type4.dts",
+     "https://github.com/lcdyk0517/arkos.bsp.4.4 commit 026af67eeb606c9c43dd7eeeddb49b6a339d7c40, arch/arm64/boot/dts/rockchip/rk3326-r36s-sauce-panel5-linux.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 4 Panel A"
+   ],
+   "compatible": [
+    "typec,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "ccc25297465fab0f",
+     "n": 21,
+     "rst": "ff270000 15 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "ff270000 7 high",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "r36s-v12 2023-08-18 variant 3 panel a"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/R36S-V12 2023-08-18 Variant 3 Panel A/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V12 2023-08-18",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "c",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "r36s-v12-2023-08-18-variant-3-panel-3",
+   "row": 29,
+   "names": {
+    "darkosre": "R36S-V12 2023-08-18 Variant 3 Panel 3",
+    "arkos4clone": null,
+    "plain": "R36S copy, board V12 variant 3, second screen"
+   },
+   "family": "clone",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type3-panel1-stick-b3.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-type3-panel1-stick-b3.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type3-panel1.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Clone R36s Type 3 Panel1 Stick B3"
+   ],
+   "compatible": [
+    "v20,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "6665e732b53231a2",
+     "n": 149,
+     "rst": "ff270000 15 low",
+     "en": "none",
+     "mux_en": "ff260000 11 low",
+     "amp": "ff270000 7 high",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "r36s-v12 2023-08-18 variant 3 panel 3"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/R36S-V12 2023-08-18 Variant 3 Panel 3/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V12 2023-08-18",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "c",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "r36s-v20-2025-05-18-2541",
+   "row": 30,
+   "names": {
+    "darkosre": "R36S-V20 2025-05-18 2541",
+    "arkos4clone": null,
+    "plain": "R36S copy, board V20, batch 2541"
+   },
+   "family": "clone",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-type3-panel1-60hz.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-type3-panel1-60hz.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type3-panel1.dts"
+    ]
+   },
+   "also_try": [
+    "rk3326-r36s-type3-panel1.dtb"
+   ],
+   "model": [
+    "Clone R36s Type 3 Panel1 60Hz",
+    "Clone R36s Type 3 Panel1"
+   ],
+   "compatible": [
+    "v20,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "6665e732b53231a2",
+     "n": 149,
+     "rst": "ff270000 15 low",
+     "en": "none",
+     "mux_en": "ff260000 12 low",
+     "amp": "ff270000 7 high",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "r36s-v20 2025-05-18 2541"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/R36S-V20 2025-05-18 2541/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V20 2025-05-18 2541",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "c",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "r36s-v20-2025-05-18-2548",
+   "row": 31,
+   "names": {
+    "darkosre": "R36S-V20 2025-05-18 2548",
+    "arkos4clone": null,
+    "plain": "R36S copy, board V20, batch 2548"
+   },
+   "family": "clone",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-xifan-r36pro.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-xifan-r36pro.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "XiFan R36Pro"
+   ],
+   "compatible": [
+    "xifan,r36pro"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 15 low",
+     "en": "none",
+     "mux_en": "ff260000 12 low",
+     "amp": "ff270000 7 high",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "r36s-v20 2025-05-18 2548"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/R36S-V20 2025-05-18 2548/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V20 2025-05-18 2548",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "r36s-v20-2025-05-18-2549"
+   ]
+  },
+  {
+   "id": "r36s-v20-2025-05-18-2549",
+   "row": 32,
+   "names": {
+    "darkosre": "R36S-V20 2025-05-18 2549",
+    "arkos4clone": null,
+    "plain": "R36S copy, board V20, batch 2549"
+   },
+   "family": "clone",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-xifan-r36pro.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-xifan-r36pro.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "XiFan R36Pro"
+   ],
+   "compatible": [
+    "xifan,r36pro"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 15 low",
+     "en": "none",
+     "mux_en": "ff260000 12 low",
+     "amp": "ff270000 7 high",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [
+      "r36s-v20 2025-05-18 2549"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/clone/R36S-V20 2025-05-18 2549/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "R36S-V20 2025-05-18 2549",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "a",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "r36s-v20-2025-05-18-2548"
+   ]
+  },
+  {
+   "id": "y3506-v03-20241104",
+   "row": 33,
+   "names": {
+    "darkosre": "Y3506_V03_20241104",
+    "arkos4clone": null,
+    "plain": "R36S copy, board Y3506 V03 of November 2024"
+   },
+   "family": "soysauce",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-sauce-panel5.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-sauce-panel5.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-sauce-panel4.dts",
+     "https://github.com/lcdyk0517/arkos.bsp.4.4 commit 026af67eeb606c9c43dd7eeeddb49b6a339d7c40, arch/arm64/boot/dts/rockchip/rk3326-r36s-sauce-panel5-linux.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Sauce R36s Panel5"
+   ],
+   "compatible": [
+    "sauce,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "ccc25297465fab0f",
+     "n": 21,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "ff270000 20 high",
+     "pad": "35792140c71152ef",
+     "model_has": [
+      "y3506_v03_20241104"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_V03_20241104/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "Y3506_V03_20241104",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "h",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "y3506-v03-20241210"
+   ]
+  },
+  {
+   "id": "y3506-v03-20241210",
+   "row": 34,
+   "names": {
+    "darkosre": "Y3506_v03_20241210",
+    "arkos4clone": null,
+    "plain": "R36S copy, board Y3506 V03 of December 2024"
+   },
+   "family": "soysauce",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-sauce-panel5.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-sauce-panel5.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-sauce-panel4.dts",
+     "https://github.com/lcdyk0517/arkos.bsp.4.4 commit 026af67eeb606c9c43dd7eeeddb49b6a339d7c40, arch/arm64/boot/dts/rockchip/rk3326-r36s-sauce-panel5-linux.dts"
+    ]
+   },
+   "also_try": [],
+   "model": [
+    "Sauce R36s Panel5",
+    "Sauce R36s Panel1 60Hz"
+   ],
+   "compatible": [
+    "sauce,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "ccc25297465fab0f",
+     "n": 21,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "ff270000 20 high",
+     "pad": "35792140c71152ef",
+     "model_has": [
+      "y3506_v03_20241210 2507"
+     ],
+     "dtb": "rk3326-r36s-sauce-panel5.dtb",
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_v03_20241210 2507/rk3326-r36s-linux.dtb"
+    },
+    {
+     "cmds_sha": "4279101a26743bae",
+     "n": 17,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "ff270000 20 high",
+     "pad": "9503126922932adb",
+     "model_has": [
+      "y3506_v03_20241210 2533"
+     ],
+     "dtb": "rk3326-r36s-sauce-panel1-60hz.dtb",
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_v03_20241210 2533/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "Y3506_v03_20241210",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "h",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "y3506-v03-20241104"
+   ]
+  },
+  {
+   "id": "y3506-v03-20250317",
+   "row": 35,
+   "names": {
+    "darkosre": "Y3506_V03_20250317",
+    "arkos4clone": null,
+    "plain": "R36S copy, board Y3506 V03 of 2025"
+   },
+   "family": "soysauce",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-sauce-panel4-60hz.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-sauce-panel4-60hz.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-sauce-panel4.dts"
+    ]
+   },
+   "also_try": [
+    "rk3326-r36s-sauce-panel4.dtb"
+   ],
+   "model": [
+    "Sauce R36s Panel4 60Hz",
+    "Sauce R36s Panel4"
+   ],
+   "compatible": [
+    "sauce,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "6c4265aaf8849110",
+     "n": 151,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "ff270000 20 high",
+     "pad": "35792140c71152ef",
+     "model_has": [
+      "y3506_v03_20250317"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_V03_20250317/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "Y3506_V03_20250317",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "h",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "y3506-v04-20250529-2533",
+    "y3506-v04-20250529-2537",
+    "y3506-v04-20250529-2548"
+   ]
+  },
+  {
+   "id": "y3506-v04-20250529-2533",
+   "row": 36,
+   "names": {
+    "darkosre": "Y3506_V04_20250529 2533",
+    "arkos4clone": null,
+    "plain": "R36S copy, board Y3506 V04, batch 2533"
+   },
+   "family": "soysauce",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-sauce-panel4-60hz.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-sauce-panel4-60hz.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-sauce-panel4.dts"
+    ]
+   },
+   "also_try": [
+    "rk3326-r36s-sauce-panel4.dtb"
+   ],
+   "model": [
+    "Sauce R36s Panel4 60Hz",
+    "Sauce R36s Panel4",
+    "Sauce R36s Panel5"
+   ],
+   "compatible": [
+    "sauce,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "6c4265aaf8849110",
+     "n": 151,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "ff270000 20 high",
+     "pad": "35792140c71152ef",
+     "model_has": [
+      "y3506_v04_20250529 253x panel 6"
+     ],
+     "dtb": "rk3326-r36s-sauce-panel4-60hz.dtb",
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_V04_20250529 253x Panel 6/rk3326-r36s-linux.dtb"
+    },
+    {
+     "cmds_sha": "ccc25297465fab0f",
+     "n": 21,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "ff270000 20 high",
+     "pad": "9503126922932adb",
+     "model_has": [
+      "y3506_v04_20250529 253x panel 7"
+     ],
+     "dtb": "rk3326-r36s-sauce-panel5.dtb",
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_V04_20250529 253x Panel 7/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "Y3506_V04_20250529 2533",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "h",
+   "held_out": true,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "y3506-v03-20250317",
+    "y3506-v04-20250529-2537",
+    "y3506-v04-20250529-2548"
+   ]
+  },
+  {
+   "id": "y3506-v04-20250529-2537",
+   "row": 37,
+   "names": {
+    "darkosre": "Y3506_V04_20250529 2537",
+    "arkos4clone": null,
+    "plain": "R36S copy, board Y3506 V04, batch 2537"
+   },
+   "family": "soysauce",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-sauce-panel4-60hz.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-sauce-panel4-60hz.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-sauce-panel4.dts"
+    ]
+   },
+   "also_try": [
+    "rk3326-r36s-sauce-panel4.dtb"
+   ],
+   "model": [
+    "Sauce R36s Panel4 60Hz",
+    "Sauce R36s Panel4",
+    "Sauce R36s Panel5"
+   ],
+   "compatible": [
+    "sauce,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "6c4265aaf8849110",
+     "n": 151,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "ff270000 20 high",
+     "pad": "35792140c71152ef",
+     "model_has": [
+      "y3506_v04_20250529 253x panel 6"
+     ],
+     "dtb": "rk3326-r36s-sauce-panel4-60hz.dtb",
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_V04_20250529 253x Panel 6/rk3326-r36s-linux.dtb"
+    },
+    {
+     "cmds_sha": "ccc25297465fab0f",
+     "n": 21,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "ff270000 20 high",
+     "pad": "9503126922932adb",
+     "model_has": [
+      "y3506_v04_20250529 253x panel 7"
+     ],
+     "dtb": "rk3326-r36s-sauce-panel5.dtb",
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_V04_20250529 253x Panel 7/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "Y3506_V04_20250529 2537",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "h",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "y3506-v03-20250317",
+    "y3506-v04-20250529-2533",
+    "y3506-v04-20250529-2548"
+   ]
+  },
+  {
+   "id": "y3506-v04-20250529-2548",
+   "row": 38,
+   "names": {
+    "darkosre": "Y3506_V04_20250529 2548",
+    "arkos4clone": null,
+    "plain": "R36S copy, board Y3506 V04, batch 2548"
+   },
+   "family": "soysauce",
+   "status_there": "completed",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-sauce-panel4-60hz.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-sauce-panel4-60hz.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-sauce-panel4.dts"
+    ]
+   },
+   "also_try": [
+    "rk3326-r36s-sauce-panel4.dtb"
+   ],
+   "model": [
+    "Sauce R36s Panel4 60Hz",
+    "Sauce R36s Panel4"
+   ],
+   "compatible": [
+    "sauce,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "6c4265aaf8849110",
+     "n": 151,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "ff270000 20 high",
+     "pad": "35792140c71152ef",
+     "model_has": [
+      "y3506_v04_20250529 2548"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_V04_20250529 2548/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "Y3506_V04_20250529 2548",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "h",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file",
+   "same_as": [
+    "y3506-v03-20250317",
+    "y3506-v04-20250529-2533",
+    "y3506-v04-20250529-2537"
+   ]
+  },
+  {
+   "id": "y3506-v04-20250529-2548-panel-2",
+   "row": 39,
+   "names": {
+    "darkosre": "Y3506_V04_20250529 2548 Panel 2",
+    "arkos4clone": null,
+    "plain": "R36S copy, board Y3506 V04, batch 2548, second screen"
+   },
+   "family": "soysauce",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-sauce-panel2-60hz.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-sauce-panel2-60hz.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-sauce-panel2.dts"
+    ]
+   },
+   "also_try": [
+    "rk3326-r36s-sauce-panel2.dtb"
+   ],
+   "model": [
+    "Sauce R36s Panel2 60Hz",
+    "Sauce R36s Panel2"
+   ],
+   "compatible": [
+    "sauce,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "",
+     "n": 0,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "ff270000 20 high",
+     "pad": "35792140c71152ef",
+     "model_has": [
+      "y3506_v04_20250529 2548 panel 2"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_V04_20250529 2548 Panel 2/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "Y3506_V04_20250529 2548",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": true
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "h",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "y3506-v05-20251215-2551",
+   "row": 40,
+   "names": {
+    "darkosre": "Y3506_V05_20251215 2551",
+    "arkos4clone": null,
+    "plain": "R36S copy, board Y3506 V05, batch 2551"
+   },
+   "family": "soysauce",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-sauce-panel1-60hz.dtb",
+   "dtb_source": {
+    "repo": "this repository",
+    "commit": "the commit of this table",
+    "path": "devices/r36s/rk3326-r36s-sauce-panel1-60hz.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)",
+    "made_from": [
+     "https://github.com/AveyondFly/distribution_rocknix c371e7c542ba29cfedb5ce4a8fabf618cb284c8e projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-sauce-panel1.dts"
+    ]
+   },
+   "also_try": [
+    "rk3326-r36s-sauce-panel1.dtb"
+   ],
+   "model": [
+    "Sauce R36s Panel1 60Hz",
+    "Sauce R36s Panel1"
+   ],
+   "compatible": [
+    "sauce,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "4279101a26743bae",
+     "n": 17,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "none",
+     "pad": "35792140c71152ef",
+     "model_has": [
+      "y3506_v05_20251215 2551"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_V05_20251215 2551/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "Y3506_V05_20251215 2551",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "h",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "y3506-v05-20251215-2601",
+   "row": 41,
+   "names": {
+    "darkosre": "Y3506_V05_20251215 2601",
+    "arkos4clone": null,
+    "plain": "R36S copy, board Y3506 V05, batch 2601"
+   },
+   "family": "soysauce",
+   "status_there": "Beta",
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "dtb": "rk3326-r36s-sauce-panel3.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-sauce-panel3.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "model": [
+    "Sauce R36s Panel3"
+   ],
+   "compatible": [
+    "sauce,r36s"
+   ],
+   "fingerprints": [
+    {
+     "cmds_sha": "d75a1e699e0b8877",
+     "n": 49,
+     "rst": "ff270000 16 low",
+     "en": "ff250000 18 low",
+     "mux_en": "ff040000 17 low",
+     "amp": "none",
+     "pad": "35792140c71152ef",
+     "model_has": [
+      "y3506_v05_20251215 2601"
+     ],
+     "from": "dArkOSRE-R36 3f372c85 files/BOOT/dtb/soysauce/Y3506_V05_20251215 2601/rk3326-r36s-linux.dtb"
+    }
+   ],
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "Y3506_V05_20251215 2601",
+    "shell": "R36S",
+    "notes": ""
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sound": {
+    "amp": false
+   },
+   "sticks": 2,
+   "memory_mb": null,
+   "rails": "h",
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the maker's file"
+  },
+  {
+   "id": "other-rk3128",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": null,
+    "plain": "R36S copy with the system on built-in storage"
+   },
+   "family": "other-chip",
+   "chip": "Rockchip RK3128",
+   "runs": false,
+   "why_not": "It has another main chip (Rockchip RK3128). R36 Games OS is made for the RK3326 chip.",
+   "line": null,
+   "dtb": null,
+   "tell": {
+    "notes": "Often from Temu. 4 GB inside, 512 MB memory."
+   },
+   "held_out": false,
+   "state": "unseen",
+   "seen": null
+  },
+  {
+   "id": "other-a33-ga36",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": null,
+    "plain": "R36S copy with a GA36-MB board"
+   },
+   "family": "other-chip",
+   "chip": "Allwinner A33 class",
+   "runs": false,
+   "why_not": "It has another main chip (Allwinner A33 class). R36 Games OS is made for the RK3326 chip.",
+   "line": null,
+   "dtb": null,
+   "tell": {
+    "notes": "512 MB memory."
+   },
+   "held_out": false,
+   "state": "unseen",
+   "seen": null
+  },
+  {
+   "id": "other-mt6572-ps",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": null,
+    "plain": "R36S copy with a PS202 or PS101 board"
+   },
+   "family": "other-chip",
+   "chip": "MediaTek MT6572",
+   "runs": false,
+   "why_not": "It has another main chip (MediaTek MT6572). R36 Games OS is made for the RK3326 chip.",
+   "line": null,
+   "dtb": null,
+   "tell": {
+    "notes": "Its system is locked."
+   },
+   "held_out": false,
+   "state": "unseen",
+   "seen": null
+  },
+  {
+   "id": "other-e3100-r36sx",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": null,
+    "plain": "R36SX and the \"GB350\" copies"
+   },
+   "family": "other-chip",
+   "chip": "HCSEMI E3100 class",
+   "runs": false,
+   "why_not": "It has another main chip (HCSEMI E3100 class). R36 Games OS is made for the RK3326 chip.",
+   "line": null,
+   "dtb": null,
+   "tell": {
+    "notes": "256 MB memory."
+   },
+   "held_out": false,
+   "state": "unseen",
+   "seen": null
+  },
+  {
+   "id": "other-f1c200s-plus",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": null,
+    "plain": "The fake \"R36S Plus\""
+   },
+   "family": "other-chip",
+   "chip": "Allwinner F1C200S",
+   "runs": false,
+   "why_not": "It has another main chip (Allwinner F1C200S). R36 Games OS is made for the RK3326 chip.",
+   "line": null,
+   "dtb": null,
+   "tell": {
+    "notes": "Not the real R36S Plus, which has a 4 inch screen."
+   },
+   "held_out": false,
+   "state": "unseen",
+   "seen": null
+  },
+  {
+   "id": "other-v25-r36hd",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": null,
+    "plain": "Boards printed R36S-V2.5, V2.6, V2.7, and \"R36HD\""
+   },
+   "family": "other-chip",
+   "chip": "another chip, not named by our sources",
+   "runs": false,
+   "why_not": "It has another main chip (another chip, not named by our sources). R36 Games OS is made for the RK3326 chip.",
+   "line": null,
+   "dtb": null,
+   "tell": {
+    "notes": "No community system lists them."
+   },
+   "held_out": false,
+   "state": "unseen",
+   "seen": null
+  },
+  {
+   "id": "r36s-v12-panel-2",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": "r36s-panel2",
+    "plain": "Genuine R36S, board V12, third screen"
+   },
+   "family": "genuine",
+   "status_there": null,
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "",
+    "shell": "R36S",
+    "notes": "Not a row of the 41."
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sticks": 2,
+   "memory_mb": null,
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the other firmware's file",
+   "dtb": "rk3326-gameconsole-r36s-panel2.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel2.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "rails": "b",
+   "model": [
+    "Game Console R36S Panel2"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "sound": {
+    "amp": false
+   },
+   "fingerprints": [
+    {
+     "cmds_sha": "246584d54fca436e",
+     "n": 185,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [],
+     "from": "arkos4clone 98e7982b rk3326-r36s-panel2-linux.dtb"
+    }
+   ]
+  },
+  {
+   "id": "r36s-v12-panel-3",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": "r36s-panel3",
+    "plain": "Genuine R36S, board V12, fourth screen"
+   },
+   "family": "genuine",
+   "status_there": null,
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "",
+    "shell": "R36S",
+    "notes": "Not a row of the 41."
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sticks": 2,
+   "memory_mb": null,
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the other firmware's file",
+   "dtb": "rk3326-gameconsole-r36s-panel3.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-r36s-panel3.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "rails": "b",
+   "model": [
+    "Game Console R36S Panel3"
+   ],
+   "compatible": [
+    "gameconsole,r35s"
+   ],
+   "sound": {
+    "amp": false
+   },
+   "fingerprints": [
+    {
+     "cmds_sha": "892d540bfa8629e1",
+     "n": 186,
+     "rst": "ff270000 16 low",
+     "en": "none",
+     "mux_en": "ff270000 13 low",
+     "amp": "none",
+     "pad": "854cee442fe0c96a",
+     "model_has": [],
+     "from": "arkos4clone 98e7982b rk3326-r36s-panel3-linux.dtb"
+    }
+   ]
+  },
+  {
+   "id": "k36-type1-no-amp",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": "k36",
+    "plain": "K36, and R36S copies like it without an amplifier"
+   },
+   "family": "clone",
+   "status_there": null,
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "",
+    "shell": "K36",
+    "notes": "Not a row of the 41."
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sticks": 2,
+   "memory_mb": null,
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the other firmware's file",
+   "dtb": "rk3326-gameconsole-hg36.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-gameconsole-hg36.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "rails": "c",
+   "model": [
+    "Game Console HG36"
+   ],
+   "compatible": [
+    "gameconsole,hg36"
+   ],
+   "sound": {
+    "amp": false
+   },
+   "fingerprints": [
+    {
+     "cmds_sha": "4c635a36c7ff4d46",
+     "n": 22,
+     "rst": "ff270000 15 low",
+     "en": "ff040000 13 high",
+     "mux_en": "ff260000 12 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [],
+     "from": "arkos4clone 98e7982b rk3326-k36-linux.dtb"
+    }
+   ]
+  },
+  {
+   "id": "r36s-v20-screen-3",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": "r36s-type1-panel3",
+    "plain": "R36S copy, board V20, third screen"
+   },
+   "family": "clone",
+   "status_there": null,
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "",
+    "shell": "R36S",
+    "notes": "Not a row of the 41."
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sticks": 2,
+   "memory_mb": null,
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the other firmware's file",
+   "dtb": "rk3326-r36s-type3-panel2.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type3-panel2.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "rails": "c",
+   "model": [
+    "Clone R36s Type 3 Panel2"
+   ],
+   "compatible": [
+    "v20,r36s"
+   ],
+   "sound": {
+    "amp": false
+   },
+   "fingerprints": [
+    {
+     "cmds_sha": "97c898cdf9ac2486",
+     "n": 150,
+     "rst": "ff270000 15 low",
+     "en": "ff040000 13 high",
+     "mux_en": "ff260000 12 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [],
+     "from": "arkos4clone 98e7982b rk3326-r36s-type1-panel3-linux.dtb"
+    }
+   ]
+  },
+  {
+   "id": "r36s-clone-type4",
+   "row": null,
+   "names": {
+    "darkosre": null,
+    "arkos4clone": "r36s-type1-panel4",
+    "plain": "R36S copy, type 4"
+   },
+   "family": "clone",
+   "status_there": null,
+   "chip": "RK3326",
+   "runs": true,
+   "why_not": null,
+   "line": "r36s",
+   "tell": {
+    "card_files": [],
+    "card_label": null,
+    "print": "",
+    "shell": "R36S",
+    "notes": "Not a row of the 41."
+   },
+   "screen": "640x480",
+   "wifi": false,
+   "sticks": 2,
+   "memory_mb": null,
+   "held_out": false,
+   "state": "unseen",
+   "seen": null,
+   "fit": "screen, reset pin, buttons and stick switch as in the other firmware's file",
+   "dtb": "rk3326-r36s-type4.dtb",
+   "dtb_source": {
+    "repo": "https://github.com/AveyondFly/distribution_rocknix",
+    "commit": "c371e7c542ba29cfedb5ce4a8fabf618cb284c8e",
+    "path": "projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type4.dts",
+    "licence": "GPL-2.0+ OR MIT (the SPDX line of the file)"
+   },
+   "also_try": [],
+   "rails": "c",
+   "model": [
+    "Clone R36s Type 4"
+   ],
+   "compatible": [
+    "typec,r36s"
+   ],
+   "sound": {
+    "amp": false
+   },
+   "fingerprints": [
+    {
+     "cmds_sha": "caaa6bef491beb90",
+     "n": 21,
+     "rst": "ff270000 15 low",
+     "en": "ff040000 13 high",
+     "mux_en": "ff260000 12 low",
+     "amp": "none",
+     "pad": "e0e09be2a8f9369b",
+     "model_has": [],
+     "from": "arkos4clone 98e7982b rk3326-r36s-type1-panel4-linux.dtb"
+    }
+   ]
+  }
+ ]
+}

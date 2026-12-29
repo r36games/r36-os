@@ -17,7 +17,7 @@
 #     /run/r36-cable-refused and the journal. (While the console's own 5 V is on, the OTG sense reads that 5 V, so it is not used.)
 # A role that is already right is never written again, and every change of role, refusal and of the power readings is one journal
 # line, tag r36-usb-role. This is the only writer of the role on public cards: usb-drive.sh asks with --once, never writes it.
-#   usb-role.sh            watch: udev events on power_supply, usb_role and extcon, plus a re-check every second
+#   usb-role.sh            watch: udev events on power_supply and usb_role, and a look every second whatever comes
 #   usb-role.sh --once     look once and set the role if it is wrong
 #   usb-role.sh --state    print "role=<..> vbus=<present|absent|unknown> source=<..> charger=.. otg_vbus=.. vcc_host=.. cable=.."
 # Proven offline only (build/r36s-image/test-usb-role.sh, fake sysfs); on hardware see docs/usb-role-hardware-test.md.
@@ -63,7 +63,7 @@ outside() { local own=0; WHY=
 peer() { local s c d; role_path; s=${RP%/role}; c=${s##*/}; c=${c%-role-switch}
   for d in "$SYS"/devices/platform/*"$c"/usb[0-9]*/[0-9]*-[0-9]*; do [ -e "$d" ] && return 0; done; return 1; }
 power_key() { local c=none; case "$CHG" in 1) c=online;; 0) c=offline;; esac; PK="charger=$c${CHGV:+ ($CHGV)} otg_vbus=$OTG vcc_host=$VH role=$1 otg_switch=$OS"; }
-power_line() { power_key "$1"; rd "$PWR"; [ "$RD" = "$PK" ] && return; echo "$PK" > "$PWR"; log "power: $PK"
+power_line() { power_key "$1"; local n; bare "$PK"; n=$BARE; rd "$PWR"; bare "$RD"; [ "$BARE" = "$n" ] && return; echo "$PK" > "$PWR"; log "power: $PK"
   [ "$VH" = enabled ] && [ "$1" != host ] && log "WARNING: vcc_host is on while the port is not a host (something else holds the 5 V on)"
   [ "$OS" = enabled ] && [ "$OTG" = 1 ] && [ "$1" != host ] && log "WARNING: OTG_SWITCH is on with outside VBUS on the port (back-feed)"
   [ "$OTG" = 1 ] && [ "$CHG" = 0 ] && log "note: a computer's 5 V is on the OTG port but the charger sees no input: this board charges from its DC port only"; true; }
@@ -91,24 +91,37 @@ apply() { local r cur v want now s
   if echo "$want" > "$r" 2>/dev/null; then log "role $cur -> $want ($([ "$want" = host ] && echo "Play over cable, no outside VBUS" || echo "${WHY:-not asked to be a host}"))"
   else log "could not set role $want (still $(cat "$r" 2>/dev/null))"; fi
   return 0; }
-# a look with nothing to do: the port is a device, nobody asked for a host, nothing is left from one, and the power reads as last said
+# a look with nothing to do: the port is a device, nobody asked for a host, nothing is left from one, and the power reads as last said (a charger's millivolts move all the time and are no change)
+# (26 Dec 2026) A LIGHT LOOK IN BETWEEN. The whole look asks every regulator for its name and the charger chip for its plug-in bit, 40 ms of a core every second on an Ultra, day and night. While the port is a device nobody asked anything
+# of, four small files say whether anything moved: the role, the charger, the port's own 5 V sense, vcc_host. All of them are read every second as before; the whole look follows at once when one is another, at an event, and every
+# fifth second. A host, or a request for one, always gets the whole look
+bare() { local v=${1#* (} ; BARE=$1; case "$1" in *" mV)"*) BARE="${1%% (*}${v#* mV)}";; esac; }
 quiet() { [ ! -e "$REQ" ] && [ ! -e "$SINCE" ] || return 1; role_path; [ -n "$RP" ] && rd "$RP" && [ "$RD" = device ] || return 1
-  measure; power_key device; rd "$PWR"; [ "$RD" = "$PK" ]; }
+  if [ "${1:-}" = light ] && [ $LIGHT -lt 4 ]; then LIGHT=$((LIGHT + 1)); few; [ "$FEW" = "$WAS" ] && return 0; fi
+  LIGHT=0; few; WAS=$FEW; measure; power_key device; bare "$PK"; v=$BARE; rd "$PWR"; bare "$RD"; [ "$BARE" = "$v" ]; }
+# the few files of a light look; which of the regulators is vcc_host is asked once
+LIGHT=9; WAS=; VHF=; FEW=
+few() { local f r; FEW=; [ -n "$VHF" ] || for r in "$SYS"/class/regulator/*; do rd "$r/name"; case "$RD" in vcc_host|vbus_host|vcc-host|vbus-host-regulator) VHF=$r/state;; esac; done; VHF=${VHF:--}
+  for f in "$SYS"/class/power_supply/*/online "$SYS"/class/extcon/*/state "$VHF"; do rd "$f"; FEW=$FEW$RD,; done; }
 mkdir -p "$RUN"; exec 9>"$RUN/r36-usb-role.lock"
 case "${1:-}" in
   --state) state; exit 0;;
   --once) flock 9; apply; exit 0;;
 esac
-EV=${R36_EVENTS:-udevadm monitor --udev --subsystem-match=power_supply --subsystem-match=usb_role --subsystem-match=extcon}
+# (26 Dec 2026) THE GUARD WAS BLIND WHILE A PIN FLIPPED. On an R36 Ultra on battery the port's ID pin (which end of a cable is in: nothing here uses it) flipped 28 times a second, an extcon event each time. The look waited for 0.3 s with
+# no event, which never came: a charger that went in while the console powered the cable was never seen (test-usb-role.sh, the flipping pin). Now a burst has an end whatever comes, 0.3 s, and 0.8 s when events go on and on; the first
+# event is looked at at once, as before; and extcon is not listened to: the port's own 5 V sense in it is read by the look every second, and no answer here ever waited for its event
+EV=${R36_EVENTS:-udevadm monitor --udev --subsystem-match=power_supply --subsystem-match=usb_role}
 coproc E { exec $EV; }
-flock 9; apply; flock -u 9; log "watching: $(state)"
+exec {EF}<&"${E[0]}"   # (kept open here: bash closes its own end when the source ends)
+flock 9; apply; flock -u 9; log "watching: $(state)"; BURST=0.3
 while :; do T=1   # (1 s: a host the far end never answers is dropped within PEER_WAIT + 1 s; idle it is a few reads a second)
-  if read -r -t $T line <&"${E[0]}"; then
+  HOW=light; if read -r -t $T line <&$EF; then HOW=
     # (0.3.7) while the port is a host (its own 5 V on), the first event is looked at AT ONCE, before the settle: a charger plugged in
     # then must not meet the console's boost for longer than one look (0.3.6.2: a buzz and a black screen on a plug-in while on)
     role_path; if [ -n "$RP" ] && rd "$RP" && [ "$RD" = host ]; then flock 9; apply; flock -u 9; fi
-    # a burst (a cable bounce) is one look, at the state it settles in
-    while read -r -t 0.3 line <&"${E[0]}"; do :; done
-  elif [ $? -le 128 ]; then log "event source ended"; exit 1; fi
-  quiet || { flock 9; apply; flock -u 9; }
+    # a burst (a cable bounce) is one look, at the state it settles in. One read with one end (-t is for the whole of it, and nothing here sends a 0 byte): it needs no clock, which can be set back
+    IFS= read -r -t $BURST -d '' -n 1000000 line <&$EF; BURST=0.8
+  elif [ $? -le 128 ]; then log "event source ended"; exit 1; else BURST=0.3; fi
+  quiet $HOW || { flock 9; apply; flock -u 9; }
 done

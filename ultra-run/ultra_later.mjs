@@ -7,6 +7,7 @@
 // handed over in its last moments, where before it lost nothing already written; the files this is used for are read by tools, never by a game.
 //   code(): THE CODE KEPT FOR THE NEXT START (Node's compile cache) is written by the engine on the game's own thread and cannot be handed away. It is
 //   written only when the game is not being played: see keepCode().
+import {performance, setTimeout} from './ultra_realtime.mjs';
 import {promises as P, writeFileSync, renameSync, unlinkSync} from 'node:fs';
 export function makeLater({log = () => {}, io = {write: (f, s, o) => P.writeFile(f, s, o), rename: (a, b) => P.rename(a, b), writeNow: writeFileSync, renameNow: renameSync, unlinkNow: unlinkSync}} = {}) {
   const jobs = new Map(); let over = false;

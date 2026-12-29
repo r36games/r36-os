@@ -1,5 +1,5 @@
 name: Show a game you made
-description: A game you made (with Make, an AI tool or by hand) that runs on R36 Games OS
+description: A game you made, by hand or with an AI, that runs on R36 Games OS
 labels: ["game"]
 body:
   - type: input
@@ -12,12 +12,12 @@ body:
     validations: {required: true}
   - type: dropdown
     id: made
-    attributes: {label: How it was made, options: ["r36sgames.com/make", "An AI tool", "By hand", "Mixed"]}
+    attributes: {label: How it was made, options: ["ChatGPT or Claude with the R36 Games connector", "Another AI tool", "By hand", "Mixed"]}
   - type: checkboxes
     id: tested
     attributes:
       label: Where it ran
-      options: [{label: R36S}, {label: R36 Ultra}, {label: "On a computer with ultra-run"}]
+      options: [{label: R36S}, {label: R36 Ultra}, {label: Raspberry Pi 4}, {label: "On a computer, with the player from this repo"}]
   - type: textarea
     id: notes
     attributes: {label: Controls and anything else}

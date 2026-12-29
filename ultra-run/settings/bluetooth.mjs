@@ -5,6 +5,8 @@
 // Settings > Bluetooth. Shown only while an adapter is there (/sys/class/bluetooth/hci*). On/off, Find pads (a 20 s look; pads
 // listed by name; A pairs, trusts and connects), the paired pads with battery and Forget. A connected pad becomes player 2, 3 ...
 // in every game through ultra_pad.mjs mountExtraPads. Trusted pads come back by themselves when switched on.
+import {faceKeys} from '../kit/controls/hand.mjs';
+import {setInterval, clearInterval} from '../ultra_realtime.mjs';
 import {execFile} from 'node:child_process';
 import {readdirSync, readFileSync} from 'node:fs';
 import {t} from '../lang/index.mjs';
@@ -55,7 +57,7 @@ export function section(k) {
       if (S.on === null) return [k.info(t('bt.name'), t('bt.looking'))];
       const head = [k.row(t('bt.name'), {val: () => S.on ? t('bt.on') : t('bt.off'), step: () => power(!S.on), act: () => power(!S.on)})];
       if (!S.on) return [...head, k.info(t('bt.turnon'), t('bt.turnon.why'))];
-      const found = [...S.found.values()].map(d => ({...k.action(d.name, () => pair(d)), val: () => t('bt.apair'), icon: 'pad'}));
+      const found = [...S.found.values()].map(d => ({...k.action(d.name, () => pair(d)), val: () => faceKeys(t('bt.apair')), icon: 'pad'}));
       const mine = S.paired.filter(isPad).map(d => ({...k.sub(d.name, padPage(d), () => (d.connected ? t('bt.connected') : t('bt.padoff')) + bat(d)), icon: 'pad'}));
       return [...head, ...(S.busy ? [k.info(S.busy, '')] : []),
         k.action(S.scan ? t('bt.lookingpads') : t('bt.find'), find), ...found,

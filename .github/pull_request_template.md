@@ -6,6 +6,6 @@
 
 
 - [ ] One change in this pull request
-- [ ] `make check` and `make test` pass
+- [ ] `make check` passes, and `make test` too if more than the docs changed
 - [ ] Commits are signed off (`git commit -s`)
 - [ ] Other people's work is listed in THIRD-PARTY-NOTICES.md

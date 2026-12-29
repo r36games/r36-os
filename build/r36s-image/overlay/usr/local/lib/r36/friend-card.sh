@@ -42,8 +42,8 @@ dtype() { local b=$1 t kv; t=$(cat "$SYS/block/$b/device/type" 2>/dev/null)
 slots() { local n; n=$(sed -n 's/.*"slots": *\([0-9]\).*/\1/p' "$ROOT/etc/r36/device.json" 2>/dev/null | head -1); echo "${n:-1}"; }
 # the layout of this console's card (p1, p2 from its own table): the friend card gets the same p1 and p2, and p3 to its end
 geom() { sfdisk -d "/dev/$1" 2>/dev/null | awk -F'[=,]' '$1 ~ /^\/dev\// {gsub(/ /,""); n++; print n, $2, $4}'; }
-# what goes from the games drive: every game there (folders, zips, html files) but the player's own things
-games_list() { local e; [ -d "$GAMES" ] || return 0; for e in "$GAMES"/* "$GAMES"/.r36games; do [ -e "$e" ] || continue
+# what goes from the games drive: every game there (folders, zips, html files; and .r36/big, the big files of the games on the system drive) but the player's own things
+games_list() { local e; [ -d "$GAMES" ] || return 0; for e in "$GAMES"/* "$GAMES"/.r36games "$GAMES"/.r36/big; do [ -e "$e" ] || continue
   case "${e##*/}" in Saves|Saves-old-*|Screenshots|Movies|Music|Photos|R36-REPORT*|.Trash*|"System Volume Information"|lost+found) continue ;; esac; echo "$e"; done; }
 need() { local g s2 n2 gs k; g=$(geom "$1"); read _ s2 n2 <<< "$(sed -n 2p <<< "$g")"; [ -n "$n2" ] || { echo 0; return; }
   k=$(games_list | tr '\n' '\0' | xargs -0 -r du -sk --apparent-size 2>/dev/null | awk '{s+=$1} END{print s+0}')
@@ -118,7 +118,7 @@ write_card() {
   phase copy 4 "Copying the start files"
   mkfs.vfat -F 32 -n BOOT -i $ID "$P1" >/dev/null || fail "The card could not be written: try another card"
   mount -t vfat "$P1" $W/b || fail "The card could not be opened"
-  tar -C "$BOOT" -cf - --exclude=./r36-settings.json --exclude='./R36-REPORT*' --exclude='./r36-panel-*' --exclude='./System Volume Information' . \
+  tar -C "$BOOT" -cf - --exclude=./r36-settings.json --exclude='./R36-REPORT*' --exclude='./r36-panel-*' --exclude='./r36-board*' --exclude='./System Volume Information' . \
     | tar -C $W/b -xf - --no-same-owner --no-same-permissions 2>/dev/null; [ -s $W/b/extlinux/extlinux.conf ] || fail "The start files did not copy"
   printf '{"language": "%s"}\n' "$lang" > $W/b/r36-settings.json
   # ---- p2 the system: the running system's own files (a bind mount shows / without what is mounted on it)
@@ -157,7 +157,7 @@ write_card() {
   [ "$(sfdisk --disk-id "/dev/$b" 2>/dev/null)" = "0x$ID" ] || fail "The card's table did not write"
   cmp -s <(dd if="/dev/$boot" bs=512 skip=64 count=32704 status=none) <(dd if="/dev/$b" bs=512 skip=64 count=32704 status=none) || fail "The card's bootloader did not write"
   mount -t vfat -o ro "$P1" $W/b && mount -t ext4 -o ro,noload "$P2" $W/r && mount -t vfat -o ro "$P3" $W/g && mount --bind "$ROOT" $W/src || fail "The new card could not be read back"
-  ( cd "$BOOT" && find . -type f ! -name r36-settings.json ! -name 'R36-REPORT*' ! -name 'r36-panel-*' ! -path './System Volume Information/*' -print0 | xargs -0 sha256sum ) > $W/p1.sum
+  ( cd "$BOOT" && find . -type f ! -name r36-settings.json ! -name 'R36-REPORT*' ! -name 'r36-panel-*' ! -name 'r36-board*' ! -path './System Volume Information/*' -print0 | xargs -0 sha256sum ) > $W/p1.sum
   ( cd $W/b && sha256sum -c --quiet $W/p1.sum ) > $W/p1.bad 2>&1 || { head -3 $W/p1.bad; fail "The start files read back different: try another card"; }
   grep -q "\"language\": \"$lang\"" $W/b/r36-settings.json || fail "The language did not write"
   E=$W/b/extlinux/extlinux.conf; grep -q "root=PARTUUID=$ID-02" $E && [ -s $W/b/Image ] && [ -s "$W/b$(sed -n 's/^ *FDT //p' $E | head -1 | tr -d '\r')" ] || fail "The card's start files are not complete"

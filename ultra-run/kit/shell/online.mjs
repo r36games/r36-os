@@ -11,7 +11,9 @@
 import {t} from './strings.mjs';
 import {drawFace, drawIcon, rr} from './menu-icons.mjs';
 import {LETTERS, NAMES, drawPicture, drawCode, codeToNumber, numberToCode, codeToWords} from './pictures.mjs';
-import {openSession, zoneSession, onlineNow, quickSession, betterRoom, guestName, EMOTES, nearbyRelay, listRooms} from './net.mjs';   // (13 Dec: the Ultra Net session: rejoin, emotes, the two patterns; 14 Dec: open play)
+import {openSession, zoneSession, onlineNow, quickSession, betterRoom, guestName, EMOTES, nearbyRelay, listRooms, relayHttp, consoleSession} from './net.mjs';   // (13 Dec: the Ultra Net session: rejoin, emotes, the two patterns; 14 Dec: open play)
+
+import {createServers} from './servers.mjs';
 
 export function createOnline(sh, o) {
   // Router-free (15 Dec 2026): a page served by a console on its nearby Wi-Fi or cable (net.mjs nearbyRelay) has no internet
@@ -34,20 +36,28 @@ export function createOnline(sh, o) {
   // by code is never listed. Play now joins any open game of this title or opens one; kid mode never gets Play now.
   const guest = () => { const a = acc(); return !(a.token && a.base); };
   const myName = () => { let n = ''; try { n = localStorage.getItem('ultra-guest-name') || ''; } catch (e) {} if (!/^[A-Z]{3,5} \d\d$/.test(n)) { n = guestName(); try { localStorage.setItem('ultra-guest-name', n); } catch (e) {} } return n; };
+  /** another made-up name, for the next time this player goes on (the place Player) */
+  const newName = () => { const was = myName(); let n = was; for (let i = 0; i < 20 && n === was; i++) n = guestName(); try { localStorage.setItem('ultra-guest-name', n); } catch (e) {} return n; };
   const openOpts = extra => Object.assign({url: relayUrl() || undefined, game: o.game, ver: o.ver || '1', name: myName(), max: o.maxPlayers || 4, safeNames: true}, o.dropIn ? {handover: true, hold: 90} : {}, extra);
   const kid = () => !!(sh.player && sh.player.kid) || !!(st.me && st.me.profile && st.me.profile.kind === 'kid');   // (kid mode on the console counts too, 14 Dec)
+  // WHO MAY PLAY WITH OTHERS, in this order (25 Dec 2026): the family's switch "Playing online" first, for everybody on the account; then a child with no account: nobody; then a child with one: friends only.
+  // In a browser the page's own script knows the switch (r36Online.closed, r36-inner.js). On a console Kids mode hides the Online place (ultra-shell.mjs) and holds every line (ultra_kidnet.mjs). Nobody is asked anything
+  const familyShut = () => { try { return !!(typeof window !== 'undefined' && window.r36Online && window.r36Online.closed); } catch (e) { return false; } };
+  const whyNot = () => familyShut() ? 'familyOnline' : kid() && guest() ? 'kidOnline' : '', barred = () => !!whyNot();   // (24 Dec 2026: a child with no account has no friends to be checked against, so every way into somebody's room asks this first: its letters, a link or an invitation, a game nearby. And opens none: whoever hears its letters could come in)
   const relayUrl = () => { const a = acc(); return a.relay || (st.me && st.me.relay) || null; };   // (the server says where its relay is; nothing built in)
   const say = (m) => { st.msg = m; sh.refresh(); };
   // Why it did not work, said truly (15 Dec 2026: a console with Online play switched off said "No internet"): the player's own
   // switch first, with the way to it; then whether the internet itself answers; the relay's own words (gone, full...) as they are.
   const isOff = () => { try { return !!window.ultraSettings && window.ultraSettings.get('network.online') === 'off'; } catch (e) { return false; } };
   const backTile = () => ({icon: 'back', label: t('back'), act: () => sh.back()});
-  const showOff = () => { st.msg = ''; sh.open({kind: 'tiles', title: t('onlineOff'), sub: t('turnOnline'), items: [{icon: 'settings', label: t('settings'), act: () => { sh.back(); window.ultraSettings.open('network'); }}, backTile()]}); };
+  const showOff = () => { st.msg = ''; sh.open({kind: 'tiles', form: true, title: t('onlineOff'), sub: t('turnOnline'), items: [{icon: 'settings', label: t('settings'), act: () => { sh.back(); window.ultraSettings.open('network'); }}, backTile()]}); };
+  // a web page whose own rule names no address for other players can never open a line (25 Dec 2026, Wakeburn on the web): then there is no Online there at all, rather than one that asks and fails
+  let allowed = null; const lineAllowed = () => { if (allowed !== null) return allowed; allowed = true; if (window.ULTRA) return true; try { const m = document.querySelector('meta[http-equiv="Content-Security-Policy"]'), r = m && /connect-src([^;]*)/i.exec(m.content); if (r) allowed = /(^|\s)(\*|wss?:|wss?:\/\/\S+)(\s|$)/i.test(r[1]); } catch (e) {} return allowed; };
   const internet = () => { const d = window.ultraDevice; return d && typeof d.online === 'boolean' ? d.online : navigator.onLine !== false; };   // (the device's own word; a game never calls out to look)
   async function showWhy(w = 'offline', extra = []) {
     if (w === 'offline' && isOff()) return showOff();
     if (w === 'offline' && internet()) w = 'noServer';
-    st.msg = ''; sh.open({kind: 'tiles', title: t(w), items: [...extra, backTile()]}); }
+    st.msg = ''; sh.open({kind: 'tiles', form: true, title: t(w), items: [...extra, backTile()]}); }
   const load = async () => { try { st.me = st.me || await api('GET', '/api/me'); const [f, r] = await Promise.all([api('GET', '/api/friends'), api('GET', '/api/rooms')]); st.friends = f; st.rooms = r; st.msg = ''; }
     catch (e) { st.msg = e.message === 'signin' || e.status === 401 ? t('signIn') : t('offline'); } sh.refresh(); };
 
@@ -86,16 +96,20 @@ export function createOnline(sh, o) {
   function attach(net) {
     st.net = net; st.room = net.room; st.code = net.room.code;
     net.on('room', r => { st.room = r; if (st.hostMenu && r.players.length > 1 && net.isHost) drive();   // (a friend is here: on to the track together)
-      st.waitMenu && st.waitMenu.rebuild(); sh.refresh(); });
+      if (net.pit && net.waits && net.isHost && r.state === 'lobby' && r.players.length > 1) net.launch(o.game, '');   // (the pit's local game: it waits to be found, then starts for everyone)
+      st.waitMenu && st.waitMenu.rebuild(); sh.refresh(); told('room'); });
     const begin = () => { if (net.started || st.net !== net) return; net.started = true; const players = st.room.players; st.waitMenu = st.hostMenu = null;
       if (o.dropIn && net.isHost) net.open(true);   // (a game that takes players while it runs: friends with the code, or anyone for Play now, may still arrive)
-      const go = () => o.onStart && o.onStart({net, seat: net.seat, isHost: net.isHost, players, room: st.code, quick: !!net.quick, zone: net.zone || '', keep: !!net.keep});
-      if (net.keep) go(); else sh.play(go); };   // (keep: moved to another open session while driving; nothing on the screen changes)
+      const go = () => o.onStart && o.onStart({net, seat: net.seat, isHost: net.isHost, players, room: st.code, quick: !!net.quick, zone: net.zone || '', keep: !!net.keep, pit: !!net.pit});
+      if (net.keep || net.pit) go(); else sh.play(go); };   // (keep: moved to another open session while driving; nothing on the screen changes. pit: the room starts under the pit menu, which stays up)
     net.on('launch', begin);
     if (!net.isHost && net.room.state === 'playing') setTimeout(begin, 1200);   // (arrived in a running game: the relay says launch at once; this covers a relay that did not)
     net.on('emote', (from, word) => showEmote(from, word));
-    net.on('error', why => say(t({full: 'full', update: 'update', gone: 'noGame', friends: 'notFriend'}[why] || 'offline')));
-    net.on('close', () => { if (st.net === net) { st.net = null; st.code = ''; presence(true); } }); }
+    net.on('error', why => { if (net.served) return; say(t({full: 'full', update: 'update', gone: 'noGame', friends: 'notFriend'}[why] || 'offline')); told('error', why); });
+    net.on('gone', () => { if (!net.served) told('gone'); });
+    net.on('close', () => { if (net.served) { if (SV.session === net) SV.leave(); return; } if (st.net === net) { st.net = null; st.code = ''; presence(true); told('close'); } });
+    if (net.served) begin(); }   // (a server is a running game: no waiting room)
+  const told = (what, why) => { try { o.onChange && o.onChange(what, why); } catch (e) {} };
   function showEmote(seat, word) { st.emotes[seat] = {word, until: performance.now() + 2500}; sh.refresh(); setTimeout(() => sh.refresh(), 2600); }
   function leave() { if (st.net) st.net.close(); st.net = null; st.code = ''; st.waitMenu = st.hostMenu = null; presence(true); if (sh.menu) sh.menu.back = undefined; sh.back(); }
   async function presence(now) {
@@ -113,6 +127,7 @@ export function createOnline(sh, o) {
     return url; }   // (nothing worked: the link itself, to show)
   const drive = () => { if (st.net && st.net.isHost) st.net.launch(o.game, ''); };
   async function together() {
+    if (barred()) return showWhy(whyNot());
     const m = {kind: 'tiles', title: t('playFriends'), sub: st.net ? t('linkSub') : t('starting'), back: () => leave(), get cols() { return sh.W > sh.H ? 4 : 2; }, sig: () => st.code + st.msg, items: []};
     const rebuild = () => { const on = !!st.net; m.items = [
       {icon: 'share', label: t('sendLink'), disabled: !on, act: async () => { const r = await invite(); if (!r || st.hostMenu !== m) return; if (r === 'sent') return drive(); m.sub = r === 'copied' ? t('linkCopied') : r; m.sel = 1; sh.refresh(); }},
@@ -126,6 +141,7 @@ export function createOnline(sh, o) {
     catch (e) { if (st.hostMenu === m) m.sub = t(isOff() ? 'onlineOff' : internet() ? 'noServer' : 'offline'); } finally { st.busy = false; sh.refresh(); } }
 
   async function start() {
+    if (barred()) return showWhy(whyNot());
     if (st.busy) return; if (isOff()) return showOff(); st.busy = true; say(t('starting'));
     if (guest()) { try { attach(await openSession(openOpts({op: 'host', hidden: true}))); st.msg = ''; waiting(); }
       catch (e) { await showWhy(); }
@@ -136,6 +152,8 @@ export function createOnline(sh, o) {
     catch (e) { await showWhy(e.message === 'signin' ? 'signIn' : 'offline'); }
     finally { st.busy = false; } }
   async function joinRoom(code, hostId) {
+    if (barred()) return showWhy(whyNot());
+    if (SV) return enterCode(code, hostId);
     if (st.busy) return; if (isOff()) return showOff(); if (st.net) { const n = st.net; st.net = null; st.hostMenu = null; n.close(); } st.busy = true; say(t('connecting'));
     if (guest()) { try { attach(await openSession(openOpts({op: 'join', code}))); st.msg = ''; waiting(); }
       catch (e) { if (e.message === 'gone') await showWhy('roomOver', [{icon: 'friends', label: t('playFriends'), act: () => { sh.back(); together(); }}, ...(kid() || o.quick === false ? [] : [{icon: 'go', label: t('playOnline'), act: () => { sh.back(); o.zones ? zones() : quick(); }}])]);
@@ -154,7 +172,7 @@ export function createOnline(sh, o) {
   // ---- Play now: any open game of this title, or a new one that others can find. A game that sets dropIn starts at once
   // and stays open on the relay, so others arrive while it runs. ----
   async function quick(moved) {
-    if (st.busy || kid()) return; if (isOff()) return showOff(); st.busy = true; if (!moved) say(t('looking'));
+    if (barred()) return showWhy(whyNot()); if (st.busy || kid()) return; if (isOff()) return showOff(); st.busy = true; if (!moved) say(t('looking'));
     try { const net = moved || await quickSession(openOpts({mode: 'quick'}));
       attach(net); st.msg = '';
       if (!o.dropIn) waiting();                                    // a game that needs everyone at the start: wait for a second player, then Start
@@ -178,7 +196,7 @@ export function createOnline(sh, o) {
     m.items = [...o.zones.map(z => ({icon: z.icon || 'go', label: z.label, act: () => zone(z.id)})), {icon: 'back', label: t('back'), act: () => m.back ? m.back() : sh.back()}]; st.zoneMsg = ''; sh.open(m); }
   /** into an open session. keep: the car stays where it is (the session ended, or the player moved away from somebody) */
   async function zone(id, {keep = false, not = ''} = {}) {
-    if (st.busy || kid()) return false; st.busy = true; st.zoneWant = id; if (!keep) { st.zoneMsg = t('connecting'); sh.refresh(); }
+    if (familyShut()) { showWhy(whyNot()); return false; } if (st.busy || kid()) return false; st.busy = true; st.zoneWant = id; if (!keep) { st.zoneMsg = t('connecting'); sh.refresh(); }
     try { const net = await zoneSession(openOpts({mode: id, not, max: 8})); if (st.zoneWant !== id) { net.close(); return false; }
       net.keep = keep; const old = st.net; st.net = null; if (old) old.close(); attach(net); st.msg = st.zoneMsg = '';
       if (net.isHost && net.room.state !== 'playing') net.launch(o.game, ''); return true; }
@@ -202,11 +220,12 @@ export function createOnline(sh, o) {
   function local() {
     sh.open({kind: 'tiles', title: t('localPlay'), items: [{icon: 'start', label: t('hostGame'), act: () => localHost()}, {icon: 'join', label: t('joinGame'), act: () => nearby()}, {icon: 'back', label: t('back'), act: () => sh.back()}]}); }
   async function localHost() {
+    if (barred()) return showWhy(whyNot());
     if (st.busy) return; st.busy = true; say(t('starting'));
     try { attach(await openSession(openOpts({op: 'host', hidden: true, url: localUrl}))); st.localHosting = true; st.msg = ''; waiting(); }
     catch (e) { await showWhy({limit: 'busy'}[e.message] || 'noServer'); }
     finally { st.busy = false; } }
-  async function nearJoin(r) {   // (the room's own release: this page came from the console that runs it, so they always match)
+  async function nearJoin(r) { if (barred()) return showWhy(whyNot());   // (the room's own release: this page came from the console that runs it, so they always match)
     if (st.busy) return; st.busy = true; say(t('connecting'));
     try { attach(await openSession(openOpts({op: 'join', code: r.code, ver: r.ver, url: localUrl}))); st.nearMenu = null; st.msg = ''; waiting(); }
     catch (e) { await showWhy({full: 'full', update: 'update', gone: 'noGame'}[e.message] || 'noServer'); }
@@ -214,9 +233,68 @@ export function createOnline(sh, o) {
 
   function tiles() {   // (15 Dec: two plain ones, whoever is playing)
     if (near) return [{icon: 'friends', label: t('multiplayer'), act: () => multi()}];
+    if (SV) return [{icon: 'friends', label: t('online'), act: () => servers()}];
     if (o.dropIn) return [{icon: 'friends', label: t('multiplayer'), act: () => multi()}];
     if (!guest()) return [{icon: 'friends', label: t('playFriends'), act: () => friends()}, {icon: 'join', label: t('join'), act: () => joinCode()}, {icon: 'start', label: t('startFriends'), small: true, act: () => start()}];
     return [...(kid() || o.quick === false ? [] : [{icon: 'friends', label: t('playNow'), act: () => quick()}]), {icon: 'join', label: t('join'), act: () => joinCode()}, {icon: 'start', label: t('startGame'), act: () => start()}]; }
+
+  // ---- THE SERVERS (25 Dec 2026): Online is one list and one press, the same in every game. online: {game, ver, maxPlayers, dropIn: true, servers: true}, or
+  // servers: [{id, name}] for a game with standing servers of its own (an id is fixed for good). onStart gets {net, seat, isHost, players, zone, keep}: keep is
+  // true when the player comes back onto the same server after a drop: go on where you are. onLeave() when the player is on no server any more: go on alone.
+  // onHide(seat): stop drawing that player. A child with no account is let onto none; with one, onto friends' servers only, and theirs is for friends only.
+  const SV = o.servers && !near ? createServers({standing: o.servers === true ? [{id: 'open', get name() { return t('svOpen'); }}] : o.servers, seats: o.maxPlayers || 8, game: o.game, ver: o.ver || '1', name: myName, url: () => relayUrl() || undefined,
+    why: () => isOff() ? 'off' : internet() ? '' : 'offline', may: S => familyShut() ? 'family' : !kid() ? '' : guest() ? 'kid' : S.id || (S.hosted && !S.friends) ? 'friends' : '', words: () => ({serverOf: t('svOf')}),
+    start(net, S, back) { Object.assign(net, {served: true, keep: back}); net.zone = S.id || ''; V.was = S; V.in = true; if (!back) V.on = false; st.open = !S.friends; attach(net); if (!guest()) presence(true); },
+    stop() { st.net = null; st.room = null; st.code = ''; if (!guest()) presence(true); },
+    on(what, S) { if (what === 'family') return void 0;   /* (the page's own script says that line) */ note({lost: t('svLost'), back: t('svBack', {n: S.name}), away: t('svAway'), closed: t('svClosed'), rest: t('rest'), update: t('update'), kid: t('kidOnline'), friends: t('friendsOnly')}[what] || t('noServer')); }}) : null;
+  const V = {list: null, heard: -1e9, asked: -1e9, turn: 0, newest: 0, menu: null, was: null, on: false, in: false}, OLD = 9000, fresh = () => performance.now() - V.heard < OLD;
+  /** one line: in a menu its own message, in play the game's (say) or one drawn over it for a moment */
+  const note = (s, ms = 5000) => { if (sh.menu) sh.toast(s, ms); else if (o.say) o.say(s); else if (sh.look && sh.look.line) sh.look.line(s, ms); };
+  const whyLine = w => t({off: 'onlineOff', offline: 'offline', full: 'svFull', closed: 'svClosed', gone: 'svClosed', busy: 'busy', rest: 'rest', update: 'update', signIn: 'signIn', friends: 'notFriend', kid: 'kidOnline', family: 'familyOnline'}[w] || 'noServer');
+  async function onto(run, line) { if (V.busy) return; V.busy = true; sh.toast(line, 12000); let r; try { r = await run(); } catch (e) { r = {why: 'noServer'}; } V.busy = false;
+    if (r && r.ok && sh.look && sh.look.say) sh.look.say(''); if (r && (r.ok || r.why === 'left' || r.why === 'wait')) return; note(whyLine(r && r.why)); look(true); }
+  // (a friend's own room: the host's ticket is asked for at each try, so a friend who was taken off the list does not come back on)
+  const ticket = async id => { await load(); return (await api('GET', '/api/ticket?host=' + encodeURIComponent(id))).ticket; }, mine = x => ({url: relayUrl(), game: o.game, ver: o.ver || '1', name: st.me.profile.name, hold: 90, tryMs: 8000, ...x});
+  const friendRow = r => ({key: 'f' + r.room, name: t('svOf', {n: r.host}), friends: true, enter: async () => { const pass = await ticket(r.hostId); return openSession(mine({op: 'join', code: r.room, pass})); }});
+  const own = () => ({hosted: true, friends: true, name: t('svOf', {n: (st.me && st.me.profile && st.me.profile.name) || myName()}), enter: async () => { const lock = await ticket('me'); if (!lock) throw new Error('friends'); return openSession(mine({op: 'host', max: o.maxPlayers || 8, lock, handover: true})); }});
+  const host = () => barred() ? note(t(whyNot())) : onto(() => kid() ? SV.join(own()) : SV.host(), t('svHosting'));
+  /** by its letters: a friend's link or invitation */
+  function enterCode(code, hostId) { const known = st.rooms.find(r => r.room === code); hostId = hostId || (known && known.hostId);
+    const S = hostId && !guest() ? friendRow({room: code, hostId, host: (known && known.host) || ''}) : {code, name: '', friends: !guest(), enter: async () => { if (kid()) throw new Error('friends'); return openSession(openOpts({op: 'join', code, tryMs: 8000})); }};
+    if (!known) S.name = ''; if (kid() && !hostId) return showWhy('notFriend'); return onto(() => SV.join(S), t('connecting')); }
+  const rowsNow = () => { const l = V.list, pals = st.rooms.filter(r => r.game === o.game && !guest()).map(friendRow); if (kid()) return pals;
+    return [...pals, ...(!l ? SV.standing() : fresh() ? l.rows || [] : (l.rows || SV.standing()).map(r => ({...r, n: null, who: [], more: 0})))]; };
+  const rowOf = r => ({key: r.key, label: r.name, sub: r.friends ? t('svFriend') : r.n == null ? t('svAsking') : r.who.length ? r.who.join(', ') : r.more ? t('svSecond') : t('svEmpty'), right: r.n == null ? '' : r.n + '/' + r.max, rightColor: r.n ? 'on' : 'muted', button: t('svJoin'), does: t('svJoin'), act: () => onto(() => SV.join(r), t('svJoining', {n: r.name}))});
+  function servers() {
+    const m = {kind: 'list', wide: true, title: t('online'), sub: '', items: [], sig: () => V.sig}; V.menu = m; V.list = null; V.moved = false; fill(m); sh.open(m); look(true); }
+  function fill(m) { const no = barred() ? familyShut() ? 'family' : 'kid' : isOff() ? 'off' : !internet() ? 'offline' : V.list && V.list.why, rows = no ? [] : rowsNow(), was = m.items[m.sel | 0], wasKey = was && was.key;
+    const extra = [...(sh.invited && sh.invited() && !no ? [{key: 'inv', icon: 'friends', label: t('invites') + ' (' + sh.invited() + ')', act: () => sh.invites()}] : []), ...rows.map(rowOf)];
+    m.sub = no ? whyLine(no) + (no === 'off' ? '. ' + t('turnOnline') : '') : kid() ? t(rows.length ? 'svKid' : 'svNoFriends') : '';
+    m.items = [...(no && no !== 'kid' && no !== 'family' && no !== 'off' ? [{key: 'again', icon: 'go', main: true, label: t('tryAgain'), act: () => { V.list = null; fill(m); sh.refresh(); look(true); }}] : []), ...extra,
+      ...(!guest() && !kid() && !no ? [{key: 'mine', icon: 'friends', label: t('startFriends'), act: () => onto(() => SV.join(own()), t('svHosting'))}] : []), ...(localUrl && !barred() ? [{key: 'local', icon: 'friends', label: t('localPlay'), act: () => local()}] : [])];
+    m.button = no ? undefined : {label: t('svHost'), act: host}; const at = V.moved ? m.items.findIndex(i => i.key === wasKey) : 0; m.sel = Math.max(0, at); V.sel = m.sel; if (!m.items.length) m.items = [{key: 'none', icon: 'back', label: t('back'), act: () => sh.back()}];
+    V.sig = JSON.stringify([m.sub, m.items, no]); }
+  /** the list: asked when the place opens and every 2.5 s while it is on the screen */
+  async function look(now) { const m = V.menu; if (!m || sh.menu !== m || (!now && performance.now() - V.asked < 2500)) return; V.asked = performance.now(); if (barred()) return; const n = ++V.turn;
+    const [l] = await Promise.all([kid() ? {ok: true, rows: []} : SV.list(), guest() ? null : load()]); if (n < V.newest) return; V.newest = n;
+    if (l.why === 'noServer' && V.list && V.list.ok && fresh()) return;   // (one lost question: what is shown is still fresh)
+    V.list = l; if (l.ok) V.heard = performance.now(); if (sh.menu === m) redo(m); }
+  const redo = m => { if ((m.sel | 0) !== V.sel) V.moved = true; const old = V.sig; fill(m); if (V.sig !== old) sh.refresh(); };
+  const others = () => (st.room ? st.room.players : []).filter(p => p.on !== false && !(st.net && p.seat === st.net.seat));
+  function who() { sh.open({title: t('svWho'), sub: others().length ? '' : t('svEmpty'), get items() { return [...others().map(p => ({label: p.name, ...(o.onHide ? {act: () => one(p)} : {info: true})})), {icon: 'back', label: t('back'), act: () => sh.back()}]; }}); }
+  // (no Report here: the relay writes a report into its own log and nobody reads it. The row comes with a place where a person does, 25 Dec 2026)
+  function one(p) { sh.open({title: p.name, sub: t('svHideSub'), items: [{label: t('svHide'), act: () => { o.onHide(p.seat); sh.back(); note(t('svHidden', {n: p.name})); }}, {icon: 'back', label: t('back'), act: () => sh.back()}]}); }
+  /** what the pause menu adds: on a server, or after losing one */
+  const pauseRows = () => { if (!SV) return []; const S = SV.server; if (!S) return V.was && V.on ? [{icon: 'go', label: t('svBackTo', {n: V.was.name}), act: () => { const W = V.was; sh.resume(); note(t('svJoining', {n: W.name}), 12000); SV.join(W, true).then(r => note(r.ok ? t('svBack', {n: W.name}) : whyLine(r.why))); }}] : [];
+    const phone = !!(navigator.share || navigator.clipboard) && !(typeof window !== 'undefined' && window.ULTRA);
+    return [{icon: 'friends', label: t('svWho'), act: who}, ...(st.code && !kid() && (guest() ? phone : !!sh.inviteFriend) ? [{icon: 'share', label: t('invite'), act: () => guest() ? invite().then(r => { if (r === 'copied') note(t('linkCopied')); }) : sh.inviteFriend(st.code, o.game)}] : []), {icon: 'back', label: t('svLeave'), act: () => { SV.leave(); sh.title(); }}]; };
+  const where = () => { const S = SV && SV.server; return S ? S.name + (st.room ? '   ' + (others().length + 1) + '/' + (st.room.max || o.maxPlayers || 8) : '') : ''; };
+  // the player is there: a key, a finger or a stick. Ten minutes without one gives the seat to somebody else
+  let padAt = 0; const pads = now => { if (now - padAt < 1000) return; padAt = now; try { for (const p of navigator.getGamepads() || []) if (p && (p.axes.some(v => Math.abs(v) > .4) || p.buttons.some(b => b && b.value > .3))) SV.touch(); } catch (e) {} };
+  if (SV) { try { sh.input.onKey(() => { if (sh.screen === 'play') SV.touch(); }); } catch (e) {} if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pointerdown', () => { if (sh.screen === 'play') SV.touch(); }, {capture: true, passive: true}); }
+  const tick = now => { if (V.in && !SV.server && !SV.busy) { V.in = false; if (sh.screen !== 'title') try { o.onLeave && o.onLeave(); } catch (e) {} }   // (left, or given up: the game goes on alone)
+    if (sh.screen === 'play') { if (SV.server) V.on = true; if (V.on) pads(now); } else if (sh.screen === 'title' && V.on) { V.on = false; V.was = null; SV.leave(); }
+    const m = V.menu; if (m && sh.menu === m) { if (V.list && V.list.ok && !fresh() && !V.stale) { V.stale = true; redo(m); } else if (fresh()) V.stale = false; look(); } };
 
   // ---- Play with friends: faces of friends playing this game now ----
   function friends() {
@@ -249,9 +327,9 @@ export function createOnline(sh, o) {
           if (on) { x.lineWidth = 5 * u; x.strokeStyle = sh.T.accent; x.stroke(); }
           drawPicture(x, i, cx, cy - cell * 0.08, cell * 0.62); x.font = sh.font(14); x.fillStyle = '#101116'; x.fillText(NAMES[i], cx, cy + cell * 0.32); } }};
     sh.open(m); }
-  function joinCode() { picker(t('pickFour'), code => joinRoom(code)); }
+  function joinCode() { if (barred()) return void showWhy(whyNot()); picker(t('pickFour'), code => joinRoom(code)); }
 
-  // ---- Add a friend: my 4 pictures to say or send, or type theirs. A grown-up says yes for kids. ----
+  // ---- Add a friend: my 4 pictures to say or send, or type theirs. The site says when a request waits: Request sent. ----
   async function addFriend() {
     let mine = ''; try { await load(); mine = (await api('POST', '/api/invites', {pics: true})).code; } catch (e) {}
     const m = {kind: 'tiles', title: t('yourCode'), back: undefined, head: (x, top) => { if (!mine) return top; const W = sh.W, w = Math.min(W - 40 * sh.u, 480 * sh.u);
@@ -259,8 +337,8 @@ export function createOnline(sh, o) {
       x.font = sh.font(18, 400); x.fillStyle = sh.T.dim; x.textAlign = 'center'; x.fillText(t('orNumber') + ' ' + codeToNumber(mine), W / 2, y); return y + sh.px(18) * 1.6; },
       sub: mine ? '' : (st.msg || t('offline')),
       items: [{icon: 'join', label: t('theirCode'), act: () => picker(t('theirCode'), async code => {
-          let w = 'friendAdded'; try { const r = await api('POST', '/api/invites/redeem', {code}); if (r.waiting) w = 'askGrownUp'; } catch (e) { w = 'badCode'; }
-          sh.open({kind: 'tiles', title: t(w), items: [{icon: 'go', label: t('done'), act: () => { sh.back(); sh.back(); }}]}); })},
+          let w = 'friendAdded'; try { const r = await api('POST', '/api/invites/redeem', {code}); if (r.waiting) w = 'asked'; } catch (e) { w = 'badCode'; }
+          sh.open({kind: 'tiles', form: true, title: t(w), items: [{icon: 'go', label: t('done'), act: () => { sh.back(); sh.back(); }}]}); })},
         ...(mine ? [{icon: 'share', label: t('share'), act: () => share(mine)}] : []), {icon: 'back', label: t('back'), act: () => sh.back()}]};
     sh.open(m); }
 
@@ -274,12 +352,82 @@ export function createOnline(sh, o) {
       if (who && code === st.code) { const fy = H - 110 * u, r = 26 * u; drawFace(x, who, (st.me.profile.color || '#ffb347'), W / 2 - 90 * u, fy, r, sh.T.font); x.textAlign = 'left'; x.font = sh.font(24); x.fillStyle = '#101116'; x.fillText(t('gameOf', who), W / 2 - 55 * u, fy); x.textAlign = 'center'; }
       x.font = sh.font(18, 400); x.fillStyle = '#5c636a'; x.fillText(codeToWords(code).join(' · '), W / 2, H - 30 * u); }, items: [{label: t('back'), act: () => sh.back()}]}); }
 
+  // ---- THE PIT'S DOOR (21 Dec 2026): the game's own menu (BLACKLINE's pit lane) runs the same rooms with none of this file's
+  // screens. Every call answers {ok: true} or {why}: off (the console's Online play switch), offline (the device says no
+  // internet), noServer (the relay does not answer), gone, full, update, friends, signIn, busy, rest, noLocal (nothing here can
+  // play local), noService (the console's room service did not answer), noWifi (a console on no network: its own hotspot can
+  // be started). Kid rules are the ones above: no open game, friends' rooms only, a locked room when a kid starts one.
+  const PIT_TRY = 8000;
+  const why = e => { const m = e && e.message; if (m === 'signin' || (e && e.status === 401)) return {why: 'signIn'};
+    return {why: {full: 'full', update: 'update', gone: 'gone', game: 'gone', bad: 'gone', friends: 'friends', limit: 'busy', rest: 'rest'}[m] || (isOff() ? 'off' : internet() ? 'noServer' : 'offline')}; };
+  const pre = () => isOff() ? 'off' : internet() && !near ? '' : 'offline';   // (a page a console handed out on its own Wi-Fi or cable has no internet: local only)
+  /** does the relay answer at all? asked twice, 3 s each: a closed door is known in under a second, not after every retry */
+  async function reach() { const u = relayHttp(relayUrl() || undefined) + '/rooms?game=' + encodeURIComponent(o.game);
+    for (let i = 0; i < 2; i++) { try { const r = await fetch(u, {cache: 'no-store', signal: AbortSignal.timeout(3000)}); if (r.ok) { try { await r.arrayBuffer(); } catch (e) {} return true; } } catch (e) {} if (!i) await new Promise(r => setTimeout(r, 400)); } return false; }
+  const into = (net, extra) => { Object.assign(net, {pit: true}, extra); const old = st.net; st.net = null; if (old) old.close(); attach(net); st.msg = ''; return {ok: true}; };
+  const un = () => { const u = typeof window !== 'undefined' && window.ULTRA ? window.ultraNet : null; return u && typeof u.host === 'function' && typeof u.list === 'function' ? u : null; };   // (the console's own door: its room service starts when a room is hosted through it)
+  const nearUrl = u => /^ws:\/\/(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(String(u || ''));
+  const guard = async f => { if (st.busy) return {why: 'wait'}; st.busy = true; try { return await f(); } catch (e) { return why(e); } finally { st.busy = false; } };
+  const online = async f => { const p = pre(); if (p) return {why: p}; return guard(async () => { if (!await reach()) return {why: internet() ? 'noServer' : 'offline'}; return f(); }); };
+  const pit = {
+    kid, guest, state: st, zones: () => kid() ? [] : (o.zones || []), canQuick: () => !kid() && o.quick !== false,
+    hasLocal: () => !!localUrl || !!un(), hotspot: () => st.hotspot || null,
+    /** straight into a game with whoever is on: the open session of one zone (o.zones), else the fullest open room or a new one */
+    quick: id => kid() ? Promise.resolve({why: 'friends'}) : online(async () => {
+      const net = o.zones && id ? await zoneSession(openOpts({mode: id, max: 8, tryMs: PIT_TRY})) : await quickSession(openOpts({mode: 'quick', tryMs: PIT_TRY}));
+      const r = into(net); if (net.isHost && net.room.state !== 'playing') net.launch(o.game, ''); return r; }),
+    /** a room for friends, never listed: its 4 letters are the way in. It runs at once, so the starter can drive while friends arrive */
+    host: () => barred() ? Promise.resolve({why: familyShut() ? 'family' : 'kid'}) : online(async () => { let net;
+      if (guest()) net = await openSession(openOpts({op: 'host', hidden: true, tryMs: PIT_TRY}));
+      else { await load(); const tk = await api('GET', '/api/ticket?host=me'); st.open = false;
+        net = await openSession({url: relayUrl(), op: 'host', game: o.game, ver: o.ver || '1', name: st.me.profile.name, max: o.maxPlayers || 4, lock: tk.ticket, tryMs: PIT_TRY}); }
+      const r = into(net); net.launch(o.game, ''); if (!guest()) presence(true); return r; }),
+    /** a friend's room by its 4 letters (hostId: from a friend's row, for the ticket a locked room asks for) */
+    join: (code, hostId) => barred() ? Promise.resolve({why: familyShut() ? 'family' : 'kid'}) : online(async () => { let net;
+      if (guest()) net = await openSession(openOpts({op: 'join', code, tryMs: PIT_TRY}));
+      else { await load(); let pass = ''; const known = st.rooms.find(r => r.room === code); hostId = hostId || (known && known.hostId);
+        if (hostId) pass = (await api('GET', '/api/ticket?host=' + encodeURIComponent(hostId))).ticket; else if (kid()) throw new Error('friends');
+        net = await openSession({url: relayUrl(), op: 'join', game: o.game, ver: o.ver || '1', name: st.me.profile.name, code, pass, tryMs: PIT_TRY}); }
+      return into(net); }),
+    /** friends on the account playing this game now: [{name, room, hostId}] ([] for a player with no account) */
+    friends: async () => { if (guest()) return []; await load(); return st.rooms.filter(r => r.game === o.game).map(r => ({name: r.host, room: r.room, hostId: r.hostId})); },
+    /** a local game on this console (its own room service) or, for a page a console handed out, on that console.
+     *  hotspot: true starts the console's own small Wi-Fi first, for a console that is on no network */
+    localHost: ({hotspot = false} = {}) => barred() ? Promise.resolve({why: familyShut() ? 'family' : 'kid'}) : guard(async () => { const u = un();
+      if (u) { if (!u.available && !(u.nearby && u.nearby.on)) { if (!hotspot || !u.nearby || !u.nearby.start) return {why: 'noWifi'}; const h = await u.nearby.start(); st.hotspot = {name: h.name, code: h.code, pass: h.pass}; }
+        try { await u.host({game: o.game, maxPlayers: o.maxPlayers || 4, where: 'lan'}); return into(await consoleSession(u), {waits: true, local: true}); } catch (e) { return {why: 'noService'}; } }
+      if (!localUrl) return {why: 'noLocal'};
+      try { return into(await openSession(openOpts({op: 'host', hidden: true, url: localUrl, tryMs: 4000})), {waits: true, local: true}); } catch (e) { return {why: e.message === 'limit' ? 'busy' : 'noService'}; } }),
+    /** the local games that can be joined from here: {rooms: [{code, players, max, ...}], hotspots: ['R36-...']} */
+    localRooms: async () => { const u = un();
+      try { if (u) { const all = await u.list(), rooms = all.filter(r => r.game === o.game && (r.where === 'lan' || nearUrl(r.url))).map(r => ({...r, players: typeof r.players === 'number' ? r.players : (r.players || []).length}));
+          let hotspots = []; if (!rooms.length && u.nearby && !u.nearby.on && u.nearby.scan) try { hotspots = await u.nearby.scan(); } catch (e) {}
+          return {ok: true, rooms, hotspots}; }
+        if (!localUrl) return {why: 'noLocal'};
+        return {ok: true, rooms: (await listRooms({url: localUrl, game: o.game})).map(r => ({...r, players: r.players.length})), hotspots: []}; } catch (e) { return {why: 'noService'}; } },
+    localJoin: r => barred() ? Promise.resolve({why: familyShut() ? 'family' : 'kid'}) : guard(async () => { const u = un();
+      try { if (u) { await u.join(r); return into(await consoleSession(u), {local: true}); }
+        return into(await openSession(openOpts({op: 'join', code: r.code, ver: r.ver, url: localUrl, tryMs: 4000})), {local: true}); } catch (e) { const w = why(e).why; return {why: w === 'full' || w === 'update' || w === 'gone' ? w : 'noService'}; } }),
+    /** another console's hotspot, by its name and the 4 digits on its screen */
+    hotspotJoin: (name, code) => barred() ? Promise.resolve({why: familyShut() ? 'family' : 'kid'}) : guard(async () => { const u = un(); if (!u || !u.nearby || !u.nearby.join) return {why: 'noLocal'}; try { await u.nearby.join(name, code); return {ok: true}; } catch (e) { return {why: 'gone'}; } }),
+    /** the room starts for everybody in it (its first driver only; a room made here has started already) */
+    launch() { if (st.net && st.net.isHost) st.net.launch(o.game, ''); },
+    leave() { const n = st.net; st.net = null; st.code = ''; st.room = null; if (n) n.close(); if (!guest()) presence(true);
+      if (st.hotspot) { st.hotspot = null; const u = un(); try { u && u.nearby && u.nearby.stop && Promise.resolve(u.nearby.stop()).catch(() => {}); } catch (e) {} } },
+    link, invite,
+    /** friends on the account who can be asked into this room, and the asking: -> [{id, name, playing}] | null */
+    pals: async () => { try { const f = sh.cloud && sh.cloud().friends(); return f ? await f.list() : null; } catch (e) { return null; } },
+    ask: async id => { try { const f = sh.cloud().friends(), r = await f.invite(id, sh.cloud().id, st.code); return r && r.ok ? {ok: true} : {why: (r && r.error) || 'offline'}; } catch (e) { return {why: 'offline'}; } },
+    /** Add a friend: this player's own code to say, and a friend's code to enter */
+    myCode: async () => { try { await load(); const c = (await api('POST', '/api/invites', {pics: true})).code; return {ok: true, code: c, number: codeToNumber(c)}; } catch (e) { return why(e); } },
+    redeem: async code => { try { const r = await api('POST', '/api/invites/redeem', {code}); return {ok: true, waiting: !!r.waiting}; } catch (e) { return {why: 'badCode'}; } },
+  };
   // the page that opened the game may ask to go straight into a friend's game (the face tile "Play with <friend>"): once, after the title shows
-  setTimeout(() => { const j = acc().join; if (j && j.room) { const w = window.ULTRA_ACCOUNT || (window.parent && window.parent.ULTRA_ACCOUNT); if (w) w.join = null; load().then(() => joinRoom(j.room, j.hostId)); } }, 600);
+  setTimeout(() => { const j = acc().join; if (j && j.room) { const w = window.ULTRA_ACCOUNT || (window.parent && window.parent.ULTRA_ACCOUNT); if (w) w.join = null; if (o.onJoinAsked) o.onJoinAsked(j.room, j.hostId); else load().then(() => joinRoom(j.room, j.hostId)); } }, 600);   // (a game with its own menu takes the room there)
   return {
-    available: () => true, nearby, near: () => near, friends, joinCode, start, share, invite, together, addFriend, joinRoom, quick, zones, zone, stopZone, onlineLine, tiles, guest, state: st, numberToCode,
+    available: lineAllowed, pit, nearby, near: () => near, friends, joinCode, start, share, invite, together, addFriend, joinRoom, servers: SV, serverList: SV ? servers : null, pauseRows, where, quick, zones, zone, stopZone, onlineLine, tiles, guest, name: myName, newName, state: st, numberToCode,
     /** called by the shell every frame: friends list and presence stay fresh while their screens show */
-    frame() { const now = performance.now();
+    frame() { const now = performance.now(); if (SV) tick(now);
       if (near && sh.menu && sh.menu === st.nearMenu && now - st.lastPoll > 3000) { st.lastPoll = now; nearLoad(); }
       if (sh.menu && sh.menu === st.friendsMenu && now - st.lastPoll > 4000) { st.lastPoll = now; load().then(() => { st.friendsMenu.rebuild(); sh.refresh(); }); }
       if (st.net && st.net.quick && now - st.lastBetter > 6000) { st.lastBetter = now; seekBetter(); }

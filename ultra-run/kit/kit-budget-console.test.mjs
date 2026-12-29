@@ -1,6 +1,6 @@
 // kit-budget (18 Dec): a [kit-timing] report from a console run (factory/console/) is held to the module's consoleMs,
 // a build-box run to msPerFrame. NIGHTREEL's 15 Dec console run (audio 0.158 ms, budget 0.5 on the console) read as over.
-import {test} from 'node:test'; import assert from 'node:assert'
+import '../own_tmp.mjs'; import {test} from 'node:test'; import assert from 'node:assert'
 import {mkdtempSync, mkdirSync, writeFileSync} from 'node:fs'; import {execFileSync} from 'node:child_process'
 import path from 'node:path'; import os from 'node:os'; import {fileURLToPath} from 'node:url'
 const KB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'kit-budget.mjs')

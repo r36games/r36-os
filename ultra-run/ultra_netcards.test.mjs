@@ -1,6 +1,6 @@
 // Checked-against: ultra_netcards.mjs, node:os networkInterfaces() on this computer, the files /proc/net/route and /proc/net/fib_trie as an R36 Ultra on Wi-Fi writes them. 25 Dec 2026.
 // The console's network cards without the kernel's network lock: the right answer from the plain files, the same as node's on this computer, and nobody in the runtime asks node any more.
-import {test} from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import {spawnSync} from 'node:child_process'; import {fileURLToPath} from 'node:url';
+import './own_tmp.mjs'; import {test} from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import {spawnSync} from 'node:child_process'; import {fileURLToPath} from 'node:url';
 import {networkInterfaces} from './ultra_netcards.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), T = fs.mkdtempSync(path.join(os.tmpdir(), 'netcards-')), put = (f, s) => { fs.mkdirSync(path.dirname(path.join(T, f)), {recursive: true}); fs.writeFileSync(path.join(T, f), s); };
 const TRIE = `Main:

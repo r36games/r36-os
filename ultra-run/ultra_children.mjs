@@ -3,6 +3,7 @@
 // Every helper the menu starts through run() gets its own process group, so a timeout or the watchdog ends the whole group (the
 // shell and every wpa_cli under it), never only the shell while its children carry on. The group ids sit in a shared array, so the
 // watchdog thread can end them even while the menu's own thread is stuck.
+import {setTimeout, clearTimeout} from './ultra_realtime.mjs';
 import {spawn} from 'node:child_process';
 
 const SLOTS = 32;

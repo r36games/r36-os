@@ -1,60 +1,59 @@
 // Checked-against: r36os-build overlay/usr/local/lib/r36/link.mjs (the app link: it writes /run/r36-link/ask.json {id, app_name, code,
-// until} while a computer's R36 Games app asks to pair, and waits for /run/r36-link/answer.json {id, yes}), ultra_play.mjs mountRating
-// (the card on top, keyFilters, Enter is A) and ultra-run.mjs (host). 16 Dec 2026.
+// until} while a computer's R36 Games app asks to pair, and waits for /run/r36-link/answer.json {id, yes}), ultra_ai.mjs askCard
+// (the card itself, keyFilters, Enter is A) and ultra-run.mjs (host). 16 Dec 2026.
 // TRUST THIS COMPUTER? The phone model: the first time a computer's app asks over the USB cable, every program the console runs (the
-// menu, a game, Settings) shows one card: "Trust this computer?", the computer's name and a code the app shows too. A = Yes, B = No.
-// No answer before the link's time runs out (60 s): no. After a yes the console never asks that computer again.
+// menu, a game, Settings) shows one card: "Sync with this computer?", the computer's name and a code the app shows too. A = Yes, B = No,
+// nothing to move to, and nobody's age is asked (27 Dec 2026, the owner on 0.3.13.4: A was refused because a child's player was chosen; on
+// the first 0.3.14 A meant No until one pressed left). It comes up by itself, so its first second takes no answer, nor do hands that are
+// still hitting buttons in a game: the two buttons are faint until then. The card is ultra_ai.mjs askCard, the one for every question that comes up by itself. After a yes the console never asks that computer again.
+// NOBODY ANSWERED (60 s) IS NOT A NO: answer.json why: 'none', and a line says it and what to do. The line takes no button.
 // ONE CARD PER COMPUTER (0.3.6): when several programs on one computer ask together, link.mjs puts them on one card (ask.json count,
 // codes): the card names the computer once, says how many apps, shows every code; one A trusts them all, B refuses them all.
+// A CARD NOBODY CAN SEE IS NEVER UP (26 Dec 2026): while a film has the screen, in the menu or in a game, the computer is told at once that the console is busy (answer.json why: 'busy') and asks again later. It lay unseen
+// under the film and took every button; a child's Down and A trusted the computer. Behind a game (parked) this program shows nothing either: the game's own shows the card.
+import {setInterval, clearInterval, setTimeout, clearTimeout} from './ultra_realtime.mjs';
 import {readFileSync, writeFileSync, renameSync} from 'node:fs';
 import path from 'node:path';
-import {t} from './lang/index.mjs';
-import {mayChange} from './settings/profiles.mjs';   // (a computer that is trusted may add and remove games: a grown-up's yes)
+import {t} from './lang/index.mjs'; import {askCard} from './ultra_ai.mjs';
 
+// SIGN IN AS SAM? (29 Dec 2026; ask.json signin: true, account: the name of the app's account, or app_name: the computer when the app says none). A paired computer may sign this console in, and the console asks first, here:
+// it counts down from ten and goes ahead; A is now, any other button Not now. Only in the console's own programs, never over a game, and only where somebody can see it: a dark screen, a film, an open page, a keyboard: the computer is told busy and asks again later.
 export const LINK_RUN = process.env.R36_LINK_RUN || '/run/r36-link';
 const rj = f => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 export function answer(run, id, yes, why) { const f = path.join(run, 'answer.json'); writeFileSync(f + '.new', JSON.stringify({id, yes: !!yes, why})); renameSync(f + '.new', f); }
 
 export function mountTrust(host, opt = {}) {
-  const run = opt.run || LINK_RUN, {document, screen: SC, keyFilters} = host, u = Math.min(SC.w, SC.h) / 720, FONT = 'DejaVu Sans, sans-serif', W = 620, H = 270;
-  const c = document.createElement('canvas'); c.width = Math.round(W * u); c.height = Math.round(H * u);
-  c.setAttribute('data-ultra-layer', 'trust'); c.setAttribute('data-ultra-top', '2');
-  c.setAttribute('style', 'left:' + Math.round((SC.w - c.width) / 2) + 'px;top:' + Math.round((SC.h - c.height) / 2) + 'px;width:' + c.width + 'px'); c.hidden = true; document.body.appendChild(c);
-  const x = c.getContext('2d'); x.scale(u, u);
-  let cur = null, pick = 0, done = new Set(), note = '', noteT = 0;
-  // the answer was no because a child is playing: the card itself says who to ask, in words large enough to read, for seven seconds; the keys go on to what is behind
-  const sayNote = () => { x.clearRect(0, 0, W, H); x.fillStyle = 'rgba(16,18,24,.97)'; rr(0, 0, W, H, 20); x.fill(); x.textAlign = 'center'; x.fillStyle = '#f4f1ea'; x.font = '600 24px ' + FONT; const ls = ['']; for (const w of note.split(' ')) { const l = ls[ls.length - 1], n = l ? l + ' ' + w : w; if (l && (x.measureText(n) || {}).width > W - 70) ls.push(w); else ls[ls.length - 1] = n; }
-    ls.forEach((l, i) => x.fillText(l, W / 2, H / 2 + 8 + (i - (ls.length - 1) / 2) * 34, W - 40)); c.hidden = false; shown(); clearTimeout(noteT); noteT = setTimeout(() => { note = ''; if (!cur) { c.hidden = true; shown(); } }, 7000); if (noteT.unref) noteT.unref(); };
-  const rr = (X, Y, w, h, r) => { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); };
-  const draw = () => { if (!cur) return; x.clearRect(0, 0, W, H); x.fillStyle = 'rgba(16,18,24,.97)'; rr(0, 0, W, H, 20); x.fill(); x.strokeStyle = 'rgba(255,255,255,.14)'; x.lineWidth = 1.5; rr(.75, .75, W - 1.5, H - 1.5, 20); x.stroke();
-    x.textAlign = 'center'; x.fillStyle = '#f4f1ea'; x.font = '700 26px ' + FONT; x.fillText(t('trust.ask'), W / 2, 50, W - 30);
-    x.fillStyle = '#c9cdd6'; x.font = '18px ' + FONT; x.fillText(cur.count > 1 ? t('trust.apps', {name: cur.app_name, n: cur.count}) : cur.app_name, W / 2, 84, W - 30);
-    x.fillStyle = '#9aa0ad'; x.font = '15px ' + FONT; x.fillText(cur.codes.length > 1 ? t('trust.codes', {codes: cur.codes.join('  ')}) : t('trust.code', {code: cur.code}), W / 2, 110, W - 30);
-    [t('trust.yes'), t('trust.no')].forEach((l, i) => { const bx = i ? W - 260 : 60, on = i === pick; x.fillStyle = on ? '#2f6fed' : '#262a33'; rr(bx, 134, 200, 70, 12); x.fill();
-      x.fillStyle = on ? '#fff' : '#c9cdd6'; x.font = '700 22px ' + FONT; x.fillText(l, bx + 100, 177, 190); });
-    x.fillStyle = '#6e7480'; x.font = '13px ' + FONT; x.fillText(t('trust.hint'), W / 2, H - 14, W - 20); shown(); };
-  // a program that draws only on change (the home menu, the STORE) is asked for a frame by the same two hooks the system layer uses
-  // (ultra_system.mjs redraw): the menu's own ultraSystemRedraw, and ultraNewGames.redraw, which is there only while notices run
-  const shown = () => { c.__dirty = true; for (const f of [globalThis.ultraSystemRedraw, globalThis.ultraNewGames && globalThis.ultraNewGames.redraw]) if (typeof f === 'function') try { f(); } catch {} };
-  const grownup = () => { if (opt.may) return opt.may(); const st = path.join(host.HERE || '.', 'state'); let kid = null; try { kid = (rj(process.env.ULTRA_SETTINGS || path.join(st, 'settings.json')) || {}).access.kid; } catch {} return mayChange(st, kid); };
-  const close = yes => { if (!cur) return; let why; if (yes && !grownup()) { why = 'ask_grown_up'; host.log('trust: a child is playing, not trusted'); note = t('trust.kid'); yes = false; }   // i18n-ok
-    try { answer(run, cur.id, yes, why); } catch (e) { host.log('trust: answer not written', e.message); }
-    host.log('trust: this computer', yes ? 'trusted' : 'not trusted'); done.add(cur.id); cur = null; if (note) sayNote(); else { c.hidden = true; shown(); }   // i18n-ok
-    const i = keyFilters.indexOf(filter); if (i >= 0) keyFilters.splice(i, 1); };
-  const filter = e => { if (!cur) return false; if (e.type !== 'keydown' || e.repeat) return true; const k = e.key;
-    if (/^Arrow(Left|Right)$/.test(k) || k === 'PageUp' || k === 'PageDown') { pick = 1 - pick; draw(); }   // i18n-ok
-    else if (k === 'Enter') close(pick === 0);   // i18n-ok
-    else if (k === 'Escape' || k === 'Backspace' || k === ' ') close(false);   // i18n-ok
-    return true; };
-  const tick = () => { const a = rj(path.join(run, 'ask.json')), now = Date.now();
-    if (cur && (!a || a.id !== cur.id || now > cur.until)) { cur = null; c.hidden = true; shown(); const i = keyFilters.indexOf(filter); if (i >= 0) keyFilters.splice(i, 1); }   // (answered elsewhere or timed out)
-    const view = a => ({id: String(a.id), app_name: String(a.app_name || '').slice(0, 40), code: String(a.code || ''), until: a.until,
-      codes: (Array.isArray(a.codes) && a.codes.length ? a.codes : [a.code]).slice(0, 6).map(x => String(x || '')), count: Math.max(1, +a.count || 1)});
-    if (cur && a && a.id === cur.id && (+a.count || 1) !== cur.count) { cur = view(a); draw(); host.log('trust: one card,', cur.count, 'apps of', JSON.stringify(cur.app_name)); }   // i18n-ok (another app on the same computer joined)
-    if (!cur && a && a.id && !done.has(a.id) && now < (a.until || 0)) { cur = view(a); pick = 0; note = ''; clearTimeout(noteT);
-      keyFilters.unshift(filter); c.hidden = false; draw(); host.log('trust: asked by', JSON.stringify(cur.app_name)); } };   // i18n-ok
+  const run = opt.run || LINK_RUN, {keyFilters} = host; let cur = null, card = null, line = '', lineT = null; const done = new Set();
+  // LET YOUR AI BUILD ON THIS R36? (flow 24; ask.json build: true): the same card for more than syncing, so it is a question of its own, and with Kids on a Yes asks the PIN. Why it was no goes back: no, none (nobody answered) or pin
+  const PIN = () => { const S = (host.G || globalThis).ultraSettings; if (!S || S.get('access.kid') !== 'on') return null; return new Promise(ok => { S.parent(() => {}).then(ok, () => ok(false)); }); };
+  const tell = (id, yes, why) => { try { answer(run, id, yes, why); } catch (e) { host.log('trust: answer not written', e.message); } };
+  // (one line of the console's own when it is over, connected or nobody answered: it goes by itself and takes no button)
+  const say = (key, name) => { clearTimeout(lineT); line = key; const at = host.settings && host.settings.toast ? host.settings : host.system; if (at && at.toast) at.toast(t(key, {name})); lineT = setTimeout(() => { line = ''; }, 6000); if (lineT.unref) lineT.unref(); };
+  const over = r => { const a = cur; if (!a) return; cur = null; done.add(a.id); tell(a.id, r === 'yes', r === 'yes' ? undefined : r); host.log(a.signin ? 'trust: sign in: ' + r : a.build ? 'trust: build here: ' + r : 'trust: this computer ' + (r === 'yes' ? 'trusted' : r === 'none' ? 'was not answered' : 'not trusted'));   // i18n-ok
+    if (a.signin) return; if (a.build) { if (r === 'yes' && host.ai && host.ai.began) host.ai.began(); } else if (r === 'yes') say('trust.done', a.app_name); else if (r === 'none') say('trust.none', a.app_name); };
+  const away = () => { cur = null; if (card) card.close(); };   // (nobody is told anything)
+  const words = a => (a.count > 1 ? t('trust.apps', {name: a.app_name, n: a.count}) : a.app_name) + '  \u00b7  ' + (a.codes.length > 1 ? t('trust.codes', {codes: a.codes.join('  ')}) : t('trust.code', {code: a.code})) + (a.build ? '' : '\n' + t('trust.hint'));
+  const view = a => ({id: String(a.id), app_name: String(a.app_name || '').slice(0, 40), code: String(a.code || ''), until: a.until, build: a.build === true, signin: a.signin === true, account: String(a.account || '').slice(0, 40),
+    codes: (Array.isArray(a.codes) && a.codes.length ? a.codes : [a.code]).slice(0, 6).map(x => String(x || '')), count: Math.max(1, +a.count || 1)});
+  const open = a => { cur = view(a); clearTimeout(lineT); line = ''; card = card || askCard(host, {id: 'sys-trust', quiet: opt.quiet}); host.log('trust: asked by', JSON.stringify(cur.app_name), cur.signin ? 'to sign in' : cur.build ? 'to build here' : '');   // i18n-ok
+    if (cur.signin) return card.ask({title: cur.account ? t('sign.ask', {name: cur.account}) : t('sign.with', {name: cur.app_name}), count: n => t('sign.in', {n}), yes: t('sign.now'), no: t('sign.no'), done: over});
+    card.ask({title: t(cur.build ? 'ai.let' : 'trust.ask'), text: words(cur), pin: cur.build ? opt.pin || PIN : null, done: over}); };
+  // a page of the console that is open is finished before the AI's question comes; a computer's comes at once, for its person stands there and waits
+  const busy = () => { const s = host.system, S = (host.G || globalThis).ultraSettings; return !!((s && s.isOpen && s.isOpen()) || (S && S.isOpen && S.isOpen()) || (host.keyboardOpen && host.keyboardOpen()) || (host.offWarning && host.offWarning()) || (host.starting && host.starting()) || (host.ai && host.ai.isOpen && host.ai.isOpen())); };
+  const covered = opt.covered || (() => { const G = globalThis; return host.parked ? 'parked' : (G.ultraMedia && G.ultraMedia.movieOn && G.ultraMedia.movieOn()) || (G.ultraVideo && G.ultraVideo.playing && G.ultraVideo.playing()) ? 'film' : ''; });
+  const own = () => { const c = host.cfg || {}; return !!(c.home || c.settingsApp || c.storeApp); }, dark = opt.dark || (() => { const S = (host.G || globalThis).ultraSettings; return !!(S && S.isDark && S.isDark()); });
+  const tick = () => { let a = rj(path.join(run, 'ask.json')); if (a && a.signin && !own()) a = null; const now = Date.now(), under = a && a.id ? covered() : '';
+    if (a && a.id && a.signin && !under && !cur && !done.has(a.id) && now < (a.until || 0) && (dark() || busy())) { done.add(a.id); tell(a.id, false, 'busy'); host.log('trust: nobody could see the sign-in question, the computer asks again later'); return; }   // i18n-ok
+    if (under) { if (cur) away(); if (under === 'film' && !done.has(a.id) && now < (a.until || 0)) { done.add(a.id); tell(a.id, false, 'busy'); host.log('trust: a film is on, the computer is told to ask again later'); } return; }   // i18n-ok
+    if (cur && cur.signin && dark()) return card.end('none');   /* (the screen went dark in the middle of the count: it never confirms itself where nobody can see it; the computer asks again later) */
+    if (cur && !card.asking()) { if (now >= cur.until - 1000 && (!a || a.id !== cur.id || now > cur.until)) card.end('none');   // (its time is over; the link may have put the question away a moment before)
+      else if (!a || a.id !== cur.id) away();   // (taken back)
+      else if ((+a.count || 1) !== cur.count) { cur = view(a); card.words(words(cur)); host.log('trust: one card,', cur.count, 'apps of', JSON.stringify(cur.app_name)); } }   // i18n-ok (another app on the same computer joined)
+    else if (cur && (!a || a.id !== cur.id)) away();
+    if (!cur && a && a.id && !done.has(a.id) && now < (a.until || 0) - (a.build ? 2000 : 0) && !(a.build && busy())) open(a); };
+  host.trustUp = () => !!cur; if (host.holds) host.holds.push(() => !!card && card.holds());
   host.log('trust: watching', path.join(run, 'ask.json'));   // i18n-ok
   const iv = setInterval(tick, opt.every || 400); if (iv.unref) iv.unref(); tick();
-  if (host.onFinish) host.onFinish.push(() => clearInterval(iv));
-  return {isOpen: () => !!cur, note: () => note, press: k => filter({type: 'keydown', key: k}), tick, stop: () => clearInterval(iv)};
+  const stop = () => { clearInterval(iv); clearTimeout(lineT); }; if (host.onFinish) host.onFinish.push(stop);
+  return {isOpen: () => !!cur, away: () => { if (cur) card.end('no'); }, press: k => !!card && card.press(k), tick, says: () => line, stop};
 }

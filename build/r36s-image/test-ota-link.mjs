@@ -14,7 +14,7 @@ writeFileSync(SLOTS, '2');
 writeFileSync(SLOT, `#!/bin/bash\ncase $1 in status) [ "$(cat ${SLOTS})" = 1 ] && echo '{"slots":1}' || echo '{"slots":2,"slot":"a","good":"a","try":""}';;\n write) find "$2" -type f | sed "s#^$2/##" | sort > ${WROTE}; echo "slot b written: on trial at the next start";; esac\n`, {mode: 0o755});
 writeFileSync(SYS, `#!/bin/sh\necho "$1" > ${SYSOUT}\n`, {mode: 0o755});
 const {privateKey, publicKey} = crypto.generateKeyPairSync('ed25519'), PUB = publicKey.export({format: 'der', type: 'spki'}).subarray(12).toString('hex');
-const PAD = path.join(T, 'pad'); execFileSync('mkfifo', [PAD]);   // (the pad: 24-byte input_event records)
+const PAD = path.join(T, 'pad'); writeFileSync(PAD, '');   // (the pad: 24-byte input_event records)
 const ev = (code, v) => { const b = Buffer.alloc(24); b.writeUInt16LE(1, 16); b.writeUInt16LE(code, 18); b.writeInt32LE(v, 20); return b; };
 Object.assign(process.env, {R36_PAD: PAD, R36_OS_ROOT: ROOT, R36_SLOT: SLOT, R36_SYSTEMCTL: SYS, R36_OTA_DIR: path.join(T, 'ota'), R36_PS: PS, ULTRA_OS_TRUST_KEYS: PUB, R36_RT: process.env.R36_RT || '/opt/r36'});
 const {makeOta} = await import(path.join(HERE, 'overlay/usr/local/lib/r36/ota-link.mjs'));
@@ -53,7 +53,7 @@ if (existsSync('/dev/full')) await ok('the drive fills while it arrives: said pl
   const a = await start(good, M(good)); assert.equal(a.status, 200); const {id} = await a.json(); symlinkSync('/dev/full', path.join(OTA, 'bundle.tar.zst.part'));
   const p = await fetch(B + '/v1/update/' + id, {method: 'PUT', body: good}); assert.equal(p.status, 400); assert.match((await p.json()).error, /system drive is full/);
   assert.equal((await st()).stage, 'failed'); assert.ok(!existsSync(WROTE)); assert.deepEqual(left(), []); });
-await ok('a good update: {ok, id}, receiving with its total, 409 while busy, PUT 202, onto the spare slot, ready until A is pressed (B and waiting do nothing), then the restart', async () => {
+await ok('a good update: {ok, id}, receiving with its total, 409 while busy, PUT 202, onto the spare slot, then ready: no press on the pad restarts it from here (the menu does), and the screen may go off', async () => {
   const a = await start(good, M(good)); assert.equal(a.status, 200); const j = await a.json(); assert.equal(j.ok, true); assert.match(j.id, /^[0-9a-f]{24}$/);
   let s = await st(); assert.deepEqual([s.stage, s.done, s.total, s.version, s.error], ['receiving', 0, good.length, '0.3.7', '']);
   assert.ok(existsSync(path.join(path.dirname(RUN), 'ultra-updating')), 'the screen says Updating from the first call');
@@ -62,12 +62,10 @@ await ok('a good update: {ok, id}, receiving with its total, 409 while busy, PUT
   const p = await fetch(B + '/v1/update/' + j.id, {method: 'PUT', body: good}); assert.equal(p.status, 202);
   for (let i = 0; i < 100 && (await st()).stage !== 'ready'; i++) await new Promise(z => setTimeout(z, 100));
   assert.deepEqual(readFileSync(WROTE, 'utf8').trim().split('\n'), ['etc/r36/version', 'opt/r36/hello.txt']);
-  s = await st(); assert.equal(s.stage, 'ready'); assert.equal(s.message, 'Update ready. Press A to restart'); assert.deepEqual(left(), [], 'nothing left behind');
-  await new Promise(z => setTimeout(z, 3000)); assert.ok(!existsSync(SYSOUT), 'no restart on its own');
-  writeFileSync(PAD, ev(0x130, 1)); await new Promise(z => setTimeout(z, 2500)); assert.ok(!existsSync(SYSOUT), 'B does not restart');
-  writeFileSync(PAD, Buffer.concat([ev(0x131, 0), ev(0x131, 1)]));
-  for (let i = 0; i < 100 && !existsSync(SYSOUT); i++) await new Promise(z => setTimeout(z, 100));
-  assert.equal(readFileSync(SYSOUT, 'utf8').trim(), ['re', 'boot'].join('')); s = await st(); assert.equal(s.stage, 'restarting'); assert.equal(s.version, '0.3.7'); });
+  s = await st(); assert.equal(s.stage, 'ready'); assert.match(s.message, /^Update ready\. The console restarts/); assert.deepEqual(left(), [], 'nothing left behind');
+  // (27 Dec 2026: the menu restarts, the runtime's ultra_restart_count.test.mjs. An A on the pad, in a game for one, is nothing to this service: before, it restarted the console)
+  writeFileSync(PAD, Buffer.concat([ev(0x131, 0), ev(0x131, 1)])); await new Promise(z => setTimeout(z, 3500)); assert.ok(!existsSync(SYSOUT), 'this service never restarts'); assert.ok(!existsSync(path.join(T, 'run', 'ultra-updating')), 'and holds the screen on no longer');
+  assert.equal((await start(good, M(good))).status, 409, 'a second one while it waits'); s = await st(); assert.equal(s.stage, 'ready'); assert.equal(s.version, '0.3.7'); });
 // ---- the same update from the card's R36GAMES/.r36/update (24 Dec 2026) ----
 { const BOX = path.join(T, 'box'), F = n => path.join(BOX, n), P = makeOta({RUN: path.join(T, 'run', 'r36-link-2'), log: () => {}, check: () => null, send}); mkdirSync(path.join(T, 'run', 'r36-link-2'), {recursive: true});
   const lay = (b, man, key, cut) => { mkdirSync(BOX, {recursive: true}); const s = signed(man, key); writeFileSync(F('manifest.json'), s.manifest); writeFileSync(F('manifest.json.sig'), JSON.stringify(s.sig)); writeFileSync(F('bundle.tar.zst'), cut ? b.subarray(0, cut) : b); };
@@ -79,10 +77,13 @@ await ok('a good update: {ok, id}, receiving with its total, 409 while busy, PUT
   await ok('from the card: a low battery waits and goes on by itself later', async () => { clear(); lay(good, M(good)); bat(20, 'Discharging'); await go(); assert.equal(stage().stage, 'waiting'); assert.ok(!existsSync(WROTE)); bat(80, 'Discharging'); });
   await ok('from the card: cut off in the middle three times: tried again twice, then it stops with a reason', async () => { const key = sha(good); for (const n of [1, 2]) { writeFileSync(F('status.json'), JSON.stringify({stage: 'writing', sha256: key, tries: n})); assert.ok(stage().tries === n); }
     writeFileSync(F('status.json'), JSON.stringify({stage: 'writing', sha256: key, tries: 3})); await go(); assert.equal(stage().stage, 'refused'); assert.match(stage().error, /three times/); assert.ok(!existsSync(WROTE)); });
-  await ok('from the card: a good one is written to the spare side and waits for A; the version that then runs clears its bundle; one that went back says so and is not put on again', async () => {
+  await ok('from the card: a write that fails is said with its reason and tried again by itself, not within the minute', async () => { const W = makeOta({RUN: path.join(T, 'run', 'r36-link-4'), log: () => {}, check: () => null, send}); clear(); lay(good, M(good)); const real = readFileSync(SLOT, 'utf8'); writeFileSync(SLOT, real.replace('write) ', 'write) echo "/dev/x is mounted; will not make a filesystem here!" >&2; exit 1; '));
+    try { await W.fromDrive(BOX, {again: 0}); for (let i = 0; i < 100 && stage().stage !== 'failed'; i++) await new Promise(z => setTimeout(z, 100)); } finally { writeFileSync(SLOT, real); }
+    assert.deepEqual([stage().stage, stage().tries], ['failed', 1]); assert.match(stage().error, /is mounted/); assert.ok(!existsSync(WROTE)); assert.equal(await W.fromDrive(BOX), false, 'not within the minute'); assert.equal(stage().stage, 'failed');
+    await W.fromDrive(BOX, {again: 0}); for (let i = 0; i < 100 && stage().stage !== 'ready'; i++) await new Promise(z => setTimeout(z, 100)); assert.deepEqual([stage().stage, stage().tries, stage().error], ['ready', 2, '']); assert.ok(existsSync(WROTE)); });
+  await ok('from the card: a good one is written to the spare side and waits for the restart; the version that then runs clears its bundle; one that went back says so and is not put on again', async () => {
     clear(); writeFileSync(F('status.json'), JSON.stringify({stage: 'writing', sha256: sha(good), tries: 1})); lay(good, M(good)); await go(); for (let i = 0; i < 100 && stage().stage !== 'ready'; i++) await new Promise(z => setTimeout(z, 100));
     assert.deepEqual([stage().stage, stage().tries, stage().version], ['ready', 2, '0.3.7']); assert.deepEqual(readFileSync(WROTE, 'utf8').trim().split('\n'), ['etc/r36/version', 'opt/r36/hello.txt']); assert.deepEqual(left(), []);
     const Q = makeOta({RUN: path.join(T, 'run', 'r36-link-3'), log: () => {}, check: () => null, send}); unlinkSync(WROTE); await Q.fromDrive(BOX, {again: 0}); assert.equal(stage().stage, 'wentback'); assert.match(stage().error, /did not start/); await Q.fromDrive(BOX, {again: 0}); assert.ok(!existsSync(WROTE));
     const VF = path.join(ROOT, 'etc/r36/version'), v = readFileSync(VF, 'utf8'); writeFileSync(F('status.json'), JSON.stringify({stage: 'ready', sha256: sha(good), tries: 1})); writeFileSync(VF, 'R36 Games OS for r36-ultra 0.3.7\n'); await Q.fromDrive(BOX, {again: 0}); assert.equal(stage().stage, 'installed'); assert.ok(!existsSync(F('bundle.tar.zst')), 'the room is back'); writeFileSync(VF, v); }); }
-{ const f = openSync(PAD, 'r+'); closeSync(f); }   // (a pad nobody writes to keeps its readers, and this program, waiting)
 srv.close(); console.log('OTA LINK TEST', fails ? 'FAILED (' + fails + ')' : 'PASSED'); process.exit(fails ? 1 : 0);

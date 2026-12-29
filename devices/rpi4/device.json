@@ -1,0 +1,26 @@
+{
+ "id": "rpi4",
+ "name": "Raspberry Pi 4 and 400",
+ "status": "untested",
+ "base": "rpi4",
+ "screen": "1280x720",
+ "slots": 2,
+ "clock_max_khz": 1800000,
+ "thermal_c": [
+  80,
+  85
+ ],
+ "panels": [],
+ "notes": "Raspberry Pi 4 Model B and Pi 400 (BCM2711, V3D 4.2). Started on a real Pi 4B Rev 1.5 with 4 GB, 27 Dec 2026; not yet on a 400. HDMI port nearest the power plug, 1280x720 at 60. No battery, no panel, no rumble. Smallest memory supported: not measured yet.",
+ "sound": {
+  "card": 0,
+  "codec": "vc4-hdmi",
+  "module": "vc4",
+  "controls": [],
+  "about": "HDMI sound on the same port as the picture (card vc4hdmi0); the headphone socket is card Headphones"
+ },
+ "rumble": {
+  "motor": false,
+  "about": "none on the board; a controller's own motors are the controller's"
+ }
+}

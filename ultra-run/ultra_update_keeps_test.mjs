@@ -40,7 +40,7 @@ const PLAYED = {'state/settings.json': 'newer', 'state/game-05/save.json': 'leve
 const play = R => { for (const [f, s] of Object.entries(PLAYED)) { put(R, 'opt/r36/' + f + '.new', s); fs.renameSync(path.join(R, 'opt/r36', f + '.new'), path.join(R, 'opt/r36', f)); } };
 const system = (R, v) => { const l = [...Array(8).keys()].map(i => rd(R, `ultra_${i}.mjs`)).concat(rd(R, 'games/_home/index.html'), [0, 1, 2].map(i => fs.readFileSync(path.join(R, `usr/local/lib/r36/f${i}`), 'utf8'))); return l.every(x => x === v) ? [] : ['a mixed system: ' + l.join()]; };
 const left = R => { const U = path.join(R, 'opt/r36-update'), st = path.join(U, 'stage'); return [...(fs.existsSync(st) ? fs.readdirSync(st) : []).map(x => 'left in stage: ' + x), ...fs.readdirSync(U).filter(x => /\.gone-|\.old-|^BACK|^kept/.test(x)).map(x => 'left: ' + x)]; };
-async function all(list, f, at = Math.min(8, os.cpus().length)) { const q = [...list], bad = []; await Promise.all(Array.from({length: at}, async () => { while (q.length) { const x = q.shift(), b = await f(x); if (b.length) bad.push(x + ': ' + b.slice(0, 4).join('; ')); } })); return bad; }
+async function all(list, f, at = Math.min(4, os.cpus().length)) { const q = [...list], bad = []; await Promise.all(Array.from({length: at}, async () => { while (q.length) { const x = q.shift(), b = await f(x); if (b.length) bad.push(x + ': ' + b.slice(0, 4).join('; ')); } })); return bad; }
 const stayedUp = R => { const f = path.join(R, 'opt/r36-update/PENDING.json'); if (fs.existsSync(f)) fs.unlinkSync(f); };   // (a minute at the menu: what the updater's own timer does then)
 const range = n => Array.from({length: n}, (_, i) => i + 1);
 

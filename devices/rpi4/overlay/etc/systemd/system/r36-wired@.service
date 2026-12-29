@@ -1,0 +1,11 @@
+[Unit]
+Description=R36 Games: the network cable, on a board that has a socket for one
+# (27 Dec 2026, Raspberry Pi 4: the handhelds have no socket. Started by 81-r36-wired.rules when the port is there; with no cable in it
+# waits. Beside r36-wifi@: a cable, when there is one, is the surer road than a weak Wi-Fi signal)
+BindsTo=sys-subsystem-net-devices-%i.device
+After=sys-subsystem-net-devices-%i.device
+[Service]
+ExecStartPre=/usr/sbin/ip link set %i up
+ExecStart=/usr/sbin/dhcpcd -B -4 -q %i
+Restart=on-failure
+RestartSec=5

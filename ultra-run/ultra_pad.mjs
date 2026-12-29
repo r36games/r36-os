@@ -4,17 +4,18 @@
 //
 // THE FULL PAD, only for a game whose ultra-game.json says "layout": {"type": "..."}. Every other game keeps the pad it was
 // written for. navigator.getGamepads()[0] is then one standard gamepad, the same one the web player gives:
-//   buttons 0 A, 1 B, 2 X, 3 Y (by the printed letter), 4 L1, 5 R1, 6 L2, 7 R2, 8 SELECT, 9 START, 10 L3, 12-15 D-pad;
+//   buttons 0 A bottom, 1 B right, 2 X left, 3 Y top (jobs, by place: ultra_padkind.mjs), 4 L1, 5 R1, 6 L2, 7 R2, 8 SELECT, 9 START, 10 L3, 12-15 D-pad;
 //   axes 0 left X, 1 left Y, 2 right X, 3 right Y, -1..1, down positive; pad.presses[i] counts presses, so a tap that starts
 //   and ends between two frames is never lost; pad.slack is how far this unit's sticks rest from centre.
 // Calibration: the resting point of each axis (median of the last rests) and the reach of each direction (a full push is
 // 90 % of the furthest seen three readings running), kept per device in state/pad-cal.json. No curve and no dead zone here:
 // kit/controls does both, so a round dead zone is possible.
+import {performance, setTimeout, setInterval} from './ultra_realtime.mjs';
 import {DISK, swap as swapFile} from './ultra_saves.mjs';
 import {readFileSync, writeFileSync, renameSync, mkdirSync} from 'node:fs';
 import {writeFile, rename, mkdir} from 'node:fs/promises';
 import path from 'node:path';
-import {buttonTarget} from './ultra_settings.mjs';
+import {buttonTarget} from './ultra_settings.mjs'; import {padProfile} from './ultra_padkind.mjs';
 
 export const INDEX = {A: 0, B: 1, X: 2, Y: 3, L1: 4, R1: 5, L2: 6, R2: 7, SELECT: 8, START: 9, L3: 10, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15};
 const AXES = [0, 1, 3, 4];   // evdev ABS_X, ABS_Y, ABS_RX, ABS_RY
@@ -82,8 +83,9 @@ export function mountFullPad(host, pads) {
 // standard gamepad at navigator.getGamepads()[1..], read straight from its Linux input node. The kernel drivers (hid-playstation,
 // hid-nintendo, hid-microsoft, xpad, hid-generic) already give the standard codes; only the stick ranges differ (0..255,
 // 0..65535, signed): the resting value at connect is the middle and the range is guessed from it, then widened by the travel seen.
-import {openSync, readSync, closeSync, readdirSync as rd, constants as fsK} from 'node:fs';
-const BTN = {0x130: 0, 0x131: 1, 0x134: 2, 0x133: 3, 0x136: 4, 0x137: 5, 0x138: 6, 0x139: 7, 0x13a: 8, 0x13b: 9, 0x13d: 10, 0x13e: 11, 0x220: 12, 0x221: 13, 0x222: 14, 0x223: 15, 0x13c: 16};
+import {openSync, readSync, closeSync, readdirSync as rd, constants as fsK} from 'node:fs'; import {everyOf} from './ultra_report.mjs';
+const BTN = {0x131: 0, 0x130: 1, 0x133: 2, 0x134: 3, 0x136: 4, 0x137: 5, 0x138: 6, 0x139: 7, 0x13a: 8, 0x13b: 9, 0x13d: 10, 0x13e: 11, 0x220: 12, 0x221: 13, 0x222: 14, 0x223: 15, 0x13c: 16};
+// (the four faces by job, after the pad's own profile has said which is which)
 const STICK = {0: 0, 1: 1, 3: 2, 4: 3}, TRIG = {2: 6, 5: 7};   // ABS_X Y RX RY -> axes; ABS_Z RZ -> L2 R2 as values
 /** one stick or trigger axis: first value = rest; range guessed from where it rests, widened by travel */
 export function rangeAxis() { let rest = null, lo = 0, hi = 0;
@@ -94,23 +96,24 @@ export function mountExtraPads(host, pads, own = () => null) {
   pads.extra = []; const open = new Map(), buf = Buffer.alloc(24 * 64);
   const isPadNode = d => { try { const bits = BigInt('0x' + readFileSync('/sys/class/input/' + d + '/device/capabilities/key', 'utf8').trim().split(/\s+/).map(w => w.padStart(16, '0')).join('')); return !!(bits >> 0x130n & 1n) && !!(bits >> 0x13bn & 1n); } catch { return false; } };
   const name = d => { try { return readFileSync('/sys/class/input/' + d + '/device/name', 'utf8').trim(); } catch { return 'Pad'; } };
+  const vendor = d => { try { return readFileSync('/sys/class/input/' + d + '/device/id/vendor', 'utf8').trim(); } catch { return ''; } };
   const reindex = () => { pads.extra = [...open.values()].map(o => o.pad); pads.extra.forEach((p, i) => { p.index = i + 1; }); pads.extraV = (pads.extraV || 0) + 1; };
   const look = () => { let list = []; try { list = rd('/sys/class/input').filter(d => d.startsWith('event')); } catch { return; }
     const mine = own(); let changed = false;
     for (const d of list) { if (open.has(d) || '/dev/input/' + d === mine || !isPadNode(d) || name(d) === 'r36-link-joypad') continue;   /* (the devkit's link pad is the pad's twin, read by host.pad, never a player) */ let fd; try { fd = openSync('/dev/input/' + d, fsK.O_RDONLY | fsK.O_NONBLOCK); } catch { continue; }
       const pad = {id: name(d), index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({length: 17}, () => ({pressed: false, touched: false, value: 0})), vibrationActuator: null};
-      open.set(d, {fd, pad, ax: new Map()}); changed = true; host.log && host.log('player pad ' + pad.id + ' /dev/input/' + d); }
+      open.set(d, {fd, pad, ax: new Map(), map: padProfile({name: pad.id, vendor: vendor(d)}).map}); changed = true; host.log && host.log('player pad ' + pad.id + ' /dev/input/' + d); }
     if (changed) reindex(); };
   const set = (b, v) => { b.value = v; b.pressed = b.touched = v > .5; };
   const away = () => !!(host.settings && host.settings.isOpen && host.settings.isOpen()) || !!(host.keyboardOpen && host.keyboardOpen());
   const pump = () => { const off = away();
     for (const [d, o] of open) { for (;;) { let n = 0; try { n = readSync(o.fd, buf, 0, buf.length, null); } catch (e) { if (e && e.code === 'EAGAIN') break; try { closeSync(o.fd); } catch {} open.delete(d); o.pad.connected = false; reindex(); break; } if (n < 24) break;
-        for (let i = 0; i + 24 <= n; i += 24) { const type = buf.readUInt16LE(i + 16), code = buf.readUInt16LE(i + 18), v = buf.readInt32LE(i + 20), p = o.pad;
+        for (let i = 0; i + 24 <= n; i += 24) { const type = buf.readUInt16LE(i + 16), sent = buf.readUInt16LE(i + 18), code = type === 1 && o.map[sent] || sent, v = buf.readInt32LE(i + 20), p = o.pad;
           if (type === 1 && BTN[code] !== undefined && v !== 2) set(p.buttons[BTN[code]], v ? 1 : 0);
           else if (type === 3 && (STICK[code] !== undefined || TRIG[code] !== undefined)) { let a = o.ax.get(code); if (!a) o.ax.set(code, a = rangeAxis()); a.feed(v);
             if (STICK[code] !== undefined) p.axes[STICK[code]] = a.stick(v); else set(p.buttons[TRIG[code]], a.trig(v)); }
           else if (type === 3 && (code === 0x10 || code === 0x11)) { const [neg, pos] = code === 0x10 ? [14, 15] : [12, 13]; set(p.buttons[neg], v < 0 ? 1 : 0); set(p.buttons[pos], v > 0 ? 1 : 0); }
           p.timestamp = performance.now(); } }
       if (off) { o.pad.axes.fill(0); for (const b of o.pad.buttons) set(b, 0); } } };
-  look(); setInterval(look, 2000).unref(); setInterval(pump, 10).unref();
+  look(); everyOf(host)('pads', look, 2000); setInterval(pump, 10).unref();
   return pads.extra; }

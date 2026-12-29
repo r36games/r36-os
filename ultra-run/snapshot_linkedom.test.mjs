@@ -1,7 +1,7 @@
 // Checked-against: vendor/snapshot-entry.cjs (linkedom in the node startup snapshot), ultra-run.mjs (globalThis.__r36linkedom first),
 // the OS home.sh (builds the blob on the console, checks globalThis.__r36linkedom, starts node with --snapshot-blob). 18 Dec 2026.
 //   node --test snapshot_linkedom.test.mjs
-import {test} from 'node:test';
+import './own_tmp.mjs'; import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, writeFileSync, existsSync, rmSync} from 'node:fs';
 import path from 'node:path'; import os from 'node:os'; import http from 'node:http';

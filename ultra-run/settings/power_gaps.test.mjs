@@ -4,7 +4,7 @@
 // ceilings, zone faults, input boost from the pad and what a program leaves behind on exit. Fake /sys and a fake clock only; nothing
 // here touches a console. Added beside power_settle.test.mjs without changing it.
 // Run: node --no-warnings --test ultra-run/settings/power_gaps.test.mjs
-import {test} from 'node:test'; import assert from 'node:assert/strict';
+import '../own_tmp.mjs'; import {test} from 'node:test'; import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync} from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 const F = mkdtempSync(path.join(os.tmpdir(), 'r36-heatgap-')), P = F + '/devices/system/cpu/cpufreq/policy0', G = F + '/class/devfreq/ff400000.gpu', M = F + '/class/devfreq/dmc';
 for (const d of [P, G, M, F + '/class/backlight']) mkdirSync(d, {recursive: true});

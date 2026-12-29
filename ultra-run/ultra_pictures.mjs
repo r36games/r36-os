@@ -2,7 +2,7 @@
 // name (the same, and packed pictures, which are not in this one). 20 Dec 2026, deep speed, for 0.3.10.
 // A GAME'S PICTURES COST LESS MEMORY. Each 1024x1024 picture cost about 11 MB as a game loaded: unpacked by Skia, drawn on a canvas of its own, read back, and turned over into a fourth copy, most of it where
 // Node cannot see it, and every picture at once. Two parts, each with its own switch (and both only in games: ultra-run.mjs says so):
-//  - late (OFF unless ULTRA_PICTURES_LATE=1: with let go it gave Blackline one late frame of 45 to 48 ms as driving starts, in 3 runs of 3 on an arm64 computer, 20 Dec; off until that is found): a large picture stays the small file it came as until the game sends it. Up to EARLY bytes are unpacked ahead as it loads, so a game with few pictures still has no stop at its
+//  - late (OFF unless ULTRA_PICTURES_LATE=1: with let go it gave Blackline one late frame of 45 to 48 ms as driving starts, in 3 runs of 3 on the test Pi, 20 Dec; off until that is found): a large picture stays the small file it came as until the game sends it. Up to EARLY bytes are unpacked ahead as it loads, so a game with few pictures still has no stop at its
 //    first frame. It is unpacked through a strip 64 rows high into one copy, in memory Node counts, turned over in place, and handed back the moment it has been sent. The same pixels to the last one.
 //  - let go (ULTRA_LETGO=0): a picture that has been sent lets go of Skia's unpacked copy. Should the game draw it on a 2D canvas, or send it again, it is read again from its file there and then.
 // _px, A DOOR THE RUNTIME KEEPS (20 Dec 2026). Games' kits read a picture's unpacked bytes straight from img._px to send it in strips (shell/place.mjs pictureSteps, r36-base.mjs sendTexture), and say they are done
@@ -12,6 +12,7 @@
 // ours: turned over where they stand, given back the moment they are sent, or when a newer picture comes before they were. The canvas they are read through is kept for the next. Pixels a game has looked at (_px) may still be in
 // its hands, so those are never touched again and never given back here.
 //   makePictures({NC, bytesOf, again, log, fault, late, letGo}) -> {Image, back, source, stats}
+import {setImmediate} from './ultra_realtime.mjs';
 const BIG = 65536, NONE = Buffer.alloc(0), ROWS = 64, EARLY = (+process.env.ULTRA_PICTURES_EARLY_MB || 16) * 1e6, LATE = process.env.ULTRA_PICTURES_LATE === '1';
 /** a picture's size from the first bytes of its file, [w, h], or null: then it is unpacked to find out, as before. Only plain PNG, WebP and JPEG without a note that turns it */
 export function sizeOf(b) { try { if (b.length > 32 && b.readUInt32BE(0) === 0x89504E47 && b.toString('latin1', 12, 16) === 'IHDR') return [b.readUInt32BE(16), b.readUInt32BE(20)];

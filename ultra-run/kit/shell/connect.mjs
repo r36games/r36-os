@@ -9,6 +9,7 @@
 //   c.progress(0..1)  c.trust(true | false | {over: true})  c.ok(text?)  c.fail(reason, {retry})  c.key('a'|'b') -> taken?  c.close()  c.open
 //   reason: 'password' | 'notFound' | 'noAnswer' | 'failed' | any words. Drawn only while something moves, at most 30 a second;
 //   closed, it has no layer and no timer. The trust card (ultra_trust.mjs) owns its own keys: while trust is on, key() takes none.
+import {face} from './hand.mjs';
 import {backdrop, drawRolling, REST, drawPillRow, pillsAt} from './brand/splash.mjs';
 import {BRAND, floorPx, paintRolling} from './load-card.mjs';
 
@@ -58,7 +59,7 @@ export function drawConnect(x, W, H, s, sec, words, keep = {}) {
   } else line(x, main, cx, ty, mw, big, fl, 700, s.state === 'failed' ? BRAND.text : BRAND.gold);
   if (s.state === 'failed') { const why = s.reason ? (EN['cv.why.' + s.reason] ? words('cv.why.' + s.reason) : s.reason) : '';
     if (why) line(x, why, cx, ty + big * 1.5, mw, small, fl, 500, BRAND.muted);
-    const hint = (s.retry ? 'A  ' + words('cv.retry') + '      ' : '') + 'B  ' + words('cv.back');   // i18n-ok (the button letters)
+    const hint = (s.retry ? face('bottom') + '  ' + words('cv.retry') + '      ' : '') + face('right') + '  ' + words('cv.back');
     line(x, hint, cx, H - Math.round(40 * u) - small / 2, mw, small, fl, 700, BRAND.text); }
   if (s.kind !== 'install' && s.moving()) { const P = pillsAt(W, H); drawPillRow(x, Math.round(cx - P.tot / 2), Math.round(ty + big * 1.1), P.bw, P.bh, P.gap, 0, {sweep: (sec * .7) % 1.2}); }   // (no amount known: the light runs along the pills)
   if (s.kind === 'install' && (s.state === 'installing' || s.state === 'done')) {   // (the pills, 18 Dec 2026: the one loader, left to right, forward only)

@@ -1,17 +1,19 @@
 {
- "_checked_against": "14 Dec 2026 (one layout per type; gun games: A shoots and the back right button shoots), R36 Ultra rear photo (shelf of four: R1 and L1 at the outer edges under the index fingers, R2 and L2 inside them), rear photo of two R36S shells (same shelf of four), device profiles (no stick click is comfortable), 14 Dec 2026. 15 Dec 2026, TWO COMPLETE GRIPS ('think how a user holding it would use it'): classic grip D-pad + A B X Y, stick grip sticks + back buttons; every action on both.",
+ "_checked_against": "14 Dec 2026 (one layout per type; gun games: A shoots and the back right button shoots), R36 Ultra rear photo (shelf of four: R1 and L1 at the outer edges under the index fingers, R2 and L2 inside them), rear photo of two R36S shells (same shelf of four), device profiles (no stick click is comfortable), 14 Dec 2026. 15 Dec 2026, TWO COMPLETE GRIPS ('think how a user holding it would use it'): classic grip D-pad + A B X Y, stick grip sticks + back buttons; every action on both. 28 Dec 2026, BY PLACE (the four face buttons go by their place): A, B, X and Y in this file are job names, A the bottom button, B the right, X the left, Y the top; never what is printed.",
  "version": 2,
  "rules": [
   "TWO COMPLETE GRIPS (15 Dec): every game is fully playable in either, and no action is reachable from only one grip.",
-  "Classic grip: the D-pad moves and the face buttons A B X Y do every action.",
-  "Stick grip: the left stick moves, the right stick aims, turns or moves the camera, and the back buttons do the same actions as the face buttons: A = R1 (main action, back right), B = L1 (second action, back left), X = R2, Y = L2 (the lower back pair).",
-  "Shooters: A and R1 shoot (14 Dec), then the same pairs: B/L1 jump or dodge, X/R2 reload or use, Y/L2 switch weapon, aim, alt-fire or the special. Twin-stick: pushing the right stick fires, A and R1 fire too, the D-pad moves.",
-  "Driving (as in BLACKLINE): classic grip D-pad left/right steers, A accelerates, B brakes, X e-brake, Y clutch (or drift), D-pad up boost, D-pad down look back. Stick grip: left stick steers, right stick up throttle and down brake or reverse, R1 e-brake, L1 clutch, R2 boost, L2 look back.",
+  "The four face buttons go by their place, never by a letter: the bottom one chooses and does the main action, the right one goes back, the left one is the second action, the top one the third. In code the four have job names: A is the bottom one, B the right, X the left, Y the top. What is printed there is different on each pad: B at the bottom and A on the right of an R36S and an R36 Ultra, a cross at the bottom of a PlayStation pad, A at the bottom of an Xbox pad.",
+  "A game never types a button's letter or sign into its words. It asks the shared function, which names what is on that button of the pad in the hand: import {faceWords, drawButton} from './kit/controls/hand.mjs'; faceWords('{bottom} Jump   {right} Back') for words, drawButton(ctx, 'bottom', x, y, r) for the round button.",
+  "Classic grip: the D-pad moves and the four face buttons do every action.",
+  "Stick grip: the left stick moves, the right stick aims, turns or moves the camera, and the back buttons do the same actions as the face buttons: R1 (back right) = the bottom button, L1 (back left) = the right button, R2 = the left button, L2 = the top button (the lower back pair).",
+  "Shooters: the bottom button and R1 shoot (14 Dec), then the same pairs: the right button and L1 jump or dodge, the left button and R2 reload or use, the top button and L2 switch weapon, aim, alt-fire or the special. Twin-stick: pushing the right stick fires, the bottom button and R1 fire too, the D-pad moves.",
+  "Driving (as in BLACKLINE): classic grip D-pad left/right steers, the bottom button accelerates, the right one brakes, the left one is the e-brake, the top one the clutch (or drift), D-pad up boost, D-pad down look back. Stick grip: left stick steers, right stick up throttle and down brake or reverse, R1 e-brake, L1 clutch, R2 boost, L2 look back.",
   "So a type has at most four actions in play, one per pair. A further job is a hold on the same pair, never a button of its own.",
-  "START pauses (a tap: the game gets START when it is let go). Hold START: home (held a second, the system's, in every game). A confirms and B goes back in every menu. SELECT is the map, the journal or another view (camera). SELECT + START (the old way home, kept for 0.3.6) and FN belong to the system too.",
+  "START pauses (a tap: the game gets START when it is let go). Hold START: home (held a second, the system's, in every game). The bottom button chooses and the right button goes back in every menu. SELECT is the map, the journal or another view (camera). SELECT + START (the old way home, kept for 0.3.6) and FN belong to the system too.",
   "Nothing needs a stick click (L3, R3). Where the classic grip has no right stick, the camera follows by itself.",
   "A game leaves its type's layout only in ultra-game.json layout.exceptions, with the reason.",
-  "Pinball (15 Dec): flippers L1 and R1, also B and A; plunger X or R2; Y or L2 the whole table."
+  "Pinball (28 Dec): left flipper L1 or the left button, right flipper R1 or the right button; plunger the bottom button or R2; the top button or L2 shows the whole table."
  ],
  "shared": {
   "move": [
@@ -64,7 +66,7 @@
    "required": [
     "fire"
    ],
-   "look": "right stick aims; in a twin-stick game pushing it fires as well, and A and back right fire too while the D-pad moves",
+   "look": "right stick aims; in a twin-stick game pushing it fires as well, and the bottom button and back right fire too while the D-pad moves",
    "words": {}
   },
   "drive": {
@@ -215,7 +217,7 @@
    "words": {}
   },
   "adventure": {
-   "name": "Adventure, story, cosy, farming and fishing (a working boat too: the left stick sails it, A is the tool)",
+   "name": "Adventure, story, cosy, farming and fishing (a working boat too: the left stick sails it, the bottom button is the tool)",
    "roles": {
     "act": [
      "A",
@@ -315,14 +317,14 @@
    "roles": {
     "left": [
      "L1",
-     "B"
+     "X"
     ],
     "right": [
      "R1",
-     "A"
+     "B"
     ],
     "plunger": [
-     "X",
+     "A",
      "R2"
     ],
     "view": [

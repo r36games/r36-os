@@ -34,7 +34,7 @@ static int prof, synclog; static uint64_t profNs, profCalls;
 #define MAXA 12
 typedef struct { double n; uint8_t *p; size_t len; } Slot;
 struct Fn;
-typedef struct Cmd { const struct Fn *fn; uint32_t argc, own; Slot a[MAXA]; uint8_t esz[MAXA]; int64_t r[4]; float rf[4]; char *rs; uint8_t in[64]; } Cmd;
+typedef struct Cmd { const struct Fn *fn; uint32_t argc, own; Slot a[MAXA]; uint8_t esz[MAXA]; int64_t r[4]; float rf[4]; char *rs; GLint rn; uint8_t in[64]; } Cmd;
 typedef struct Fn { const char *name; void (*body)(Cmd *); const char *sig; char ret; void (*prep)(Cmd *); } Fn;
 #define I(k) ((int32_t)(int64_t)c->a[k].n)
 #define U(k) ((uint32_t)(int64_t)c->a[k].n)
@@ -141,7 +141,11 @@ VN(renderbufferStorageMultisample, glRenderbufferStorageMultisample(U(0), I(1), 
  * is written out, where renderbufferStorageMultisample and a blit write every sample to memory and read them all back. The two functions are asked for when the
  * window opens; rttLoad() says no unless the driver names the extension too (Mesa hands out a function for any name it knows, working or not). */
 typedef void (*RbMsExt)(GLenum, GLsizei, GLenum, GLsizei, GLsizei); typedef void (*FbTexMsExt)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
-static RbMsExt rbMsExt; static FbTexMsExt fbTexMsExt; static GLint rttN[8]; static int rttNs;
+static RbMsExt rbMsExt; static FbTexMsExt fbTexMsExt; static GLuint tileTop;   /* the highest framebuffer name that has had a picture joined in the chip */
+/* (26 Dec 2026) NVIDIA's driver 580.178.04 falls over in the close (SDL_GL_DeleteContext) when a framebuffer joined this way is still there: a small program of nothing else shows it. So they are let go first, in w_close */
+static void tileNote(GLenum t) { GLint f = 0; glGetIntegerv(t == GL_READ_FRAMEBUFFER ? GL_READ_FRAMEBUFFER_BINDING : GL_DRAW_FRAMEBUFFER_BINDING, &f); if ((GLuint)f > tileTop) tileTop = (GLuint)f; }
+static void tileGone(void) { if (!tileTop) return; glBindFramebuffer(GL_FRAMEBUFFER, 0); for (GLuint i = 1; i <= tileTop; i++) glDeleteFramebuffers(1, &i); tileTop = 0; }
+static GLint rttN[8]; static int rttNs;
 /* the sample count this chip really has for the count asked. Mesa rounds a depth buffer's 2 up to the Mali-G31's 4 but leaves the colour picture's at 2, and the two together are then
  * refused (FRAMEBUFFER_INCOMPLETE_MULTISAMPLE, nothing drawn): found 23 Dec 2026 on the console's own Mesa 26.0.4. So both are rounded here, to the same count. More than the most: left for the driver to refuse. */
 static GLsizei rttCount(GLsizei s) { int best = 0; if (s <= 0) return s; for (int i = 0; i < rttNs; i++) if (rttN[i] >= s && rttN[i] > 1 && (!best || rttN[i] < best)) best = rttN[i]; return best ? best : s; }
@@ -150,7 +154,7 @@ static void rttLoad(void) { backFbo = backTex = backDepth = backRead = 0; backWa
   GLint n = 0; glGetInternalformativ(GL_RENDERBUFFER, GL_RGBA8, GL_NUM_SAMPLE_COUNTS, 1, &n); rttNs = n < 0 ? 0 : n > 8 ? 8 : n; if (rttNs) glGetInternalformativ(GL_RENDERBUFFER, GL_RGBA8, GL_SAMPLES, rttNs, rttN);
   if (r && t) { rbMsExt = r; fbTexMsExt = t; } }
 VN(renderbufferStorageMultisampleEXT, { if (rbMsExt) rbMsExt(U(0), rttCount(I(1)), U(2), I(3), I(4)); })
-VN(framebufferTexture2DMultisampleEXT, { if (fbTexMsExt) fbTexMsExt(U(0), U(1), U(2), U(3), I(4), rttCount(I(5))); })
+VN(framebufferTexture2DMultisampleEXT, { if (fbTexMsExt) { fbTexMsExt(U(0), U(1), U(2), U(3), I(4), rttCount(I(5))); tileNote(U(0)); } })
 VN(sampleCoverage, glSampleCoverage(F(0), B(1)))
 VN(scissor, glScissor(I(0), I(1), I(2), I(3)))
 VN(stencilFunc, glStencilFunc(U(0), I(1), U(2)))
@@ -240,10 +244,16 @@ VN(clearBufferuiv, { if (P(2)) glClearBufferuiv(U(0), I(1), (const GLuint *)P(2)
 VN(clearBufferfi, glClearBufferfi(U(0), I(1), F(2), I(3)))
 
 /* queries */
-VN(getInts, { GLint v[4] = {0, 0, 0, 0}; glGetIntegerv(U(0), v); for (int i = 0; i < 4; i++) c->r[i] = v[i]; })
-VN(getFloats, { GLfloat v[4] = {0, 0, 0, 0}; glGetFloatv(U(0), v); for (int i = 0; i < 4; i++) c->rf[i] = v[i]; })
+/* ANSWERS OF ANY LENGTH (27 Dec 2026). There was room for four numbers, and the driver writes one for every compressed format it knows: a page that asked for COMPRESSED_TEXTURE_FORMATS ended with SIGSEGV on a real Ultra. So the
+ * driver is asked how many first, and the room is made for that many. These three are the only such lists in GLES 3.x; every other state is at most 16 numbers (a matrix), and has room for 64.
+ * An answer 'L': r[0] numbers, in rs when it is a list, in r when it is one of the ordinary four */
+static GLint listLen(GLenum p) { GLenum k = p == 0x86A3 ? 0x86A2 : p == 0x87FF ? 0x87FE : p == 0x8DF8 ? 0x8DF9 : 0; GLint n = 0;   /* COMPRESSED_TEXTURE_, PROGRAM_BINARY_ and SHADER_BINARY_FORMATS */
+  if (!k) return -1; glGetIntegerv(k, &n); return n < 0 ? 0 : n; }
+VN(getInts, { GLint n = listLen(U(0)); c->rn = n; if (n < 0) { GLint v[64] = {0}; glGetIntegerv(U(0), v); for (int i = 0; i < 4; i++) c->r[i] = v[i]; }
+  else { GLint *v = calloc((size_t)n + 1, sizeof *v); if (n) glGetIntegerv(U(0), v); c->rs = (char *)v; } })
+VN(getFloats, { GLfloat v[64] = {0}; if (listLen(U(0)) < 0) glGetFloatv(U(0), v); for (int i = 0; i < 4; i++) c->rf[i] = v[i]; })
 VN(getString, { const char *s = (const char *)glGetString(U(0)); c->rs = strdup(s ? s : ""); })
-RV(getProgramParameter, ({ GLint v = 0; glGetProgramiv(U(0), U(1), &v); v; }))
+RV(getProgramParameter, ({ GLint v[4] = {0}; glGetProgramiv(U(0), U(1), v); v[0]; }))   /* (a compute program's group size is three numbers) */
 RV(getShaderParameter, ({ GLint v = 0; glGetShaderiv(U(0), U(1), &v); v; }))
 VN(getProgramInfoLog, { GLint n = 0; glGetProgramiv(U(0), GL_INFO_LOG_LENGTH, &n); c->rs = calloc(n + 1, 1); glGetProgramInfoLog(U(0), n, NULL, c->rs); })
 VN(getShaderInfoLog, { GLint n = 0; glGetShaderiv(U(0), GL_INFO_LOG_LENGTH, &n); c->rs = calloc(n + 1, 1); glGetShaderInfoLog(U(0), n, NULL, c->rs); })
@@ -253,7 +263,9 @@ static void active(Cmd *c, int uniform) { char *name = calloc(256, 1); GLsizei l
 VN(getActiveUniform, active(c, 1))
 VN(getActiveAttrib, active(c, 0))
 VN(getShaderPrecisionFormat, { GLint range[2] = {0, 0}; GLint prec = 0; glGetShaderPrecisionFormat(U(0), U(1), range, &prec); c->r[0] = range[0]; c->r[1] = range[1]; c->r[2] = prec; })
-RV(getActiveUniformBlockParameter, ({ GLint v = 0; glGetActiveUniformBlockiv(U(0), U(1), U(2), &v); v; }))
+/* (the uniforms IN a block are a list as well: getActiveUniformBlockIndices, as many as the block says it has) */
+RV(getActiveUniformBlockParameter, ({ GLint v = 0; if (U(2) != 0x8A43) glGetActiveUniformBlockiv(U(0), U(1), U(2), &v); v; }))
+VN(getActiveUniformBlockIndices, { GLint n = 0; glGetActiveUniformBlockiv(U(0), U(1), 0x8A42, &n); if (n < 0) n = 0; GLint *v = calloc((size_t)n + 1, sizeof *v); if (n) glGetActiveUniformBlockiv(U(0), U(1), 0x8A43, v); c->rn = n; c->rs = (char *)v; })
 
 /* ---- the canvas's own picture and the swap (bodies: they run wherever the GL context is) ---- */
 /* backbuffer(w, h, depth): the canvas's own picture. The screen itself (0) when it is screen-sized and wants no depth,
@@ -270,9 +282,10 @@ static void b_backbuffer(Cmd *c) { int w = I(0), h = I(1), depth = B(2);
   glBindTexture(GL_TEXTURE_2D, backTex); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);   /* (drawn on the screen it covers all that is behind it, showIt below) */
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, backFbo); backN = backWant;
  again:
-  if (backN) fbTexMsExt(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, backTex, 0, backN); else glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, backTex, 0);
+  if (backN) { fbTexMsExt(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, backTex, 0, backN); tileNote(GL_DRAW_FRAMEBUFFER); } else glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, backTex, 0);
   if (depth) { if (!backDepth) glGenRenderbuffers(1, &backDepth); glBindRenderbuffer(GL_RENDERBUFFER, backDepth); if (backN) rbMsExt(GL_RENDERBUFFER, backN, GL_DEPTH24_STENCIL8, w, h); else glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
     glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, backDepth); }
   else glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, 0);
@@ -280,6 +293,17 @@ static void b_backbuffer(Cmd *c) { int w = I(0), h = I(1), depth = B(2);
   if (backN) { if (!backRead) glGenFramebuffers(1, &backRead); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, backRead); glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, backTex, 0); }   /* (the joined picture to copy from: a copy out of a target with samples may not stretch) */
   glBindTexture(GL_TEXTURE_2D, tex); glBindRenderbuffer(GL_RENDERBUFFER, rb); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb); backW = w; backH = h;
   c->r[0] = backFbo; }
+/* THE FINISHED PICTURE COVERS EVERYTHING BEHIND IT (28 Dec 2026). With no desktop SDL's kmsdrm always makes a screen with an alpha channel, whatever was asked for, and what is drawn with see-through parts leaves less than 1 in it. A chip that
+ * counts it (the Raspberry Pi's) then lets the black behind show: the left 720 dots of the menu stood darker on a 1280 wide screen. So alpha is 1 at every dot before each swap; a screen without the channel needs nothing. Off on a Mali, the R36 Ultra's and the R36S's chip, whose screens never needed it; on the Raspberry Pi's (V3D) always, whole or not: there the menu was seen darker though its alpha read 1. ULTRA_OPAQUE=0 or 1: off or on, to measure.
+ * whole: the caller knows that it is 1 everywhere already (ultra_webgl2.mjs). A clear of alpha alone is no clear to a Mali: it draws the whole screen once more, 129,600 blocks of 2 x 2 at 720 x 720, in every picture (28 Dec 2026, counted on an Ultra) */
+static int opaque = -1;
+static void showIt(int whole) { GLint fb = 0; if (opaque == 1 && whole) { SDL_GL_SwapWindow(win); return; } if (opaque) { glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fb); if (fb) glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0); }
+  if (opaque < 0) { const char *e = getenv("ULTRA_OPAQUE"); GLint bits = 0; glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_BACK, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE, &bits); const char *r = (const char *)glGetString(GL_RENDERER);
+    opaque = bits > 0 && (e && *e ? *e != '0' : !(r && strstr(r, "Mali"))); if (opaque && r && strstr(r, "V3D")) opaque = 2; }
+  if (opaque == 2 || (opaque && !whole)) { GLfloat cc[4]; GLboolean cm[4], sc = glIsEnabled(GL_SCISSOR_TEST), rd = glIsEnabled(GL_RASTERIZER_DISCARD); glGetFloatv(GL_COLOR_CLEAR_VALUE, cc); glGetBooleanv(GL_COLOR_WRITEMASK, cm);
+    if (sc) glDisable(GL_SCISSOR_TEST); if (rd) glDisable(GL_RASTERIZER_DISCARD); glColorMask(0, 0, 0, 1); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+    glClearColor(cc[0], cc[1], cc[2], cc[3]); glColorMask(cm[0], cm[1], cm[2], cm[3]); if (sc) glEnable(GL_SCISSOR_TEST); if (rd) glEnable(GL_RASTERIZER_DISCARD); }
+  if (fb) glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)fb); SDL_GL_SwapWindow(win); }
 /* present(drawFb, readFb, scissorOn, swap): the canvas's picture to the screen. The caller says what was bound so it is put back.
  * swap 0: the picture is only copied (layers are drawn over it next, then swap()). */
 static void b_present(Cmd *c) {
@@ -287,8 +311,9 @@ static void b_present(Cmd *c) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, backN ? backRead : backFbo); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     glBlitFramebuffer(0, 0, backW, backH, 0, 0, scrW, scrH, GL_COLOR_BUFFER_BIT, backW == scrW && backH == scrH ? GL_NEAREST : GL_LINEAR);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, U(0)); glBindFramebuffer(GL_READ_FRAMEBUFFER, U(1)); if (B(2)) glEnable(GL_SCISSOR_TEST); }
-  if (AC < 4 || B(3)) SDL_GL_SwapWindow(win); }
-static void b_swap(Cmd *c) { (void)c; SDL_GL_SwapWindow(win); }
+  if (AC < 4 || B(3)) showIt(0); }
+/* swap(whole) */
+static void b_swap(Cmd *c) { showIt(AC > 0 && B(0)); }
 /* backtex(): the texture holding the canvas's own picture (0 when the canvas is the screen itself), so the layer pass can
  * draw it as its first quad instead of a copy followed by a second pass over the screen. */
 static void b_backtex(Cmd *c) { c->r[0] = backW ? backTex : 0; }
@@ -335,7 +360,7 @@ static atomic_ullong head, tail;                 /* handed over up to head; run 
 static atomic_int sleeping, waiters, swapsOut, quitThread;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t cvWork = PTHREAD_COND_INITIALIZER, cvDone = PTHREAD_COND_INITIALIZER;
 static uint64_t stSync, stWaitNs, stSwapWaitNs, stCmds; static atomic_ullong stBusyNs;
-static const Fn FN_SWAP = {"swap", b_swap, "", 0, NULL}, FN_PRESENT = {"present", b_present, "nnbb", 0, NULL};
+static const Fn FN_SWAP = {"swap", b_swap, "b", 0, NULL}, FN_PRESENT = {"present", b_present, "nnbb", 0, NULL};
 static inline uint64_t nowNs(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
 static void freeOwned(Cmd *c) { for (uint32_t o = c->own, k = 0; o; o >>= 1, k++) if (o & 1) free(c->a[k].p); c->own = 0; }
 static void *gmain(void *arg) { (void)arg; uint64_t t = atomic_load(&tail), busyFrom = nowNs();
@@ -365,7 +390,7 @@ static Cmd *place(void) { while (whead - atomic_load(&tail) >= RN - 1) waitFor(a
 static napi_value answer(napi_env env, Cmd *c) { napi_value r = NULL;
   switch (c->fn->ret) {
     case 'i': return mki(env, (int32_t)c->r[0]); case 'u': return mku(env, (uint32_t)c->r[0]);
-    case '4': napi_create_array_with_length(env, 4, &r); for (int i = 0; i < 4; i++) napi_set_element(env, r, i, mki(env, (int32_t)c->r[i])); return r;
+    case 'L': { const GLint *v = (const GLint *)c->rs; int n = v ? c->rn : 4; napi_create_array_with_length(env, (size_t)n, &r); for (int i = 0; i < n; i++) napi_set_element(env, r, i, mki(env, v ? v[i] : (int32_t)c->r[i])); free(c->rs); c->rs = NULL; return r; }
     case 'f': napi_create_array_with_length(env, 4, &r); for (int i = 0; i < 4; i++) napi_set_element(env, r, i, mkd(env, c->rf[i])); return r;
     case '3': napi_create_array_with_length(env, 3, &r); for (int i = 0; i < 3; i++) napi_set_element(env, r, i, mki(env, (int32_t)c->r[i])); return r;
     case 's': r = mks(env, c->rs); free(c->rs); c->rs = NULL; return r;
@@ -436,7 +461,7 @@ FN(w_poll) { napi_value r; napi_create_array(env, &r); uint32_t n = 0; SDL_Event
   return r; }
 FN(w_close) { if (threaded) { static const Fn drop = {"dropctx", b_dropctx, "", 'i', NULL}; Cmd *c = place(); c->fn = &drop; c->argc = 0; c->own = 0; uint64_t seq = ++whead; waitFor(seq, &stWaitNs);
     pthread_mutex_lock(&mu); atomic_store(&quitThread, 1); pthread_cond_signal(&cvWork); pthread_mutex_unlock(&mu); pthread_join(gthread, NULL); threaded = 0; SDL_GL_MakeCurrent(win, ctx); }
-  if (ctx) SDL_GL_DeleteContext(ctx); if (win) SDL_DestroyWindow(win); ctx = NULL; win = NULL; rbMsExt = NULL; fbTexMsExt = NULL; SDL_Quit(); return NULL; }
+  if (ctx) { tileGone(); SDL_GL_DeleteContext(ctx); } if (win) SDL_DestroyWindow(win); ctx = NULL; win = NULL; rbMsExt = NULL; fbTexMsExt = NULL; SDL_Quit(); return NULL; }
 /* tilesamples(): true when the open window's driver can join the samples in the chip */
 FN(w_tilesamples) { (void)info; napi_value r; napi_get_boolean(env, rbMsExt && fbTexMsExt, &r); return r; }
 /* glprof(): [ns inside GL calls on the game's thread, calls] since the last ask (only counted when ULTRA_GLPROF=1) */
@@ -475,8 +500,8 @@ static const Fn GLFN[] = {
   E(texImage2D, "nnnnnnnnpn", 0, prep8), E(texSubImage2D, "nnnnnnnnpn", 0, prep8), E(texImage3D, "nnnnnnnnnpn", 0, prep9), E(texSubImage3D, "nnnnnnnnnnpn", 0, prep10),
   E(compressedTexImage2D, "nnnnnnp", 0, 0), E(compressedTexSubImage2D, "nnnnnnnp", 0, 0), E(readPixels, "nnnnnnpn", 'i', prepRead), E(drawBuffers, "a", 0, 0), E(invalidateFramebuffer, "na", 0, 0),
   E(clearBufferfv, "nnp", 0, 0), E(clearBufferiv, "nnp", 0, 0), E(clearBufferuiv, "nnp", 0, 0), E(clearBufferfi, "nnnn", 0, 0),
-  E(getInts, "n", '4', 0), E(getFloats, "n", 'f', 0), E(getString, "n", 's', 0), E(getProgramParameter, "nn", 'i', 0), E(getShaderParameter, "nn", 'i', 0), E(getProgramInfoLog, "n", 's', 0),
-  E(getShaderInfoLog, "n", 's', 0), E(getActiveUniform, "nn", 'A', 0), E(getActiveAttrib, "nn", 'A', 0), E(getShaderPrecisionFormat, "nn", '3', 0), E(getActiveUniformBlockParameter, "nnn", 'i', 0) },
+  E(getInts, "n", 'L', 0), E(getFloats, "n", 'f', 0), E(getString, "n", 's', 0), E(getProgramParameter, "nn", 'i', 0), E(getShaderParameter, "nn", 'i', 0), E(getProgramInfoLog, "n", 's', 0),
+  E(getShaderInfoLog, "n", 's', 0), E(getActiveUniform, "nn", 'A', 0), E(getActiveAttrib, "nn", 'A', 0), E(getShaderPrecisionFormat, "nn", '3', 0), E(getActiveUniformBlockParameter, "nnn", 'i', 0), E(getActiveUniformBlockIndices, "nn", 'L', 0) },
   CTXFN[] = { E(backbuffer, "nnb", 'u', 0), E(backsamples, "n", 0, 0), E(backspent, "n", 0, 0), E(backtex, "", 'u', 0), E(grab, "p", 'i', 0), E(capture, "nnnnb", 0, 0) };
 FN(w_captured) { ARGS(1); uint8_t *p = NULL; size_t len = 0, e = 1; uint32_t r = 0;
   if (argc > 0 && bytes(env, a[0], &p, &len, &e)) { pthread_mutex_lock(&capMu); if (capSeq != capTaken && capOut && len >= capLen) { memcpy(p, capOut, capLen); r = capTaken = capSeq; } pthread_mutex_unlock(&capMu); }

@@ -31,8 +31,13 @@ backlight at 0) the stick lights are off, whatever a game or the player's mode a
 THE DEVICE (17 Dec 2026): /sys/class/leds/joyled comes from the kernel's r36ultra-led driver (leds-r36ultra, built in) bound to the
 tree's "r36ultra,led" node (pulse GPIO0_B3, irq GPIO0_B4: the stock firmware's udt,ledmodules, its udt_led/led_ctrl 1..10). The
 0.3.4 Ultra tree had no such node, so joyled never existed and every write here failed: build/patch-image.sh now adds it.
-Test roots: ULTRA_LEDS_ROOT (the /sys/class/leds folder), ULTRA_BAT (power_supply/battery/), ULTRA_RUN (/run), ULTRA_BACKLIGHT
-(/sys/class/backlight), ULTRA_LIGHTS_BOOT (seconds of sunset before anyone speaks, 60).
+DARK, THE DRIVER IS LET GO (26 Dec 2026): that driver says the mode again every 2 s for as long as it is there (a timer of 2 * HZ, 2.133 s on our
+kernel) and holds a core while it counts the pulses, 33 ms for "off", so a game stood still for a moment with every light out. Once
+the stick lights have been off for LET_GO seconds and the menu has been up (by then the start-up look, hardware.py, has seen the
+driver), it is unbound: its timer ends, it says "off" a last time, and the pulse file is gone. Any mode but off binds it again first.
+A console without the driver's bind files is served as before.
+Test roots: ULTRA_LEDS_DRIVER (the driver's folder), ULTRA_LEDS_ROOT (the /sys/class/leds folder), ULTRA_BAT (power_supply/battery/), ULTRA_RUN (/run), ULTRA_BACKLIGHT
+(/sys/class/backlight), ULTRA_LIGHTS_BOOT (seconds of sunset before anyone speaks, 60), ULTRA_LIGHTS_LET_GO (seconds of dark before the driver is let go, 10).
 """
 import fcntl, json, os, signal, socket, sys, time
 MODES = dict(red=1, yellow=2, green=3, cyan=4, blue=5, purple=6, white=7, heartbeat=8, rainbow=9, off=0)
@@ -40,6 +45,7 @@ SUNSET, SUNSET_STEP, GAP, IDLE, IDLE_AFTER = ('purple', 'red', 'yellow', 'red'),
 BOOT = ('purple', 'red', 'yellow', 'cyan', 'blue')   # (the loader pills by stage, ultra-splash.c col[5])
 LEDS = os.environ.get('ULTRA_LEDS_ROOT', '/sys/class/leds')
 DEV = LEDS + '/joyled/pulse'
+DRV, NODE, LET_GO = os.environ.get('ULTRA_LEDS_DRIVER', '/sys/bus/platform/drivers/r36ultra-led'), 'joyleds', float(os.environ.get('ULTRA_LIGHTS_LET_GO', 10))   # (the node both Ultra board files have)
 ST = {c: '%s/%s/brightness' % (LEDS, n) for c, n in (('r', 'red:charging'), ('g', 'green:status'), ('b', 'blue:status'))}
 MODE_FILE, BAT = os.environ.get('ULTRA_LIGHTS_FILE', '/var/lib/ultra-lights-mode'), os.environ.get('ULTRA_BAT', '/sys/class/power_supply/battery/')
 SETTINGS = os.environ.get('ULTRA_SETTINGS', '/opt/ultra-run/state/settings.json')
@@ -95,8 +101,11 @@ def status():
 shownst = {}
 def put(c, v):
     if shownst.get(c) != v and wr(ST[c], '1' if v else '0'): shownst[c] = v
-def show_status(state, on):
+# ASLEEP IS SHOWN BY THE BLUE LIGHT beside the red charge light (28 Dec 2026, the owner), whatever the player's lights are set to: it says something about the console, it is no decoration. Steady: these three lights are on or off to the kernel
+# (max 1), so a fade would be this program switching it hundreds of times a second, and that is measured first. Charging, full and low keep their own light beside it; an update and our own tests use blue themselves
+def show_status(state, on, asleep=False):
     want = {'agent': (0, 0, on), 'update': (0, on, not on), 'low': (on, 0, 0), 'charging': (1, 0, 0), 'full': (0, 1, 0), 'multiplayer': (0, on, 0)}.get(state, (0, 0, 0))
+    if asleep and state not in ('agent', 'update'): want = (want[0], want[1], 1)
     for c, v in zip('rgb', want): put(c, bool(v))
 def bye(*_):
     shownst.clear()
@@ -143,9 +152,13 @@ while True:
     elif t - heard_at > IDLE_AFTER:
         if t - glow_at > 2: glow_at, glow = t, menu_glow()
         want = glow
+    gone = not os.path.exists(DEV) and os.path.exists(DRV + '/bind')   # (let go: dark, and nothing holds a core)
+    if gone and want == 'off': shown = 'off'
+    elif gone and want != shown and t - wrote_at >= GAP: wr(DRV + '/bind', NODE)   # (its probe makes the pulse file before this returns)
+    elif shown == want == 'off' and t - wrote_at >= LET_GO and os.path.exists(UP) and os.path.exists(DRV + '/unbind') and os.path.exists(DEV): wr(DRV + '/unbind', NODE); wrote_at = t
     if want != shown and t - wrote_at >= GAP:
         if wr(DEV, str(MODES[want])): shown, wrote_at = want, t
         else: time.sleep(1)
     if t - st_at >= 0.5:
         st_at, tick = t, tick + 1
-        show_status('off' if lvl == 'off' or fixed == 'off' else status(), tick % 2 == 0)
+        show_status('off' if lvl == 'off' or fixed == 'off' else status(), tick % 2 == 0, dark and os.path.exists(UP))   # (UP: the menu has drawn once: not the dark moment of a start)

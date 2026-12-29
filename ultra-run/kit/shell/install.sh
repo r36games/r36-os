@@ -17,13 +17,18 @@ if [ -n "$PIN" ] && [ "${UF_KIT_IGNORE_PIN:-0}" != 1 ] && [ -z "$UF_KIT_PINNED" 
   UF_KIT_PINNED=1 exec bash "$C/ultra-run/kit/shell/install.sh" "$@"
 fi
 mkdir -p "$G/shell"
-for f in ultra-shell.mjs one-look.mjs ultra-load.mjs load-card.mjs connect.mjs loading-news.mjs online.mjs strings.mjs menu-icons.mjs pictures.mjs; do cp "$H/$f" "$G/shell/$f"; done
+for f in ultra-shell.mjs one-look.mjs progress-look.mjs replay-screen.mjs replays.mjs run-tape.mjs replay-film.mjs ultra-load.mjs load-card.mjs connect.mjs loading-news.mjs online.mjs strings.mjs menu-icons.mjs pictures.mjs; do cp "$H/$f" "$G/shell/$f"; done
 mkdir -p "$G/shell/brand" && cp "$H"/brand/* "$G/shell/brand/"   # (standard v5: the loader and the R36 Games brand: pad mark, Space Grotesk 700 and its OFL)
 cp "$H/../input/index.mjs" "$G/shell/input.mjs"
 cp "$H/../net/index.mjs" "$G/shell/net.mjs"
-for k in player progress entitle; do cp "$H/../$k/index.mjs" "$G/shell/$k.mjs"; done   # (13 Dec, standard v4: player context, achievements and boards, store unlock)
+sed "s#'./index.mjs'#'./net.mjs'#" "$H/../net/servers.mjs" > "$G/shell/servers.mjs"   # (the list of servers, 25 Dec)
+for k in player progress entitle easy hint; do cp "$H/../$k/index.mjs" "$G/shell/$k.mjs"; done   # (13 Dec, standard v4: player context, achievements and boards, store unlock; 25 Dec: the easy way, which the shell imports, and the button hint)
+mkdir -p "$G/qa" && cp "$H/../easy/one-button.mjs" "$G/qa/one-button.mjs"   # (25 Dec: the one-button test, beside the other test code: it is not part of the game)
+cp "$H/turns.mjs" "$H/../audio/placed.mjs" "$H/../audio/sound-slices.mjs" "$G/shell/"   # (25 Dec: a sound from a place, and sounds that come in behind the title a slice at a time; each is one file with no imports)
 cp "$H/../replay/index.mjs" "$G/shell/replay.mjs" && sed -i "s#'../replay/index.mjs'#'./replay.mjs'#" "$G/shell/progress.mjs"   # (15 Dec: progress imports the replay tape; without it main.mjs 404s on /replay/index.mjs in a browser)
 cp "$H/../net/ultra-net-pair.mjs" "$G/shell/ultra-net-pair.mjs" && sed -i "s#'./index.mjs'#'./net.mjs'#" "$G/shell/ultra-net-pair.mjs"   # (the two-client test, 13 Dec)
 mkdir -p "$G/kit/controls" && cp "$H/../controls/index.mjs" "$H/../controls/card.mjs" "$H/../controls/layouts.mjs" "$H/../controls/hand.mjs" "$H/../controls/words.mjs" "$G/kit/controls/" && cp "$H/../controls/hand.mjs" "$H/../controls/words.mjs" "$G/shell/"   # (20 Dec: hand.mjs, what the person is using, and words.mjs, the one words file: a game that carries the controls carries both)
   # (14 Dec: one button layout per game type; a game turns it on with "layout" in ultra-game.json)
+# (26 Dec 2026: three.js may be passed on only with its licence text beside it, and a game's copy has one line of it; as OFL.txt goes with the font)
+if [ "$2" = "--base" ] || ls -d "$G"/vendor/three* >/dev/null 2>&1; then [ -f "$G/credits/THREE-LICENSE.txt" ] || { mkdir -p "$G/credits" && cp "$H/../template/vendor/THREE-LICENSE.txt" "$G/credits/THREE-LICENSE.txt"; }; fi
 echo "shell copied into $G/shell/"

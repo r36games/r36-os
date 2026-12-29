@@ -1,6 +1,6 @@
 // Checked-against: ultra_store_client.mjs (scan, badge, state), ultra_newgames.mjs (the index), ultra_store_client.test.mjs (the layout). 20 Dec 2026.
 // The look for new games comes by every 5 s as long as the console is on: with nothing changed it writes nothing and reads no game's settings; a game added, taken off, or opened still shows at once.   node --test store_quiet.test.mjs
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; import {syncBuiltinESMExports} from 'node:module';
+import './own_tmp.mjs'; import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; import {syncBuiltinESMExports} from 'node:module';
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'store-quiet-')), n = {write: [], read: []}, w = fs.writeFileSync, r = fs.readFileSync;
 fs.writeFileSync = (f, ...a) => { n.write.push(String(f)); return w(f, ...a); }; fs.readFileSync = (f, ...a) => { n.read.push(String(f)); return r(f, ...a); }; syncBuiltinESMExports();
 const srv = http.createServer((q, s) => { s.writeHead(200, {'content-type': 'application/json'}); s.end(JSON.stringify(q.url.startsWith('/api/catalog') ? {games: [{id: 'zz-new', name: 'ZZ', version: '1.0.0'}], system: null} : {ok: true})); }); await new Promise(k => srv.listen(0, '127.0.0.1', k)); test.after(() => srv.close());

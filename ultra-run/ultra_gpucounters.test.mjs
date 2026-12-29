@@ -1,5 +1,5 @@
 // node --test ultra_gpucounters.test.mjs: the frame's-limit sampler on a fake counter source (no Mali on the PC or in qemu)
-import test from 'node:test';
+import './own_tmp.mjs'; import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createSampler, fakeSource, realSource, NAMES} from './ultra_gpucounters.mjs';
 
@@ -96,3 +96,15 @@ test('a long measured run holds under 200 bytes a frame, and still has every fra
 });
 test('kept frames read back as they were given out, with and without counters, and stop at the limit', () => {
   for (const source of [fakeSource(i => ({frag: (i % 11) / 10, tiler: .3, rd: i * 1e5, wr: 3e6})), null]) { const s = createSampler({source, budgetMs: 16.67, keep: 50}), given = []; for (let i = 0; i < 60; i++) given.push(s.frame({frameMs: 10 + i * 1.37, jsMs: i % 13, drawMs: i % 3 / 7, swapMs: i / 9})); assert.deepEqual(s.frames(), given.slice(0, 50)); assert.equal(JSON.stringify(s.frames()), JSON.stringify(given.slice(0, 50))); } });
+
+// (26 Dec 2026) Reactor Raid 1.1.0 on a real Ultra: each read waited 1,015 ms, for every picture, and the test run showed 1 picture a second where a player has 28 to 30
+test('one stuck read switches the reader off for that run, says so, and the frames go on being split', () => {
+  let t = 0, reads = 0, closed = 0; const said = [], source = {ok: true, why: null, dump: () => { reads++; t += reads === 4 ? 1015 : 1; return 1e6; }, close: () => { closed++; }};
+  const s = createSampler({source, mhz: () => 480, now: () => t, onStuck: w => said.push(w)}); for (let i = 0; i < 20; i++) { t += 33; s.frame({frameMs: 33, jsMs: 8, drawMs: 4, swapMs: 2}); }
+  assert.equal(reads, 4, 'no read after the stuck one'); assert.equal(closed, 1); assert.deepEqual(said, ['a read took 1015 ms at picture 3: off for the rest of the run']);
+  const o = s.summary(); assert.equal(o.frames, 20); assert.deepEqual(o.stuck, {readMs: 1015, atFrame: 3}); assert.match(o.counters, /^off: a read took 1015 ms/); assert.equal(o.table.cpu.p50, 12); s.close(); assert.equal(closed, 1, 'closed once');
+});
+test('a slow read of 35 ms, the longest seen on a console that is well, is no stuck one', () => {
+  let t = 0, reads = 0; const s = createSampler({source: {ok: true, dump: () => { reads++; t += 35; return 1e6; }, close() {}}, mhz: () => 480, now: () => t}); for (let i = 0; i < 5; i++) s.frame({frameMs: 33, jsMs: 8, drawMs: 4, swapMs: 2});
+  assert.equal(reads, 5); assert.equal(s.summary().stuck, undefined);
+});

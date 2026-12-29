@@ -56,7 +56,8 @@ export function advertise({name, model = () => '', id, port, addrs, mport = 5353
     for (const a of said) if (!want.has(a)) said.delete(a); return now; };
   const out = (msg, to) => { if (to) { try { sock.send(msg, to.port, to.address); } catch {} return; }
     for (const a of joined.keys()) { try { sock.setMulticastInterface(a); sock.send(msg, mport, GROUP); } catch {} } };
-  sock.on('message', (m, rinfo) => { try { const p = parse(m); if (p.response) return; const i = inst().toLowerCase();
+  sock.on('message', (m, rinfo) => { try { if (m.length > 1500 || m.length < 12 || m[2] & 0x80 || m.readUInt16BE(4) > 32) return; const p = parse(m);   // (29 Dec 2026: anybody on the Wi-Fi can send here. A question is short and asks few things; an answer of others is not read at all)
+    const i = inst().toLowerCase();
     if (p.qs.some(q => { const n = q.name.toLowerCase(); return n === SERVICE || n === i || n === host; })) out(answer(), rinfo.port !== mport ? rinfo : null); } catch {} });
   sock.on('error', e => log('mdns', e.message));
   sock.bind(mport, () => { up = true; try { sock.setMulticastTTL(255); sock.setMulticastLoopback(true); } catch {} announce(); });

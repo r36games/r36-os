@@ -3,7 +3,7 @@
 //   import {keyboard} from './kit/keyboard/page.mjs';  const v = await keyboard({title, value, max, mode});   // text, or null when cancelled
 // On the console it hands over to window.ultraKeyboard. In a browser it draws the kit sheet on a canvas over the page and takes the arrow
 // keys (move), Enter (press the key), Backspace (delete), Escape (cancel), typed letters (straight in) and taps or clicks on the keys.
-import {createKeyboard, drawKeyboard, sheetHeight, legend, PAGES} from './index.mjs';
+import {createKeyboard, drawKeyboard, sheetHeight, LAY} from './index.mjs';
 
 const WORDS = {'menu.kb.text': 'Text', 'menu.kb.space': 'Space', 'menu.kb.done': 'Done', 'menu.kb.type': 'Type', 'menu.kb.delete': 'Delete',
   'menu.kb.show': 'Show', 'menu.kb.hide': 'Hide', 'menu.kb.symbols': 'Symbols', 'menu.kb.letters': 'Letters', 'menu.kb.caps': 'Caps',
@@ -11,10 +11,9 @@ const WORDS = {'menu.kb.text': 'Text', 'menu.kb.space': 'Space', 'menu.kb.done':
   'menu.kb.scroll': 'Scroll letters', 'menu.kb.shift': 'Shift'};   // i18n-ok (the English words when the page has no translation helper)
 const tr = id => (globalThis.ultraT ? globalThis.ultraT(id) : null) || WORDS[id] || id;
 
-// the key under a point, from the same layout drawKeyboard paints (kept in step with it)
+// the key under a point, from the layout drawKeyboard paints
 export function keyAt(k, W, H, u, px, py) {
-  const m = 18 * u, ey = 40 * u, eh = 58 * u, L = legend(k, tr).filter(l => l.length), lh = Math.max(25, 31 * u), hy = H - L.length * lh - 8 * u;
-  const ky = ey + eh + 10 * u, R = PAGES[k.page], gap = 6 * u, kh = (hy - ky - gap * (R.length - 1)) / R.length;
+  const {m, ky, R, gap, kh} = LAY(W, H, u, k, tr);
   for (let r = 0; r < R.length; r++) { const y0 = ky + r * (kh + gap); if (py < y0 || py > y0 + kh) continue;
     const keys = R[r], tot = keys.reduce((s, q) => s + q[2], 0), unit = (W - 2 * m - gap * (keys.length - 1)) / tot; let kx = m;
     for (let c = 0; c < keys.length; c++) { const kw = keys[c][2] * unit; if (px >= kx && px <= kx + kw) return {row: r, col: c}; kx += kw + gap; } }

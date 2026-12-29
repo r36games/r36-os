@@ -16,15 +16,16 @@
 //   speaker: a test run (keys, replay, seconds, or mute: true) plays with the speaker off; the mixer is saved first and put back after
 //   lock:    one computer owns the console while its run lives and 60 s after; others get 409 busy (launch, stop, input, reload, params)
 //   screen:  every run is watched (ultra_watch.mjs): a black or frozen screen is a fault, and with watch: "fatal" ends the run
+//            watch: false (28 Dec 2026), for a run that is measured: nothing is read back from the chip by itself, a full picture still comes when asked for. With a full chip, slow pictures stood right after the looks, one every 2 s
 import http from 'node:http';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import {readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, statSync, unlinkSync, rmdirSync, copyFileSync, createWriteStream, openSync, readSync, closeSync} from 'node:fs';
+import {readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, statSync, unlinkSync, rmdirSync, copyFileSync, cpSync, createWriteStream, createReadStream, openSync, readSync, writeSync, closeSync} from 'node:fs';
 import {spawn, execFile} from 'node:child_process';
 import {makeTestDoor} from './test-door.mjs';   // (0.3.10: test cards only, a 404 on every other)
 
-export const BUTTONS = {A: 0x131, B: 0x130, X: 0x133, Y: 0x134, L1: 0x136, R1: 0x137, L2: 0x138, R2: 0x139, SELECT: 0x13a, START: 0x13b, L3: 0x13d, R3: 0x13e,
-  UP: 0x220, DOWN: 0x221, LEFT: 0x222, RIGHT: 0x223};   // (the runtime's PADNAME, after its A/B swap)
+export const BUTTONS = {A: 0x131, B: 0x130, X: 0x133, Y: 0x134, face_bottom: 0x130, face_right: 0x131, face_left: 0x134, face_top: 0x133,   /* a letter is the one printed there; a place is the same button on any pad (28 Dec 2026) */ L1: 0x136, R1: 0x137, L2: 0x138, R2: 0x139, SELECT: 0x13a, START: 0x13b, L3: 0x13d, R3: 0x13e,
+  UP: 0x220, DOWN: 0x221, LEFT: 0x222, RIGHT: 0x223};   // (the key each button of our own pads sends)
 export const AXES = {LX: 0, LY: 1, RX: 3, RY: 4};
 export const LIMITS = {control: 30, input: 1500, read: 300, stream: 12, files: 4000};   // calls per minute per computer
 export const GUARD = {start_battery: 30, stop_battery: 20, hot_c: 80, cool_c: 70};
@@ -34,7 +35,7 @@ const GAME = /^[a-z0-9][a-z0-9_-]{0,60}$/, REC = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,6
 const sleep = ms => new Promise(ok => setTimeout(ok, ms));
 
 export function makeDevkit(o) {
-  const {E, RUN, DIR, SITE, ETC, log, check, send, KEY, PUB, DEVICE_ID, nameOf, transport} = o;
+  const {E, RUN, DIR, SITE, ETC, log, check, send, KEY, PUB, DEVICE_ID, nameOf, transport, codeHere} = o;
   const DEVF = E.R36_DEVMODE_FILE || '/opt/r36/state/developer.json', LAUNCHER = E.R36_LAUNCHER_URL || 'http://127.0.0.1:8082';
   const MENULOG = E.R36_MENU_LOG || '/opt/r36/log.txt', JOURNALCTL = E.R36_JOURNALCTL || 'journalctl', PY = E.R36_PYTHON || 'python3';
   const POWER = E.R36_SYS_POWER || '/sys/class/power_supply', THERMAL = E.R36_SYS_THERMAL || '/sys/class/thermal', MEMINFO = E.R36_MEMINFO || '/proc/meminfo';
@@ -51,7 +52,7 @@ export function makeDevkit(o) {
   // ---- the console's own numbers: hottest zone, battery and charger, free memory ----
   const sys = () => { let temp = null, battery = null, charging = false, mem = null;
     try { for (const z of readdirSync(THERMAL)) { const t = +text(path.join(THERMAL, z, 'temp')); if (t > 0) temp = Math.max(temp || 0, t / 1000); } } catch {}
-    try { for (const d of readdirSync(POWER)) { const c = text(path.join(POWER, d, 'capacity')), s = text(path.join(POWER, d, 'status')), on = text(path.join(POWER, d, 'online'));
+    try { for (const d of readdirSync(POWER)) { if (text(path.join(POWER, d, 'scope')) === 'Device') continue; /* (27 Dec 2026) a pad's own battery is a device's, not the console's */ const c = text(path.join(POWER, d, 'capacity')), s = text(path.join(POWER, d, 'status')), on = text(path.join(POWER, d, 'online'));
       if (c && battery == null) { battery = +c; if (/^(charging|full)/i.test(s)) charging = true; } if (on === '1' && !c) charging = true; } } catch {}
     try { const m = /MemAvailable:\s+(\d+)/.exec(readFileSync(MEMINFO, 'utf8')); if (m) mem = Math.round(m[1] / 1024); } catch {}
     return {temp_c: temp == null ? null : +temp.toFixed(1), battery, charging, mem_free_mb: mem}; };
@@ -76,6 +77,21 @@ export function makeDevkit(o) {
   // ---- the launcher (127.0.0.1:8082) ----
   const ask = (p, ms = 4000) => new Promise(r => { const q = http.get(LAUNCHER + p, {timeout: ms}, s => { let b = ''; s.on('data', d => b += d); s.on('end', () => { try { r(JSON.parse(b)); } catch { r({}); } }); });
     q.on('error', () => r(null)); q.on('timeout', () => { q.destroy(); r(null); }); });
+
+  // ---- what asked while a run was on (26 Dec 2026) ----
+  // A drive was disturbed for two hours by a program of our own that fetched the console's log every minute, and nothing in the drive's record said so. So the record names it: asked.ndjson beside frames.ndjson, one line a
+  // second for each question: {at, who, call, n, ms, cpu_ms, bytes} (cpu_ms: the link's own processor time from the question to its answer; what was answered at the same time is in it too), and one line for every second in which the
+  // link and the programs it started took over a tenth of a core: {from, to, busy, calls}. The run's own word is then disturbed: {s, most, calls}. Only a developer's run is written down, and it stays on the console until the computer that ran it asks
+  const BUSY = 0.1, kids = () => { const s = text('/proc/self/stat'), f = s.slice(s.lastIndexOf(')') + 2).split(' '); return (+f[13] + +f[14]) * 10 || 0; }, spent = (c = process.cpuUsage()) => (c.user + c.system) / 1e3;
+  const callOf = req => req.method + ' ' + String(req.url).split('?')[0].slice(0, 120);
+  function asked(req, res) { const r = cur; if (!live(r) || !r.asks) return; const at = Date.now(), c0 = spent(), call = callOf(req), who = String(req.headers['x-r36-key'] || ''), sock = req.socket, n0 = sock.bytesWritten, from = sock.remoteAddress; r.open.add(call);
+    res.once('close', () => { if (!r.asks) return; /* (the run ended first, and its record is written) */ r.open.delete(call); r.recent.add(call); const k = Math.floor(at / 1000) + call + who, a = r.asks.get(k) || {at, who: who ? nameOf(who) : from, call, n: 0, ms: 0, cpu_ms: 0, bytes: 0};
+      a.n++; a.ms += Date.now() - at; a.cpu_ms = +(a.cpu_ms + spent() - c0).toFixed(1); a.bytes += Math.max(0, sock.bytesWritten - n0); if (r.asks.size < 20000) r.asks.set(k, a); }); }
+  function listen(r) { Object.assign(r, {asks: new Map(), open: new Set(), recent: new Set(), busy: []}); let t = Date.now(), c = spent(), k = kids();
+    r.look = () => { const t1 = Date.now(), c1 = spent(), k1 = kids(), share = (c1 - c + k1 - k) / Math.max(1, t1 - t); if (share > BUSY && t1 - t > 200) r.busy.push({from: t, to: t1, busy: +share.toFixed(2), calls: [...new Set([...r.recent, ...r.open])]}); t = t1; c = c1; k = k1; r.recent.clear(); };
+    r.ear = setInterval(r.look, 1000); r.ear.unref(); }
+  function heard(r) { if (!r.asks) return; clearInterval(r.ear); r.look(); const b = r.busy; try { writeFileSync(path.join(r.dir, 'asked.ndjson'), [...r.asks.values(), ...b].sort((x, y) => (x.at || x.from) - (y.at || y.from)).map(x => JSON.stringify(x) + '\n').join('')); } catch {}
+    if (b.length) { r.disturbed = {s: +(b.reduce((n, x) => n + x.to - x.from, 0) / 1e3).toFixed(1), most: Math.max(...b.map(x => x.busy)), calls: [...new Set(b.flatMap(x => x.calls))].slice(0, 12)}; log('devkit: run', r.rid, 'was disturbed for', r.disturbed.s, 's by', r.disturbed.calls.join(', ') || 'the link itself'); } r.asks = null; }
 
   // ---- the speaker rule ----
   const mixer = {saved: null};
@@ -103,23 +119,32 @@ export function makeDevkit(o) {
   const hears = r => { const m = /^SigCgt:\s*([0-9a-f]+)/m.exec(text('/proc/' + pidOf(r) + '/status') || ''); return !!m && ((BigInt('0x' + m[1]) >> 11n) & 1n) === 1n; };
   const sig = (r, s) => { const p = pidOf(r); if (p) try { process.kill(p, s); return true; } catch {} return false; };
   const fileSize = f => { try { return statSync(f).size; } catch { return 0; } };
-  const slice = (f, from) => { try { const n = fileSize(f) - from; if (n <= 0) return ''; const b = Buffer.alloc(Math.min(n, 8e6)), fd = openSync(f, 'r'); readSync(fd, b, 0, b.length, from); closeSync(fd); return b.toString(); } catch { return ''; } };
+  const slice = (f, from) => { try { const n = fileSize(f) - from; if (n <= 0) return ''; const b = Buffer.alloc(Math.min(n, 1e6)), fd = openSync(f, 'r'); readSync(fd, b, 0, b.length, from); closeSync(fd); return b.toString(); } catch { return ''; } };   // (for the two streams: a piece at a time, the rest at the next look)
+  // A LONG RECORD IS READ A LINE AT A TIME (26 Dec 2026): ten minutes of frames are 6 to 13 MB, and read whole, with every line held, they took ten times that of the console's memory. line(text) for each, the last one too, as split('\n') gives them;
+  // from, most: only that part of the file; raw(bytes): every piece as it is read
+  function eachLine(f, line, {from = 0, most = Infinity, raw = null} = {}) { const fd = openSync(f, 'r'), b = Buffer.allocUnsafe(65536); try { let left = Math.min(most, fileSize(f) - from), at = from, rest = []; const say = p => { if (rest.length) { rest.push(p); p = Buffer.concat(rest); rest = []; } line(p.toString()); };
+    while (left > 0) { const n = readSync(fd, b, 0, Math.min(b.length, left), at); if (n <= 0) break; at += n; left -= n; const p = b.subarray(0, n); if (raw) raw(p); let i = 0; for (let j; (j = p.indexOf(10, i)) >= 0; i = j + 1) say(p.subarray(i, j)); if (i < n) rest.push(Buffer.from(p.subarray(i))); }
+    say(Buffer.alloc(0)); } finally { closeSync(fd); } }
   const unlinkTree = d => { let l = []; try { l = readdirSync(d, {withFileTypes: true}); } catch { return; } for (const e of l) { const p = path.join(d, e.name); if (e.isDirectory()) unlinkTree(p); else try { unlinkSync(p); } catch {} } try { rmdirSync(d); } catch {} };
   const prune = () => { const l = readdirSync(RUNS).sort(); for (const d of l.slice(0, Math.max(0, l.length - KEEP))) if (!live(runs.get(d))) { unlinkTree(path.join(RUNS, d)); runs.delete(d); } };
 
   // a run's frame summary (summary.json, A/B and feel): percentiles of the per-frame record (the runtime's ultra_devkit.mjs)
   const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p / 100 * s.length))].toFixed(2); };
-  function summarise(dir) { const out = {frames: 0}; let lines = []; try { lines = readFileSync(path.join(dir, 'frames.ndjson'), 'utf8').split('\n'); } catch { return out; }
+  function summarise(dir) { const out = {frames: 0};
     const col = {js: [], draw: [], present: [], dt: []}; let budget = 0, hitches = 0, gc = 0, sh = 0, tex = 0;
-    for (const l of lines) { if (!l) continue; let f; try { f = JSON.parse(l); } catch { continue; } if (f.sys || f.f == null) continue; out.frames++;
+    try { eachLine(path.join(dir, 'frames.ndjson'), l => { if (!l) return; let f; try { f = JSON.parse(l); } catch { return; } if (f.sys || f.f == null) return; out.frames++;
       for (const k of Object.keys(col)) if (Number.isFinite(f[k])) col[k].push(f[k]); if (f.budget) budget = f.budget; if (f.dt > (f.budget || 16.7) * 1.5) hitches++;
-      if (f.c) { gc += f.c.gc || 0; sh += f.c.sh || 0; tex += f.c.tex || 0; } }
-    for (const [k, a] of Object.entries(col)) out[k] = {p50: pct(a, 50), p95: pct(a, 95), p99: pct(a, 99), max: a.length ? +Math.max(...a).toFixed(2) : null};
+      if (f.c) { gc += f.c.gc || 0; sh += f.c.sh || 0; tex += f.c.tex || 0; } }); } catch { return out; }
+    for (const [k, a] of Object.entries(col)) out[k] = {p50: pct(a, 50), p95: pct(a, 95), p99: pct(a, 99), max: a.length ? +a.reduce((x, y) => Math.max(x, y)).toFixed(2) : null};
     Object.assign(out, {budget_ms: budget || null, hitches, gc_ms: +gc.toFixed(1), shader_builds: sh, texture_uploads: tex}); return out; }
 
-  const view = r => r && {run: r.rid, id: r.id, state: r.state, why: r.why || null, code: r.code ?? null, started: r.started, ended: r.ended || null,
-    faults: r.faults, cpu_max_khz: r.cpuMax || null, net: rj(path.join(r.dir, 'net.json')), report: rj(path.join(r.dir, 'report.json')), summary: rj(path.join(r.dir, 'summary.json')),
+  const view = r => r && {run: r.rid, id: r.id, state: r.state, why: r.why || null, code: r.code ?? null, signal: r.signal || null, started: r.started, ended: r.ended || null,
+    faults: r.faults, disturbed: r.disturbed || null, cpu_max_khz: r.cpuMax || null, net: rj(path.join(r.dir, 'net.json')), report: rj(path.join(r.dir, 'report.json')), summary: rj(path.join(r.dir, 'summary.json')),
     files: (() => { try { return readdirSync(r.dir).filter(n => !/^(state|pid|params-in\.json|mixer\.state|settings\.json|replay\.json)$/.test(n)); } catch { return []; } })()};
+
+  // the folder a game saves in, only read: whoever plays, and an added newer version on the built-in game's save (the runtime's own rules, settings/profiles.mjs savesRoot and the marks of ultra_onetile.mjs)
+  const RT = E.R36_RUNTIME || path.dirname(SITE);
+  const saveOf = async id => { try { const P = await import(path.join(RT, 'settings', 'profiles.mjs')), top = P.savesRoot(path.join(RT, 'state')); for (const n of readdirSync(top)) if ((rj(path.join(top, n, '.one-save.json')) || {})[id]) return path.join(top, n); return path.join(top, id); } catch (e) { log('devkit: whose save it is could not be told, it starts as if new:', e.message); return ''; } };
 
   async function launch(key, j) {
     const id = String(j.id || ''); if (!(GAME.test(id) || BENCH.test(id)) || !existsSync(path.join(SITE, id, 'ultra-game.json'))) return [404, {error: 'no game', id}];
@@ -129,6 +154,7 @@ export function makeDevkit(o) {
     if (s.temp_c >= under) return [423, {error: 'guard', why: 'hot ' + s.temp_c + ' C: a run starts under ' + under + ' C'}];
     let replay = null; if (j.replay) { replay = typeof j.replay === 'object' ? j.replay : (REC.test(String(j.replay)) ? rj(path.join(RECS, j.replay + '.json')) : null); if (!replay || !Array.isArray(replay.events)) return [404, {error: 'no recording'}]; }
     if (j.record && !REC.test(String(j.record))) return [400, {error: 'bad recording name'}];
+    if (j.watch === false && j.clip) return [400, {error: 'a clip needs the watch'}];
     const test = j.runtime == null ? '' : TD.ready(String(j.runtime)); if (j.runtime != null && !test) return [404, {error: 'no such test runtime'}]; if (test && id.startsWith('_')) return [400, {error: 'a test runtime starts a game, never the menu'}];
     if (live(cur)) await finish(cur, 'replaced by a new launch', true);
     const r = {rid: rid(), id, key, opts: j, state: 'starting', started: Date.now(), faults: [], seen: false, endC, blind: 0, logFrom: fileSize(MENULOG), cpuMax: 0};
@@ -136,9 +162,9 @@ export function makeDevkit(o) {
     const fps = Math.min(10, Math.max(1, +(j.screen?.fps ?? 10))), px = Math.min(360, Math.max(80, +(j.screen?.px ?? 320)));
     const q = [j.query || '', j.uqa ? 'qa&uqa=1' + (typeof j.uqa === 'string' ? '&bot=' + encodeURIComponent(j.uqa) : '') : ''].filter(Boolean).join('&');
     const args = ['--devrun=' + r.dir, '--report=' + path.join(r.dir, 'report.json')];
-    if (j.screen !== false) args.push('--live=' + path.join(LIVE, 'screen') + '@' + fps + '@' + px);
+    if (j.screen !== false && j.watch !== false) args.push('--live=' + path.join(LIVE, 'screen') + '@' + fps + '@' + px);
     if (j.clip) args.push('--record=' + path.join(r.dir, 'clip') + '@10@360');
-    args.push('--watch=' + (j.watch === 'fatal' ? 'fatal' : 'on'));
+    args.push('--watch=' + (j.watch === 'fatal' ? 'fatal' : j.watch === false ? 'asked' : 'on'));
     for (const k of ['keys', 'prekeys']) if (j[k]) args.push('--' + k + '=' + String(j[k]).slice(0, 4000));
     if (+j.seconds > 0 && id === '_home') j = {...j, cap: +j.seconds};   // (the menu ending by itself hands the screen back: the link ends a menu bench instead)
     else if (+j.seconds > 0) args.push('--seconds=' + Math.min(3600, +j.seconds));
@@ -147,7 +173,8 @@ export function makeDevkit(o) {
     const seed = j.seed ?? replay?.seed; if (seed != null) args.push('--seed=' + (Number(seed) >>> 0));
     // step mode is the counter lane's --step=N (N frames on its own clock, then the end): a replay runs its recorded frames and 2 s more
     const stepN = replay ? (+replay.frames || replay.events.reduce((m, e) => Math.max(m, e[0]), 0)) + 120 : +j.step > 0 ? Math.min(216000, +j.step) : 0;
-    if (stepN) args.push('--step=' + stepN); args.push('--counters');
+    if (stepN) args.push('--step=' + stepN);
+    if (j.counters === true) args.push('--counters');   // (26 Dec 2026: only when asked for. A run plays as it does for a player; with one game every read of the counters waited a second)
     if (j.record) args.push('--inrec=' + path.join(r.dir, 'input.json'));
     if (replay) { wj(path.join(r.dir, 'replay.json'), replay); args.push('--replay=' + path.join(r.dir, 'replay.json')); }
     if (j.net === 'host') args.push('--devnet=host'); else if (j.net === 'join' && /^[A-Za-z0-9-]{1,16}$/.test(String(j.code || ''))) args.push('--devnet=join:' + j.code);
@@ -161,39 +188,51 @@ export function makeDevkit(o) {
       if (T.semi != null && +T.semi >= 0 && +T.semi <= 64) env.R36_SEMI_MB = String(Math.round(+T.semi));
       if (+T.heap_grow > 0 && +T.heap_grow <= 400) env.R36_HEAP_GROW = String(Math.round(+T.heap_grow));
       if (T.trace_gc === true) env.R36_TRACE_GC = '1';
+      if (typeof T.reducer === 'boolean') env.R36_REDUCER = T.reducer ? '1' : '0';   // (26 Dec 2026) node's big clearing by the clock, every 100 s: off for games on the R36 Ultra, as before elsewhere
       if (/^[0-3]([-,][0-3])*$/.test(String(T.cores ?? ''))) env.R36_CORES = String(T.cores);
       if (typeof T.double_buffer === 'boolean') env.SDL_VIDEO_DOUBLE_BUFFER = T.double_buffer ? '1' : '0';
       // (20 Dec 2026, 0.3.10) the three memory parts of a game, each off or on for one run: late (a picture stays its small file until it is sent), let_go (copies that have been sent go back), malloc (the C
       // library gives memory back). A run says which it had: "pieces" in its log.txt
-      for (const [k, e] of [['late', 'ULTRA_PICTURES_LATE'], ['let_go', 'ULTRA_LETGO'], ['malloc', 'R36_MALLOC'], ['malloc_64k', 'R36_MALLOC_64K']]) if (typeof T[k] === 'boolean') env[e] = T[k] ? '1' : '0'; }
+      // (28 Dec 2026) malloc_1m: only blocks of 1 MB and more go straight back to the system (128 KB otherwise), to measure; opaque: false leaves out the clearing of the finished picture's alpha before each swap
+      for (const [k, e] of [['late', 'ULTRA_PICTURES_LATE'], ['let_go', 'ULTRA_LETGO'], ['malloc', 'R36_MALLOC'], ['malloc_64k', 'R36_MALLOC_64K'], ['malloc_1m', 'R36_MALLOC_1M'], ['opaque', 'ULTRA_OPAQUE']]) if (typeof T[k] === 'boolean') env[e] = T[k] ? '1' : '0'; }
     if (test && !j.fresh && j.saves !== 'player') { mkdirSync(path.join(r.dir, 'state'), {recursive: true}); args.push('--state=' + path.join(r.dir, 'state')); }   // (its own saves: a runtime being tried never touches the player's)
+    // A RUN NOBODY PLAYS (keys, a recording, a number of seconds or pictures, our own test player) TOUCHES NOTHING THE PLAYER OWNS (25 Dec 2026): it starts with the save and the settings as they are, in the run's own folder, and that copy goes when the run ends (end()).
+    // {saves: 'player'}: on the real save, asked for by name. Played by a person (none of these): the player's save, as from Home.
+    // THE MENU'S OWN BENCH (_home) is always such a run: it sees the players, the settings and its lists as they are here (small files of the state folder), and its own memory, all as a copy. Never the account: a bench is nobody signed in
+    r.copied = !test && !j.fresh && j.saves !== 'player' && !!(id === '_home' || j.keys || j.prekeys || replay || +j.seconds > 0 || stepN || j.uqa);
+    if (r.copied) { const st = path.join(r.dir, 'state'), set = path.join(r.dir, 'settings.json'); mkdirSync(st, {recursive: true}); const from = await saveOf(id); if (id === '_home') { const S = path.join(RT, 'state'); let l = []; try { l = readdirSync(S, {withFileTypes: true}); } catch {} for (const x of l) if (x.isFile() && !/^_account|\.(new|tmp|prev)$/.test(x.name)) try { if (statSync(path.join(S, x.name)).size < 2e6) copyFileSync(path.join(S, x.name), path.join(st, x.name)); } catch {} }
+      if (from && existsSync(from)) cpSync(from, st, {recursive: true}); try { copyFileSync(E.ULTRA_SETTINGS || path.join(RT, 'state', 'settings.json'), set); } catch {}
+      args.push('--state=' + st); env.ULTRA_SETTINGS = set; }
     r.mute = j.mute ?? !!(j.keys || replay || +j.seconds > 0); if (r.mute) await speakerOff(r.dir);
     wj(path.join(LIVE, 'launch.json'), {id, rid: r.rid, args, env, nonet: !!j.nonet, ...(test ? {runtime: test} : {}), at: Date.now()});
     try { unlinkSync(SHOT); } catch {}
-    runs.set(r.rid, r); cur = r; lock = {key, name: nameOf(key), until: Date.now() + 60e3};
+    runs.set(r.rid, r); cur = r; listen(r); lock = {key, name: nameOf(key), until: Date.now() + 60e3};
     wj(path.join(r.dir, 'run.json'), {run: r.rid, id, opts: {...j, replay: replay ? (typeof j.replay === 'string' ? j.replay : 'inline') : undefined}, args, at: r.started, device_id: DEVICE_ID});
     const ok = await ask('/start?game=' + encodeURIComponent(id) + '&dev=' + r.rid);
     if (!ok) { await finish(r, 'the launcher did not answer', false); return [503, {error: 'launcher', run: r.rid}]; }
-    if (ok.ok === false) { await finish(r, 'not started: ' + ok.why, false); return [403, {error: ok.why === 'kid' ? 'a child is playing' : 'not started', run: r.rid}]; }
+    if (ok.ok === false) { await finish(r, 'not started: ' + ok.why, false); return [403, {error: 'not started', run: r.rid}]; }
     log('devkit: run', r.rid, id, 'for', JSON.stringify(nameOf(key))); prune(); return [202, {ok: true, run: r.rid, id}];
   }
 
   async function finish(r, why, stop) {
-    if (!live(r) || r.state === 'ending') return; r.state = 'ending';
+    if (!live(r) || r.state === 'ending') return; r.state = 'ending'; heard(r);
     if (stop && r.id === '_home') { sig(r, 'SIGCONT'); await ask('/start?game=_home'); r.code = 0; }   // (the menu bench: the menu starts again as the player's own)
-    else if (stop) { sig(r, 'SIGCONT'); await ask('/stop'); for (let i = 0; i < 40 && (await ask('/running'))?.now === r.id; i++) await sleep(100);
-      if (r.must && sig(r, 0)) { sig(r, 'SIGKILL'); log('devkit: the launcher did not end', r.rid + ': ended here'); } }   // (heat: it must end, whether the launcher answers or not)
+    else if (stop) { sig(r, 'SIGCONT'); await ask('/stop'); for (let i = 0, t = Date.now(); Date.now() - t < (r.must ? 4e3 : 14e3) && ((await ask('/running'))?.now === r.id || i && sig(r, 0)); i++) await sleep(100);   /* ("ended" is said once it has gone: a game that saves may take 10 s, and the launcher ends it after 12) */
+      if (sig(r, 0)) { sig(r, 'SIGKILL'); log('devkit: the launcher did not end', r.rid + ': ended here'); } }   // (heat: it must end, whether the launcher answers or not)
     const fin = await ask('/running');
-    r.code = r.code ?? (fin && fin.now !== r.id && (fin.left || fin).game === r.id ? (fin.left || fin).code : null);
-    r.why = r.why || why || null; r.ended = Date.now(); r.state = 'ended';
+    const left = fin && fin.now !== r.id && (fin.left || fin).game === r.id ? fin.left || fin : null; r.code = r.code ?? (left ? left.code : null); r.ended = Date.now();
+    // ENDED BY A SIGNAL IS A CRASH (27 Dec 2026): a game that fell over in the graphics driver was written down as code 0 with no faults. The launcher says which signal; it is in the run's list, its page and the list of crashes
+    r.signal = left && left.signal || null; if (r.signal && !r.faults.some(f => f.kind === 'crash')) r.faults.push({kind: 'crash', signal: r.signal, at: Math.round((r.ended - r.started) / 1e3)});
+    r.why = r.why || why || (left && left.memory ? 'ended for memory' : r.signal ? 'crashed: ' + r.signal : null); r.state = 'ended';
     if (r.mute) await speakerBack();
-    const lg = slice(MENULOG, r.logFrom); writeFileSync(path.join(r.dir, 'log.txt'), lg);
-    const uqa = lg.split('\n').filter(l => l.includes('[uqa] ')).map(l => l.slice(l.indexOf('[uqa] ') + 6)); if (uqa.length) writeFileSync(path.join(r.dir, 'uqa.ndjson'), uqa.join('\n') + '\n');
-    for (const m of lg.matchAll(/FAULT (screen-[a-z]+) at ([\d.]+)s/g)) if (!r.faults.some(f => f.kind === m[1])) r.faults.push({kind: m[1], at: +m[2]});
+    const uqa = [], end80 = [], out = openSync(path.join(r.dir, 'log.txt'), 'w'); try { eachLine(MENULOG, l => { const i = l.indexOf('[uqa] '); if (i >= 0) uqa.push(l.slice(i + 6)); end80.push(l); if (end80.length > 80) end80.shift();
+    for (const m of l.matchAll(/FAULT (screen-[a-z]+) at ([\d.]+)s/g)) if (!r.faults.some(f => f.kind === m[1])) r.faults.push({kind: m[1], at: +m[2]}); }, {from: r.logFrom, most: 8e6, raw: b => writeSync(out, b)}); } catch {} finally { closeSync(out); }
+    if (uqa.length) writeFileSync(path.join(r.dir, 'uqa.ndjson'), uqa.join('\n') + '\n');
     try { copyFileSync(SHOT, path.join(r.dir, 'after.jpg')); } catch {}
     try { wj(path.join(r.dir, 'summary.json'), summarise(r.dir)); } catch {}
-    if ((r.code && r.code !== 0) || r.faults.length) wj(path.join(r.dir, 'crash.json'), {run: r.rid, id: r.id, code: r.code, faults: r.faults, why: r.why, at: r.ended, log: lg.split('\n').slice(-80)});
+    if ((r.code && r.code !== 0) || r.faults.length) wj(path.join(r.dir, 'crash.json'), {run: r.rid, id: r.id, code: r.code, signal: r.signal, faults: r.faults, why: r.why, at: r.ended, log: end80});
     if (r.opts.record && existsSync(path.join(r.dir, 'input.json'))) try { copyFileSync(path.join(r.dir, 'input.json'), path.join(RECS, r.opts.record + '.json')); } catch {}
+    if (r.copied) { unlinkTree(path.join(r.dir, 'state')); try { unlinkSync(path.join(r.dir, 'settings.json')); } catch {} }   // (the copy of the player's save)
     wj(path.join(r.dir, 'end.json'), view(r)); if (lock && lock.key === r.key) lock.until = Date.now() + 60e3;
     log('devkit: run', r.rid, 'ended', r.code, r.why || ''); r.done?.();
   }
@@ -232,6 +271,7 @@ export function makeDevkit(o) {
   async function handle(req, res, u) {
     const P = u.pathname, M = req.method, key = String(req.headers['x-r36-key'] || '');
     if (!devOn()) { req.resume(); return send(res, 404, {error: 'not found'}); }
+    if (!codeHere && (P === '/v1/dev/sync' || P === '/v1/dev/reload' || P.startsWith('/v1/dev/files/'))) { req.resume(); return send(res, 403, {error: 'not here', why: 'this console takes no code while it is worked on: send the finished game'}); }   // (LIVE in link.mjs says why)
     const cls = P === '/v1/dev/input' ? 'input' : P.startsWith('/v1/dev/files/') ? 'files' : /^\/v1\/dev\/(screen|frames|logs\/stream)$/.test(P) ? 'stream' : M === 'GET' ? 'read' : 'control';
     if (limited(key, cls)) { req.resume(); return send(res, 429, {error: 'wait'}); }
     const held = lockedFor(key), busy = () => send(res, 409, {error: 'busy', holder: held.name});
@@ -283,7 +323,8 @@ export function makeDevkit(o) {
           if (line) { p = p || padUp(); p.stdin.write(JSON.stringify(line) + '\n'); n++; } }
         return send(res, 200, {ok: true, n}); }
       if (P === '/v1/dev/sync') { const id = String(j.id || ''); if (!GAME.test(id) || !j.files || typeof j.files !== 'object') return send(res, 400, {error: 'id and files'});
-        const root = path.join(SITE, id), want = Object.entries(j.files).filter(([rel]) => relOk(rel)), need = [];
+        const root = path.join(SITE, id); if (existsSync(path.join(root, '.big.json'))) try { (await import(path.join(E.R36_RUNTIME || '/opt/r36', 'ultra_bigfiles.mjs'))).bringBack(root); } catch (e) { return send(res, 409, {error: 'its big files on the games drive cannot be used: ' + e.message}); }   // (a computer works on the folder itself: everything beside, until it is at rest again)
+        const want = Object.entries(j.files).filter(([rel]) => relOk(rel)), need = [];
         for (const [rel, s] of want) { let h = null; try { h = hashOf(path.join(root, rel)); } catch {} if (h !== s) need.push(rel); }
         const have = new Set(want.map(([r]) => r)), extra = listFiles(root).filter(r => !have.has(r) && !r.endsWith('.dev-new')), refused = Object.keys(j.files).filter(r => !relOk(r)).slice(0, 200);
         return send(res, 200, {id, need, extra, same: want.length - need.length, refused}); }
@@ -314,17 +355,19 @@ export function makeDevkit(o) {
     }
     if (M !== 'GET') { req.resume(); return send(res, 404, {error: 'not found'}); }
     req.resume(); const why = check(req, sha(Buffer.alloc(0))); if (why) return send(res, 401, {error: why});
-    if (P === '/v1/dev/status') { const s = sys(); return send(res, 200, {proto: 'devkit-1', dev: true, device_id: DEVICE_ID, transport: transport(req), run: view(cur),
+    if (P === '/v1/dev/status') { const s = sys(); return send(res, 200, {proto: 'devkit-1', dev: true, code: !!codeHere, device_id: DEVICE_ID, transport: transport(req), run: view(cur),
       lock: lockedFor(key) ? {holder: lock.name} : null, guard: {...s, paused: cur?.state === 'paused', why: live(cur) ? cur.why || null : null, rules: {...GUARD, hot_c: HOT, cool_c: COOL, end_c: endAt()}}, limits: LIMITS}); }
     if (P === '/v1/dev/runs') return send(res, 200, {runs: readdirSync(RUNS).sort().reverse().slice(0, KEEP).map(d => runs.get(d) ? view(runs.get(d)) : rj(path.join(RUNS, d, 'end.json')) || {run: d})});
     let m = /^\/v1\/dev\/runs\/([\w-]+)(?:\/(.+))?$/.exec(P);
     if (m) { const r = runs.get(m[1]), dir = path.join(RUNS, m[1]); if (!existsSync(dir)) return send(res, 404, {error: 'no run'});
       if (!m[2]) return send(res, 200, r ? view(r) : rj(path.join(dir, 'end.json')) || {run: m[1]});
+      if (m[2] === 'files') { const l = d => readdirSync(path.join(dir, d), {withFileTypes: true}).flatMap(e => e.name.startsWith('.') || !d && /^(state|mixer\.state|pid)$/.test(e.name) ? [] : e.isDirectory() ? d ? [] : l(e.name) : e.isFile() ? [{name: path.posix.join(d, e.name), size: statSync(path.join(dir, d, e.name)).size}] : []); return send(res, 200, {files: l('')}); }   // (25 Dec 2026: what a run left, so all of it can be copied: each one by its name)
       const rel = m[2]; if (!/^[\w.-]+(\/[\w.-]+)?$/.test(rel) || rel.split('/').some(s => s.startsWith('.')) || /^(state|mixer\.state|pid)(\/|$)/.test(rel)) return send(res, 400, {error: 'bad file'});
       const f = path.join(dir, rel); let st = null; try { st = statSync(f); } catch {}
       if (st && st.isDirectory()) return send(res, 200, {files: readdirSync(f).sort()});
       if (!st) return send(res, 404, {error: 'no file'});
-      const b = readFileSync(f); res.writeHead(200, {'Content-Type': /\.jpg$/.test(f) ? 'image/jpeg' : /\.png$/.test(f) ? 'image/png' : /\.json$/.test(f) ? 'application/json' : 'text/plain; charset=utf-8', 'Content-Length': b.length}); return res.end(b); }
+      res.writeHead(200, {'Content-Type': /\.jpg$/.test(f) ? 'image/jpeg' : /\.png$/.test(f) ? 'image/png' : /\.json$/.test(f) ? 'application/json' : 'text/plain; charset=utf-8', 'Content-Length': st.size}); if (!st.size) return res.end();
+      const s = createReadStream(f, {end: st.size - 1}); s.on('error', () => res.destroy()); res.on('close', () => s.destroy()); return s.pipe(res); }   // (a run's record can be 13 MB, and grows while it is read: as much of it as there was when it was asked for)
     if (P === '/v1/dev/recordings') return send(res, 200, {recordings: readdirSync(RECS).filter(n => n.endsWith('.json')).map(n => { const j = rj(path.join(RECS, n), {}); return {name: n.slice(0, -5), game: j.game, seed: j.seed, frames: j.frames, events: (j.events || []).length, at: j.at}; })});
     m = /^\/v1\/dev\/recordings\/([A-Za-z0-9][A-Za-z0-9_.-]{0,60})$/.exec(P); if (m) { const j = rj(path.join(RECS, m[1] + '.json')); return j ? send(res, 200, j) : send(res, 404, {error: 'no recording'}); }
     m = /^\/v1\/dev\/ab\/([\w-]+)$/.exec(P);
@@ -370,5 +413,8 @@ export function makeDevkit(o) {
       finally { try { jr.kill(); } catch {} streams.logs--; } return res.end(); }
     return send(res, 404, {error: 'not found'});
   }
-  return {handle, devOn};
+  // (for a person's own AI, ai-link.mjs: the same numbers and limits, no Developer mode)
+  const guard = {start: () => { const s = sys(), e = endAt(), under = e ? e - WARM : HOT; return s.battery != null && !s.charging && s.battery < GUARD.start_battery ? 'battery ' + s.battery + ' %: it starts at ' + GUARD.start_battery + ' % or on the charger' : s.temp_c != null && s.temp_c >= under ? 'hot ' + s.temp_c + ' C: it starts under ' + under + ' C' : null; },
+    must: () => { const s = sys(), e = endAt() || HOT; return s.temp_c != null && s.temp_c >= e ? {kind: 'hot', why: 'hot ' + s.temp_c + ' C: ended at ' + e + ' C'} : s.battery != null && !s.charging && s.battery < GUARD.stop_battery ? {kind: 'battery', why: 'battery ' + s.battery + ' %: it ends under ' + GUARD.stop_battery + ' %'} : null; }};
+  return {handle, devOn, asked, guard, running: () => live(cur)};
 }

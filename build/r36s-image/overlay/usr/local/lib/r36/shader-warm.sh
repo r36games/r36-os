@@ -14,10 +14,13 @@
 GAMES=${R36_SW_GAMES:-/opt/r36/games}; STATE=${R36_SW_STATE:-/var/cache/r36-mesa/warm.state}; PS=${R36_SW_PS:-/sys/class/power_supply}
 POLL=${R36_SW_POLL:-15}; RT=${R36_SW_RT:-/opt/r36}; MESA=${R36_SW_MESA:-/usr/lib/ultra-mesa/lib}
 log() { echo "$(date -Is) $*"; }
+# WHILE A GAME IS OPEN IT STANDS STILL (29 Dec 2026). It never made a game ready beside another, but it looked every 15 s whether one was still open, and each look read every game's settings again: a dozen small programs, 50 to 90 ms of a core
+# in the middle of play (measured on an R36 Ultra). Now it waits on the launcher's one note and starts no program for that; at the menu the note is gone and it goes on. First thing here too: a pass that a game stopped begins again from the top
+exec {NAP}<> <(:); aside() { while [ -e "${R36_BG_RUN:-/run}/r36-game" ]; do read -rt "${R36_SW_ASIDE:-2}" -u "$NAP"; [ $? -gt 128 ] || sleep 2; done; }; [ "${1:-}" = status ] || aside
 # the console is on the charger (a Mains or USB supply online) or its battery is at 50 % or more
 power_ok() { local d t; for d in "$PS"/*; do [ -d "$d" ] || continue; t=$(cat "$d/type" 2>/dev/null)
     case "$t" in Mains|USB|USB_C|USB_PD) [ "$(cat "$d/online" 2>/dev/null)" = 1 ] && return 0;; esac; done
-  for d in "$PS"/*; do [ "$(cat "$d/type" 2>/dev/null)" = Battery ] && [ "$(cat "$d/capacity" 2>/dev/null || echo 0)" -ge 50 ] && return 0; done; return 1; }
+  for d in "$PS"/*; do [ "$(cat "$d/type" 2>/dev/null)" = Battery ] && [ "$(cat "$d/scope" 2>/dev/null)" != Device ] && [ "$(cat "$d/capacity" 2>/dev/null || echo 0)" -ge 50 ] && return 0; done; return 1; }
 # (19 Dec) ONE BIG JOB AT A TIME, see bg.sh: a warm run is a whole game (BLACKLINE about 500 MB), so it waits two minutes after the menu,
 # needs NEED MB free, takes bg.sh's turn, and ends at once when a game starts (launcher.mjs kills what /run/r36-bg names) or memory runs low
 RUND=${R36_BG_RUN:-/run}; NEED=${R36_SW_NEED:-550}; LOW=${R36_SW_LOW:-120}; mkdir -p "$RUND/r36-bg"
@@ -26,6 +29,7 @@ free_mb() { local k v _; while read -r k v _; do [ "$k" = MemAvailable: ] && { e
 busy() { [ -e "$RUND/r36-game" ] && return 0; if [ -n "${R36_SW_BUSY:-}" ]; then eval "$R36_SW_BUSY"; return; fi; [ -e /run/ultra-playing ] && return 0
   local p; for p in $(pgrep -f "ultra-run.mjs [a-z0-9]"); do tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q -- "--warmshaders" || return 0; done; return 1; }
 . "$(dirname "$(readlink -f "$0")")/hold.sh"   # (held)
+APART=$(dirname "$(readlink -f "$0")")/apart.sh
 # (0.3.12, 25 Dec 2026) THE KEY IS WHAT THE FILES SAY, NOT THEIR DATE. An update lays every file down again with a new date and changes ultra-run.mjs each time: every game was run again, up to four minutes each, and the console sat at
 # 64 to 73 C in its menu for over an hour. Only three files decide what a shader program is: the driver, the WebGL layer that writes the shader text, and the addon that hands it over.
 gkey() { cat "$1/ultra-game.json" "$1/index.html" 2>/dev/null | cksum | tr ' ' '.'; }
@@ -48,12 +52,13 @@ tell() { local g h n=0 w=0; for g in $(games); do n=$((n + 1)); done_has "$(base
   if [ "$1" = off ] || [ $w -ge $n ]; then rm -f "$READY"; else h=''; [ "$1" = held ] && h=',"held":true'; printf '{"total":%d,"done":%d,"at":%s000%s}\n' $n $w "$(date +%s)" "$h" > "$READY.new" && mv -f "$READY.new" "$READY"; fi; }
 if [ "${1:-}" = status ]; then n=0; w=0; for g in $(games); do n=$((n + 1)); done_has "$(basename "$g") $(gkey "$g")" && w=$((w + 1)); done
   echo "{\"games\":$n,\"warm\":$w}"; exit 0; fi
-[ -n "${R36_SW_RUN:-}" ] || { for i in $(seq 1 600); do [ -e /run/r36-menu-up ] && break; sleep 0.5; done; if power_ok; then tell on; fi; sleep 120; }
-run_one() {   # $1 game folder; 0 warm, 1 stopped for a game or power, 2 failed
+[ -n "${R36_SW_RUN:-}${R36_SW_NOW:-}" ] || { for i in $(seq 1 600); do [ -e /run/r36-menu-up ] && break; sleep 0.5; done; if power_ok; then tell on; fi; sleep 120; }
+run_one() {   # $1 game folder; 0 warm, 1 stopped for a game or power, 2 failed, 3 too little memory, 4 not started at all
   local g=$1 id pre; id=$(basename "$g")
   pre=$(python3 -I -c 'import json,sys;print(((json.load(open(sys.argv[1])).get("test") or {}).get("prekeys")) or "wait:1 ENTER:0.15")' "$g/ultra-game.json" 2>/dev/null || echo "wait:1 ENTER:0.15")
   if [ -n "${R36_SW_RUN:-}" ]; then $R36_SW_RUN "$id" "$pre" 9>&- & else
-    ( cd "$RT" && exec nice -n 15 ionice -c 3 node/bin/node ultra-run.mjs "$id" --site="$GAMES" --offscreen --warmshaders --nosystem --noplay --nonotices \
+    # (on a copy of the save, with every drive read only: apart.sh. Until 0.3.13 this ran on the player's own save and wrote over it)
+    ( cd "$RT" && exec nice -n 15 ionice -c 3 bash "$APART" "$RT" "$GAMES" "$id" -- "${R36_SW_NODE:-$RT/node/bin/node}" ultra-run.mjs "$id" --site="$GAMES" --offscreen --warmshaders --nosystem --noplay --nonotices \
         --step=${R36_SW_FRAMES:-600} --seed=1 --prekeys="$pre" --seconds=86400 ) > "/run/r36-shader-warm-$id.txt" 2>&1 9>&- & fi
   local pid=$! c still=0 ran=0 was=$SECONDS; echo $pid > "$RUND/r36-bg/shaders"
   while kill -0 $pid 2>/dev/null; do if busy || ! power_ok; then kill -9 $pid 2>/dev/null; wait $pid 2>/dev/null; return 1; fi
@@ -61,11 +66,13 @@ run_one() {   # $1 game folder; 0 warm, 1 stopped for a game or power, 2 failed
     if held; then [ $still = 1 ] || { kill -STOP $pid 2>/dev/null; still=1; tell held; }; elif [ $still = 1 ]; then kill -CONT $pid 2>/dev/null; still=0; tell on; fi
     [ $still = 1 ] || ran=$((ran + SECONDS - was)); was=$SECONDS; [ $ran -ge ${R36_SW_LIMIT:-240} ] && { kill $pid 2>/dev/null; sleep 1; kill -9 $pid 2>/dev/null; wait $pid 2>/dev/null; return 0; }
     [ "$(free_mb)" -lt "$LOW" ] && { kill -9 $pid 2>/dev/null; wait $pid 2>/dev/null; return 3; }; sleep "${R36_SW_TICK:-0.5}"; done
-  wait $pid; c=$?; [ $c = 0 ] && return 0; [ $c -ge 128 ] && busy && return 1; return 2; }
+  wait $pid; c=$?; [ $c = 0 ] && return 0; [ $c = 97 ] && return 4; [ $c -ge 128 ] && busy && return 1; return 2; }
+# (26 Dec 2026) 97 is apart.sh saying "not started": the reason is the console at this start (a drive it could not close), not the game. It was noted as done all the same and the game never made ready. Now it is left open: the next start tries again
+LEFT=0
 for g in $(games); do id=$(basename "$g"); line="$id $(gkey "$g")"; done_has "$line" && continue
-  nap=0; while :; do if held; then [ $((nap % 15)) = 0 ] && { if power_ok; then tell held; else tell off; fi; }; nap=$((nap + 1)); sleep 1; continue; fi
+  nap=0; while :; do aside; if held; then [ $((nap % 15)) = 0 ] && { if power_ok; then tell held; else tell off; fi; }; nap=$((nap + 1)); sleep 1; continue; fi
     if power_ok; then tell on; else tell off; fi; nap=0; exec 9> "$RUND/r36-bg.lock"; flock 9; busy || ! power_ok || [ "$(free_mb)" -lt "$NEED" ] || held || break; exec 9>&-; sleep "$POLL"; done
   run_one "$g"; r=$?; rm -f "$RUND/r36-bg/shaders"; exec 9>&-
-  case $r in 0) echo "$line" >> "$STATE"; log "warm: $id";; 1) log "stopped for a game or power: $id (again later)"; exec "$0" "$@";; 3) echo "$line" >> "$STATE"; log "too little memory, left as it is: $id";; *) echo "$line" >> "$STATE"; log "failed, not retried until it changes: $id";; esac
+  case $r in 0) echo "$line" >> "$STATE"; log "warm: $id";; 1) log "stopped for a game or power: $id (again later)"; exec "$0" "$@";; 3) echo "$line" >> "$STATE"; log "too little memory, left as it is: $id";; 4) LEFT=$((LEFT + 1)); log "not started, again at the next start: $id";; *) echo "$line" >> "$STATE"; log "failed, not retried until it changes: $id";; esac
 done
-tell off; log "all warm"
+tell off; if [ $LEFT = 0 ]; then log "all warm"; else log "$LEFT left for the next start"; fi

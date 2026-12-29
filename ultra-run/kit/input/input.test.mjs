@@ -19,7 +19,7 @@ test('a DualSense: dead zone, triggers, family and glyphs follow the pad in use'
   const p = pad(0, 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)', [0.03, 0, 0, 0]);
   const d = createDrive({nav: {getGamepads: () => [p]}, keys: false});
   p.buttons[7] = btn(true, 0.8); p.buttons[0] = btn(true); let c = d.read();
-  assert.equal(c.steer, 0); assert.equal(c.throttle, 0.8); assert.ok(c.a); assert.equal(d.family, 'playstation'); assert.equal(glyph('A', d.family), 'Cross');
+  assert.equal(c.steer, 0); assert.equal(c.throttle, 0.8); assert.ok(c.a); assert.equal(d.family, 'playstation'); assert.equal(glyph('A', d.family), '\u2715');
   assert.equal(glyph('A', familyOf('Xbox Wireless Controller')), 'A'); assert.equal(glyph('B', 'keyboard'), 'Space');
 });
 

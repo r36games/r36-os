@@ -1,7 +1,7 @@
 // Checked-against: ultra_saves.mjs. 20 Dec 2026.   node --test ultra_saves.test.mjs
 // THE POWER CUT AFTER EVERY STEP. A pretend card that forgets what it was not told to keep: a file written and not synced may be whole, half there or empty after the cut, as on a real one. After every step of every kind of write, the save
 // that loads must be the newest or the one before it, never an older one, never nothing.
-import {test} from 'node:test'; import assert from 'node:assert/strict'; import {mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync} from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import {read, writer, keep, kept, DISK, keeper} from './ultra_saves.mjs'; import {makeLater} from './ultra_later.mjs';
+import './own_tmp.mjs'; import {test} from 'node:test'; import assert from 'node:assert/strict'; import {mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync} from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import {read, writer, keep, kept, DISK, keeper} from './ultra_saves.mjs'; import {makeLater} from './ultra_later.mjs';
 const F = '/s/game/localStorage.json', no = () => Object.assign(new Error('no such file'), {code: 'ENOENT'});
 class Cut extends Error {} /* (the power is gone) */
 function card(files = {}) { const m = new Map(Object.entries(files).map(([k, v]) => [k, {s: v, kept: true}])); let left = Infinity, n = 0; const step = f => { if (n >= left) throw new Cut(); n++; f(); };

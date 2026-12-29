@@ -3,6 +3,8 @@
  "tagline": "Online, or Local (no internet)",
  "order": 900,
  "net": true,
+ "rating": "everyone",
+ "kidSafe": true,
  "needsWifi": true,
  "color": "#123a4a",
  "genre": "Multiplayer",

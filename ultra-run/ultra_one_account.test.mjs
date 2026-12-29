@@ -1,7 +1,7 @@
 // Checked-against: ultra_account.mjs (siteSignedIn, siteAuth), library_sync.mjs (signedIn), ultra_store_client.mjs (/store/state signedIn). 23 Dec 2026.   node --test ultra_one_account.test.mjs
 // ONE ANSWER TO "IS THIS CONSOLE SIGNED IN". The Store asked one part of the account file and the library another, so a paired console
 // could be signed in in one place and not in the next. Whichever way it was paired, every part now says the same; and a half-written pairing is no pairing anywhere. The files here are made up.
-import {test} from 'node:test'; import assert from 'node:assert/strict'; import {mkdtempSync, writeFileSync} from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import {execFileSync} from 'node:child_process';
+import './own_tmp.mjs'; import {test} from 'node:test'; import assert from 'node:assert/strict'; import {mkdtempSync, writeFileSync} from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import {execFileSync} from 'node:child_process';
 const T = mkdtempSync(path.join(os.tmpdir(), 'one-acct-')), HERE = import.meta.dirname; let n = 0;
 const ask = file => { const f = path.join(T, ++n + '.json'); if (file) writeFileSync(f, JSON.stringify(file)); const out = execFileSync(process.execPath, ['--input-type=module', '-e', "const a = await import('./ultra_account.mjs'), l = await import('./library_sync.mjs'); console.log('ANSWER ' + JSON.stringify([!!a.siteSignedIn(), !!a.siteAuth(), !!l.signedIn(), JSON.stringify([a.siteSignedIn(), l.signedIn()])])); process.exit(0);"],
   {cwd: HERE, encoding: 'utf8', env: {...process.env, ULTRA_ACCOUNT_FILE: f, ULTRA_LIBSYNC_ACCOUNT: f, ULTRA_LIBSYNC_STATE: path.join(T, 's.json')}}); return JSON.parse(out.slice(out.indexOf('ANSWER ') + 7)); };

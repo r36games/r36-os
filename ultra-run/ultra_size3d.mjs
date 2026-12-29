@@ -1,4 +1,4 @@
-// Checked-against: ultra_gpucounters.mjs (dots and triangles, not the size they were drawn at), ultra_sharpness.mjs (chooses a size, does not see a game's own). 23 Dec 2026.
+// Checked-against: ultra_gpucounters.mjs (dots and triangles, not the size they were drawn at), ultra_framegov.mjs (chooses a size, does not see a game's own). 23 Dec 2026.
 // THE SIZE A GAME'S 3D IS REALLY DRAWN AT. DUSTLINE 1.0 drew 432x432 on every Ultra and no log said so; BLACKLINE draws 504x504 into its own picture and enlarges it. The size of the canvas does not tell, so
 // this adds up the corners drawn at each size: the size with the most is where the 3D is. A pass over the whole of it (six corners or fewer, one copy, at that size or larger) is counted apart. A few sums a draw.
 export function size3d(w0 = 0, h0 = 0) {

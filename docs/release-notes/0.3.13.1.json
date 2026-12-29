@@ -1,0 +1,12 @@
+{
+ "version": "0.3.13.1",
+ "important": false,
+ "en": [
+  "Your saves are safe when the console gets a new game ready by itself.",
+  "Before, that could write over a save."
+ ],
+ "es": [
+  "Tus partidas están a salvo cuando la consola prepara un juego nuevo.",
+  "Antes, eso podía escribir encima de una partida guardada."
+ ]
+}

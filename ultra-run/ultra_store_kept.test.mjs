@@ -1,6 +1,6 @@
 // Checked-against: ultra_store_client.mjs (tooBig, hold, isUpdate, state, mine), ultra_fits.mjs, ultra_store_client.test.mjs (the same small store). 24 Dec 2026.
 // A newer version that needs more memory than this console has is never found as an update; the same version on a console with the memory is. No list for one console: /etc/r36/games-kept is read by nobody.
-import test from 'node:test';
+import './own_tmp.mjs'; import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

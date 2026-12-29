@@ -99,6 +99,17 @@ back() { local e; echo 1 > $M/lun.0/forced_eject 2>/dev/null; echo "" > $M/lun.0
   [ $BACK -gt 1 ] && say "games drive back after $BACK tries"; BACK=0; rm -f $F
   gamebusy || timeout 20 bash /usr/local/lib/r36/saves-join.sh here >/dev/null 2>&1   # (what was saved meanwhile, in the folder underneath, joins the rest now and not at the next start)
   wifi; return 0; }
+# A DRIVE THE KERNEL HAS LOCKED (25 Dec 2026). A broken chain of files, and Linux makes the drive read-only: no save, no game added or removed, no word on the screen. 2 h 37 min like that on an Ultra on 25 Dec. Now, as soon as no game
+# is open: off, looked over and mended as at a start (fat-check.sh: the saves are copied first), and on again. Three tries, a minute apart. If it stays locked it stays readable, the saves live on the system drive meanwhile
+# (saves-locked: settings/profiles.mjs savesTop, ultra_saveplace.mjs), and the menu says so (/run/r36-drive-locked). What was saved there comes back to the drive once it is well, here or at the next start (saves-join.sh locked)
+ASIDE=${R36_SAVES_ASIDE:-/var/lib/r36/saves-locked}; LK=${R36_RUN_DIR:-/run}/r36-drive-locked
+locked() { local m o; while read -r _ m _ o _; do [ "$m" = /games ] && case ",$o," in *,ro,*) return 0;; esac; done < "${R36_MOUNTS:-/proc/mounts}"; return 1; }
+aside() { local kb; [ -d "$ASIDE" ] || { kb=$(timeout 20 du -sk --exclude=.compile-cache /games/Saves 2>/dev/null | cut -f1); [ "${kb:-0}" -le 200000 ] && mkdir -p "$ASIDE.new" && { [ ! -d /games/Saves ] || tar -C /games/Saves --exclude=.compile-cache --exclude=./.found -cf - . 2>/dev/null | tar -C "$ASIDE.new" -xf -; } && sync -f "$ASIDE.new" && mv "$ASIDE.new" "$ASIDE"; }
+  [ -d "$ASIDE" ] && { echo "$ASIDE" > "$LK"; say "games drive: it stays locked. Saves go to the system drive meanwhile"; systemctl try-restart --no-block r36-home 2>/dev/null; }; }
+mend() { gamebusy && return 0; [ -e "$LK" ] && return 0; [ ${LKN:-0} -lt 3 ] || { [ $NOW -lt ${LKT:-0} ] || { LKT=$((NOW + 60)); aside; }; return 0; }; [ $NOW -ge ${LKT:-0} ] || return 0; LKN=$((${LKN:-0} + 1)); LKT=$((NOW + 60)); say "games drive locked by the kernel, mending it, try $LKN"
+  if umount /games 2>/dev/null; then bash /usr/local/lib/r36/fat-check.sh games "$P" 2>&1 | while IFS= read -r l; do say "$l"; done; mount /games 2>/dev/null
+    if mounted && ! locked; then rm -f "$LK"; say "games drive: it can be written again"; timeout 60 bash /usr/local/lib/r36/saves-join.sh locked >/dev/null 2>&1; return 0; fi
+  else say "games drive: in use, not mended yet"; fi; return 0; }   # (locked again after the third try: its next round puts the saves aside)
 # A LINK THAT DROPS IS NOT GIVEN THE DRIVE AGAIN AND AGAIN: each time is an unmount, a check and a mount of the drive people's saves are on. It must hold for NEED rounds first: 4, and four times as long after every
 # time the computer lost it within two minutes, up to about 5 minutes. A cable that stays out for 20 s starts afresh
 take() { [ -n "${SINCE:-}" ] && [ $((NOW - SINCE)) -lt 120 ] && { NEED=$((${NEED:-4} * 4)); [ $NEED -le 300 ] || NEED=300; say "the computer let go after $((NOW - SINCE)) s: the drive waits for a link that holds $NEED s"; }; SINCE=; back; }
@@ -183,7 +194,7 @@ while :; do
   # resets on the media change can never be driven round give, reset, take, give again (each round a beep and a lost adapter).
   [ ${OFF:-0} -ge $GAP ] && { GAVE=0; ASK=0; }; [ ${OFF:-0} -ge $GAP ] && TRY=0
   [ ${OFF:-0} -ge 20 ] && NEED=4
-  if [ -n "$P" ]; then [ -e $F ] || mounted || { back; NOW=$(secs); }; rd $M/lun.0/file; L=$RD
+  if [ -n "$P" ]; then [ -e $F ] || { if mounted; then if locked; then mend; NOW=$(secs); fi; else back; NOW=$(secs); fi; }; rd $M/lun.0/file; L=$RD
     # a test card is always plugged into the test computer: it hands the drive over only while /run/r36-usb-drive-try exists
     T=1; [ -f /etc/r36/sshd_test ] && [ ! -e /run/r36-usb-drive-try ] && T=0; [ -e $C ] && T=0
     # (wait 4 s after the cable goes in before giving the drive away: long enough to learn it is a console)

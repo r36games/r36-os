@@ -5,4 +5,8 @@
   "Sauce R36s Panel1": {"speaker": "HP"}, "Sauce R36s Panel2": {"speaker": "HP"}, "Sauce R36s Panel3": {"speaker": "HP"}, "Sauce R36s Panel4": {"speaker": "HP"},
   "Game Console XGB36": {"speaker": "HP"},
   "Game Console R36S": {"speaker": "HP", "headphones": "SPK"}, "Game Console R36S Panel1": {"speaker": "HP", "headphones": "SPK"}, "Game Console R36S Panel2": {"speaker": "HP", "headphones": "SPK"},
-  "Game Console R36S Panel3": {"speaker": "HP", "headphones": "SPK"}, "Game Console R36S Panel4": {"speaker": "HP", "headphones": "SPK"}}}
+  "Game Console R36S Panel3": {"speaker": "HP", "headphones": "SPK"}, "Game Console R36S Panel4": {"speaker": "HP", "headphones": "SPK"},
+  "Game Console R36S Panel4 Type2": {"speaker": "HP", "headphones": "SPK"}, "Game Console R36S V30": {"speaker": "HP", "headphones": "SPK"}, "Game Console RG36": {"speaker": "HP", "headphones": "SPK"}, "Game Console R36sPlus": {"speaker": "HP", "headphones": "SPK"},
+  "XiFan R36Pro": {"speaker": "HP", "headphones": "SPK"}, "XiFan R36Max": {"speaker": "HP", "headphones": "SPK"},
+  "Clone R36s Type 2 Panel2 With Amplifier": {"speaker": "HP"}, "Clone R36s Type 2 Stick B4 With Amplifier": {"speaker": "HP"},
+  "Sauce R36s Panel5": {"speaker": "HP"}, "Sauce R36s Panel1 60Hz": {"speaker": "HP"}, "Sauce R36s Panel2 60Hz": {"speaker": "HP"}, "Sauce R36s Panel4 60Hz": {"speaker": "HP"}}}

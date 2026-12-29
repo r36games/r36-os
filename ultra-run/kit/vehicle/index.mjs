@@ -70,7 +70,8 @@ export function createVehicle(track, options={}) {
     s.jump=height(s.z)
     s.pitch=atan((height(s.z+1)-height(s.z-1))*.5)
     s.landed=wasUp&&s.jump===0?.23:max(0,s.landed-dt)
-    s.bob=sin(s.t*13)*.011-.072*sin(s.landed/.23*Math.PI)
+    // the body rides the road, not a clock (25 Dec 2026: it bobbed while standing still): one rise and fall every 8.5 m, the beat it had at 17.5 m/s, less of it under 5 m/s, none at a stand
+    s.bob=sin(s.z*.743)*.011*min(1,abs(s.speed)/5)-.072*sin(s.landed/.23*Math.PI)
     return old
   }
   return {reset,step}

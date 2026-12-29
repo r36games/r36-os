@@ -13,7 +13,7 @@
 //   ent.online               online rooms are open (always true for LAN and local play: the pass only gates online)
 //   ent.freeLimit            'level-1' | '10min' | null: what the free part is when !ent.full
 //   ent.card()               {title, lines}: the standard locked card ("Get the full game" / "Online needs the pass");
-//                            in kid mode it says to ask a grown-up and never names a price or a place to buy
+//                            in kid mode it says only what is so, and never names a price or a place to buy
 //   await ent.refresh()      ask the console again (after the store screen closes)
 // QA: ?qa&owned=0|1 forces the answer.
 
@@ -37,8 +37,8 @@ export function createEntitlement({manifest = {}, player = null, G = globalThis}
   const tr = (id, v) => G.ultraT ? G.ultraT(id, v) : globalThis.ultraT ? globalThis.ultraT(id, v) : id;   // (lang/<language>.mjs through kit/shell/strings.mjs)
   E.card = (what = 'full') => {
     const kid = !!(player && player.kid);
-    if (what === 'online') return {title: tr('ui.ent.online'), lines: kid ? [tr('ui.ent.onlineOff'), tr('ui.ent.askGrownUp')] : [tr('ui.ent.needPass'), tr('ui.ent.openStore')]};
-    return {title: tr('ui.ent.full'), lines: kid ? [tr('ui.ent.freeEnd'), tr('ui.ent.askFull')] : [tr('ui.ent.freeEnd'), tr('ui.ent.getFull')]};
+    if (what === 'online') return {title: tr('ui.ent.online'), lines: kid ? [tr('ui.ent.onlineOff')] : [tr('ui.ent.needPass'), tr('ui.ent.openStore')]};
+    return {title: tr('ui.ent.full'), lines: kid ? [tr('ui.ent.freeEnd')] : [tr('ui.ent.freeEnd'), tr('ui.ent.getFull')]};
   };
   return read();
 }

@@ -9,6 +9,7 @@
 // ONE LOADING SCREEN (14 Dec): a game carries its own copy of the shared load screen, and old copies kept showing the old logo and a blank card.
 // The runtime's copy (kit/shell) is used in place of any game's: same address, so what it reads beside it (the game's card) is the game's own.
 // (by name, not by folder: on the console a game's folder is a link, and node gives a module its real address)
+import {performance} from './ultra_realtime.mjs'; import {CARD, placed as placedOf} from './ultra_oldwords.mjs'; const placed = b => process.env.ULTRA_OLDWORDS === '0' ? b : placedOf(b);   // (the controls picture of a game made before the buttons went by place)
 const KIT = new URL('./kit/shell/', import.meta.url), SHARED = /\/shell\/(ultra-load\.mjs|load-card\.mjs|loading-news\.mjs|brand\/(?:logo|splash)\.mjs)$/;
 // ONE LOADING CARD, ALSO FOR OLD SHELLS (18 Dec 2026: 0.3.6.2 showed the old gold loader bar): a game's own copy of
 // shell/ultra-shell.mjs from before the hand-off to window.ultraLoader draws its own loading screen (drawLoading: the game's
@@ -19,8 +20,13 @@ export const LOADING_HANDOFF = '    if (globalThis.__ultraCard) { globalThis.__u
 /** a game's shell source with its loading screen handed to the runtime (unchanged when it already is, or has none) */
 export function ownLoading(src) { const t = String(src); if (t.includes('globalThis.__ultraCard')) return t; const i = t.indexOf(LOADING_AT);
   return i < 0 ? t : t.slice(0, i + LOADING_AT.length) + LOADING_HANDOFF + t.slice(i + LOADING_AT.length); }
-let site = '', imports = {}, inline = {}, port = null; const asked = new Map();
-export function initialize(data) { site = data.site; imports = data.imports || {}; inline = data.inline || {}; port = data.port || null;
+// "A SAVE WAS TAKEN" IS SAID ONCE (29 Dec 2026, Star Tiles on two consoles: the title was drawn for ever and the game was ended as hung). Shells packed from 16 to 26 Dec keep the answer to "has the account a newer save?" and give it again at every title; a title that hears
+// yes is drawn anew and asks again, without end. It needs an account with a save this console has not. The kit is cured since 8db3d986, the games packed in those days carry the old line: it is put right as it is read, only where it stands there word for word, once.
+export const TAKEN_AT = 'return loaded.then(took => {', TAKEN_ONCE = ' if (took) { if (loaded.told) took = false; else loaded.told = true; }';
+/** a game's shell source as it runs here: its loading card is ours, and it hears of a taken save once. Any other text in it is as the game brought it */
+export function ownShell(src) { const t = ownLoading(src), i = t.indexOf(TAKEN_AT) + TAKEN_AT.length; return i < TAKEN_AT.length || t.indexOf(TAKEN_AT, i) >= 0 || t.startsWith(TAKEN_ONCE, i) ? t : t.slice(0, i) + TAKEN_ONCE + t.slice(i); }
+let site = '', real = '' /* (the game's own folder where the site only links to it) */, imports = {}, inline = {}, port = null; const asked = new Map();
+export function initialize(data) { site = data.site; real = data.real || ''; imports = data.imports || {}; inline = data.inline || {}; port = data.port || null;
   if (port) port.on('message', ({u, text}) => { const f = asked.get(u); asked.delete(u); if (f) f(text); }); }
 export async function resolve(specifier, context, next) {
   if (imports[specifier]) return {url: imports[specifier], shortCircuit: true};
@@ -40,7 +46,7 @@ export async function load(url, context, next) {
   if (inline[url] !== undefined) return {format: 'module', source: inline[url], shortCircuit: true};
   if (port && url.startsWith('blob:')) { const text = await new Promise(res => { asked.set(url, res); port.postMessage(url); }); if (text === null) throw new Error('no such blob: ' + url); return {format: 'module', source: text, shortCircuit: true}; }   // i18n-ok
   { const m = url.startsWith('file:') && !url.startsWith(KIT.href) && SHARED.exec(new URL(url).pathname); if (m) try { const {readFile} = await import('node:fs/promises'); return {format: 'module', source: await readFile(new URL(m[1], KIT)), shortCircuit: true}; } catch {} }
-  if (url.startsWith(site)) { const {readFile} = await import('node:fs/promises'); const u = new URL(url); u.search = ''; const b = await readFile(u); return {format: 'module', source: SHELL.test(u.pathname) ? ownLoading(b) : b, shortCircuit: true}; }
+  if (url.startsWith(site) || (real && url.startsWith(real))) { const {readFile} = await import('node:fs/promises'); const u = new URL(url); u.search = ''; const b = await readFile(u); return {format: 'module', source: SHELL.test(u.pathname) ? ownShell(b) : CARD.test(u.pathname) ? placed(b) : b, shortCircuit: true}; }
   return next(url, context);
 }
 
@@ -63,7 +69,7 @@ export function syncHooks(data, blobText, onRead) {
       if (inl[url] !== undefined) return {format: 'module', source: inl[url], shortCircuit: true};
       if (url.startsWith('blob:')) { const t = blobText.get(url); if (t == null) throw new Error('blob module not readable yet: ' + url); return {format: 'module', source: t, shortCircuit: true}; }
       { const m = url.startsWith('file:') && !url.startsWith(kitHref) && SHARED.exec(new URL(url).pathname); if (m) try { return {format: 'module', source: readFileSync(new URL(m[1], KIT)), shortCircuit: true}; } catch {} }
-      if (url.startsWith(siteHref)) { const u = new URL(url); u.search = ''; const b = readFileSync(u); return {format: 'module', source: SHELL.test(u.pathname) ? ownLoading(b) : b, shortCircuit: true}; }
+      if (url.startsWith(siteHref) || (data.real && url.startsWith(data.real))) { const u = new URL(url); u.search = ''; const b = readFileSync(u); return {format: 'module', source: SHELL.test(u.pathname) ? ownShell(b) : CARD.test(u.pathname) ? placed(b) : b, shortCircuit: true}; }
       return next(url, context);
     }};
 }

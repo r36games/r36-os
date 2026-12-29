@@ -8,7 +8,7 @@
 // buffer and read back through a pack buffer at a fixed rate; a worker thread measures each picture (mean brightness,
 // share of solid magenta, a hash) and, when recording, writes it as a JPEG. Nothing heavy runs on the game's thread.
 //   always:            a 64 px picture every 2 s (the watch)
-//   --record=DIR[@FPS[@PX]] (or ULTRA_RECORD=DIR): FPS pictures a second (default 10) at PX wide (default 360), to DIR,
+//   --record=DIR[@FPS[@PX]] (or ULTRA_RECORD=DIR; %p in DIR is the program's number, for several that come one after another): FPS pictures a second (default 10) at PX wide (default 360), to DIR,
 //                      plus frames.jsonl (time, playing, brightness per picture), PNGs (capture size) at faults and at the
 //                      moments (--moments=5,10,20 seconds after "playing", or the game's test.moments), and watch.json
 //   --watch=fatal (or ULTRA_WATCH=fatal): a screen fault ends the run (code 1) once its picture is saved
@@ -18,6 +18,7 @@
 //   screen-black   mean brightness under 8/255 for 6 s          screen-frozen  the same picture for 5 s while the game still asks for frames (in play; an idle page is not frozen)
 //   screen-magenta over 60 % solid magenta for 2 s               screen-nodraw  no frame shown for 6 s (not paused)
 //   screen-start   the start rule above
+import {performance, setTimeout, setInterval} from './ultra_realtime.mjs';
 import {Worker} from 'node:worker_threads';
 import {mkdirSync, writeFileSync, appendFileSync, existsSync, statSync, utimesSync} from 'node:fs';
 import path from 'node:path';
@@ -30,7 +31,7 @@ export function mountWatch(host, {native, scrW, scrH, onLook, asked = false}) {
   // to /opt/ultra-rec/<lease>/<game>-<time>, which the broker's recorder (tools/console-record) collects and reviews
   const lease = process.env.ULTRA_LEASE && existsSync('/opt/ultra-run') ? process.env.ULTRA_LEASE.replace(/\W/g, '') : '';
   const rec = ARG.record || process.env.ULTRA_RECORD || (lease ? `/opt/ultra-rec/${lease}/${host.game}-${Date.now()}@10@360` : '');
-  const [rdir, rfps, rpx, rall] = rec.split('@'), EXACT = rall === 'all'; let limes = 0;   // (--record=DIR@60@160@all, for tests: every picture, read whole the moment it is shown. The ordinary way is two pictures behind, so the last two before a still screen were never written)
+  const [rdir, rfps, rpx, rall] = rec.replace('%p', process.pid).split('@'), EXACT = rall === 'all', NOW = rall === 'now'; let limes = 0, nowAt = 0;   // (--record=DIR@60@160@all, for tests: every picture, read whole the moment it is shown. The ordinary way is two pictures behind, so the last two before a still screen were never written)
   const DIR = rdir ? path.resolve(rdir) : path.join('/tmp', 'ultra-run-watch', host.game);
   try { mkdirSync(DIR, {recursive: true}); } catch {}
   const FATAL = (ARG.watch || process.env.ULTRA_WATCH || (lease ? 'fatal' : '')) === 'fatal';
@@ -56,11 +57,13 @@ export function mountWatch(host, {native, scrW, scrH, onLook, asked = false}) {
     autostart: ARG.autostart || '', seconds: +ARG.seconds || 0, screen: scrW + 'x' + scrH, moments, at: new Date().toISOString()})); } catch {}
   const worker = new Worker(new URL('./ultra_watch_worker.mjs', import.meta.url), {workerData: {dir: DIR, here: host.HERE, live: LIVE}});
   worker.unref();
+  let aiOn = false, bigs = [], bigPend = null; const doneBy = new Map(); let doneN = 0; const later = f => { doneBy.set(++doneN, f); return doneN; };   // (a person's own AI is connected, ultra_ai.mjs: the last ten seconds stay as small pictures in the worker, two a second; a whole one when it is asked for)
   let slots = null, pend = null, pendPng = null, k = 0, nextCap = 0, presents = 0, lastShownAt = performance.now(), wantFull = null, sent = 0, framesOut = 0, drawn = 0, given = -1, again = false;   /* (drawn: pictures the program itself has shown; given: the one last handed to a computer) */
   const cost = {ms: 0, max: 0, caps: 0}, t0 = performance.now();
   let loadAt = 0, playAt = 0, sawPicture = false, startChecked = false, ended = false;
   const faults = [], open = new Set(); let black = null, frozen = null, mag = null, lastHash = -1;
   const secs = t => +((t - t0) / 1000).toFixed(1);
+  const still = () => !!host.paused() || !!host.menuActive() || (!!host.playState && host.playState() === 'menu');   // (a game on the shell says itself that a menu is up: its pause is a still picture on purpose, and was called frozen after 5 s; 25 Dec 2026)
   const setup = () => { slots = [0, 1].map(() => { const fbo = n.createFramebuffer(), rb = n.createRenderbuffer(), pbo = n.createBuffer();
     n.bindRenderbuffer(RB, rb); n.renderbufferStorage(RB, RGBA8, W, H); n.bindRenderbuffer(RB, 0);
     n.bindFramebuffer(DFB, fbo); n.framebufferRenderbuffer(DFB, COL0, RB, rb);
@@ -75,7 +78,7 @@ export function mountWatch(host, {native, scrW, scrH, onLook, asked = false}) {
   const clear = kind => open.delete(kind);
   const writeState = () => { try { writeFileSync(path.join(DIR, 'watch.json'), JSON.stringify(status(), null, 1)); } catch {} };
   // a picture's numbers, back from the worker
-  worker.on('message', r => { if (asked || (ended && !FATAL)) return; const {t, luma, magenta, hash, meta} = r;
+  worker.on('message', r => { if (r.done) { const f = doneBy.get(r.done); doneBy.delete(r.done); if (f) f(r.n); return; } if (asked || (ended && !FATAL)) return; const {t, luma, magenta, hash, meta} = r;
     if (luma >= 8) sawPicture = true;
     if (luma < 8) { black = black ?? t; if (t - black >= 6000 && (meta.playing || t - t0 > START)) raise('black', t); } else { black = null; clear('black'); }
     if (magenta > 0.6) { mag = mag ?? t; if (t - mag >= 2000) raise('magenta', t); } else { mag = null; clear('magenta'); }
@@ -95,6 +98,7 @@ export function mountWatch(host, {native, scrW, scrH, onLook, asked = false}) {
   const probe = (drawFb, readFb, scissor) => { const t = performance.now(); presents++; if (!again) { drawn++; lastShownAt = t; }
     if (EXACT) { const at = Date.now(), buf = new Uint8Array(scrW * scrH * 4); native.grab(buf); let m = 0; for (let i = 0; i < buf.length; i += 4) { const r = buf[i], g = buf[i + 1], b = buf[i + 2]; if (g > 50 && b < g * .3 && Math.abs(r - g / 2) < g * .1) m++; }   // (lime, #80ff00, as bright or as dimmed as the menu draws it: the menu has no such colour of its own, its logo has magenta)
       appendFileSync(path.join(DIR, 'frames.jsonl'), JSON.stringify({n: sent, t: secs(t), at, pid: process.pid, points: m}) + '\n'); if ((m && ++limes < 4) || sent % 60 === 0) worker.postMessage({full: true, name: path.join(DIR, `x-${at}-${sent}.png`), w: scrW, h: scrH, buf}, [buf.buffer]); sent++; return; }
+    if (NOW) { if (t - nowAt < every0 * .8) return; nowAt = t; const buf = new Uint8Array(scrW * scrH * 4); native.grab(buf); worker.postMessage({full: true, type: 'jpg', name: path.join(DIR, `f-${Date.now()}.jpg`), w: scrW, h: scrH, buf}, [buf.buffer]); return; }   // (@now, for tests: the picture on the screen at this moment, whole, named by the clock; the ordinary way is two pictures behind)
     const pa = playAt;
     const due = [];
     if (pa) for (const m of moments) if (!m.done && t - pa >= m * 1000) due.push(m);
@@ -103,28 +107,35 @@ export function mountWatch(host, {native, scrW, scrH, onLook, asked = false}) {
     if (wantFull && !wantFull.look && native.capture) { pendPng = wantFull.name; wantFull = null; nextCap = 0; }
     if (wantFull) { const f = wantFull; wantFull = null; const buf = new Uint8Array(scrW * scrH * 4); native.grab(buf);
       worker.postMessage({full: true, name: f.name, w: scrW, h: scrH, buf}, [buf.buffer]); if (f.look) log('look', f.name); }
-    if (t < nextCap || (asked && !linkOn)) return;
-    const every = linkOn ? 500 : every0; nextCap = Math.max(nextCap + every, t);
+    if (native.capture && native.captured && (bigPend || bigs.length)) {   // (the whole screen, once, on the way the small ones take. The chip hands a picture over at the next capture of the same size, so two are asked for; the last pixel says that it is the whole one and not a small one from before)
+      if (!bigPend) { bigPend = bigs.shift(); bigPend.n = 0; pend = null; } const b = bigPend; if (b.n++ < 2) { native.capture(scrW, scrH, drawFb, readFb, !!scissor); return; }
+      const buf = new Uint8Array(scrW * scrH * 4), e = buf.length - 4; buf.set([1, 254, 3, 77], e); if (native.captured(buf) && !(buf[e] === 1 && buf[e + 1] === 254 && buf[e + 2] === 3 && buf[e + 3] === 77)) { bigPend = null; nextCap = t + 500; worker.postMessage({full: true, type: 'jpg', name: b.name, w: scrW, h: scrH, buf, done: later(b.done)}, [buf.buffer]); } return; }
+    if (!native.capture && bigs.length) { const b = bigs.shift(), buf = new Uint8Array(scrW * scrH * 4); native.grab(buf); worker.postMessage({full: true, type: 'jpg', name: b.name, w: scrW, h: scrH, buf, done: later(b.done)}, [buf.buffer]); }
+    if (t < nextCap || (asked && !linkOn && !aiOn)) return;
+    const every = linkOn || aiOn ? 500 : every0; nextCap = Math.max(nextCap + every, t);
     const a = performance.now();
     if (native.capture && native.captured) {   // the native path (ultra_native.c capture): the game's thread never waits
       native.capture(W, H, drawFb, readFb, !!scissor);
-      if (pend) { const buf = new Uint8Array(W * H * 4); if (native.captured(buf)) { pend.shown = presents - pend.p; if (linkOn) given = pend.drawn; worker.postMessage({w: W, h: H, buf, t: pend.t, meta: pend, save: recording, png: pend.png, live: linkOn ? LINKS : ''}, [buf.buffer]); sent++; } }
-      pend = {t, t0: t, p: presents, drawn, n: sent, playing: !!pa, paused: !!host.paused() || !!host.menuActive(), png: pendPng}; if (pendPng) nextCap = 0; pendPng = null;   /* (read back on the very next frame) */
+      if (pend) { const buf = new Uint8Array(W * H * 4); if (native.captured(buf)) { pend.shown = presents - pend.p; if (linkOn) given = pend.drawn; worker.postMessage({w: W, h: H, buf, t: pend.t, meta: pend, save: recording, png: pend.png, live: linkOn ? LINKS : '', ring: aiOn && !pend.paused}, [buf.buffer]); sent++; } }
+      pend = {t, t0: t, p: presents, drawn, n: sent, playing: !!pa, paused: still(), png: pendPng}; if (pendPng) nextCap = 0; pendPng = null;   /* (read back on the very next frame) */
       const d = performance.now() - a; cost.ms += d; cost.caps++; if (d > cost.max) cost.max = d; return; }
     if (!slots) setup();
     if (scissor) n.disable(SCIS);
     // the picture read at the last capture: by now long finished on the chip
     const prev = slots[k ^ 1];
     if (prev.meta) { const buf = new Uint8Array(W * H * 4); n.bindBuffer(PACK, prev.pbo); n.getBufferSubData(PACK, 0, buf); n.bindBuffer(PACK, 0);
-      prev.meta.shown = presents - prev.meta.p; worker.postMessage({w: W, h: H, buf, t: prev.meta.t, meta: prev.meta, save: recording, live: linkOn ? LINKS : ''}, [buf.buffer]); prev.meta = null; sent++; }
+      prev.meta.shown = presents - prev.meta.p; worker.postMessage({w: W, h: H, buf, t: prev.meta.t, meta: prev.meta, save: recording, live: linkOn ? LINKS : '', ring: aiOn && !prev.meta.paused}, [buf.buffer]); prev.meta = null; sent++; }
     const s = slots[k];
     n.bindFramebuffer(RFB, 0); n.bindFramebuffer(DFB, s.fbo); n.blitFramebuffer(0, 0, scrW, scrH, 0, 0, W, H, CBIT, LIN);
     n.bindFramebuffer(RFB, s.fbo); n.bindBuffer(PACK, s.pbo); n.readPixels(0, 0, W, H, RGBA, UB, 0, 0); n.bindBuffer(PACK, 0);
     n.bindFramebuffer(DFB, drawFb); n.bindFramebuffer(RFB, readFb); if (scissor) n.enable(SCIS);
-    s.meta = {t, t0: t, p: presents, n: sent, playing: !!pa, paused: !!host.paused() || !!host.menuActive()};
+    s.meta = {t, t0: t, p: presents, n: sent, playing: !!pa, paused: still()};
     k ^= 1;
     const d = performance.now() - a; cost.ms += d; cost.caps++; if (d > cost.max) cost.max = d; };
   const status = () => ({dir: DIR, recording, fps: recording ? +(1000 / every0).toFixed(1) : linkOn ? 2 : 0.5, size: W + 'x' + H, fatal: FATAL, faults,
     pictures: sent, framesWritten: framesOut, presents, cost: {msPerCapture: cost.caps ? +(cost.ms / cost.caps).toFixed(3) : 0, maxMs: +cost.max.toFixed(2), msPerFrame: presents ? +(cost.ms / presents).toFixed(3) : 0}});
-  return {probe, status, loaded: () => { loadAt = performance.now(); }, playing: () => { playAt = performance.now(); }, finish: () => { writeState(); return status(); }};
+  /** a person's own AI: ai(on) keeps the last ten seconds; strip(file, done(pictures)) writes them as one picture; big(file, done) the whole screen as it is shown next (a screen that stands still is put up again) */
+  const nudge = (n = 0) => { if (n > 12 || (!bigs.length && !bigPend)) return; if (performance.now() - lastShownAt > 60 && host.showAgain) { again = true; try { host.showAgain(); } catch (e) { fault(e); } again = false; } setTimeout(() => nudge(n + 1), 60).unref(); };
+  const ai = on => { aiOn = !!on; if (!on) worker.postMessage({ringOff: true}); }, strip = (name, done) => worker.postMessage({strip: name, done: later(done)}), big = (name, done) => { bigs.push({name, done}); setTimeout(() => nudge(), 60).unref(); };
+  return {ai, strip, big, probe, status, loaded: () => { loadAt = performance.now(); }, playing: () => { playAt = performance.now(); }, finish: () => { writeState(); return status(); }};
 }

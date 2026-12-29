@@ -3,7 +3,7 @@
 //   const w = new Worker(new URL(YOUR_FILE, import.meta.url), {type: 'module'}); w.postMessage(data, [buffer]); w.onmessage = e => e.data; w.terminate();
 // SharedArrayBuffer and Atomics work, and a typed array over shared memory can go straight to a graphics call. In a browser shared memory needs two headers (Cross-Origin-Opener-Policy: same-origin and
 // Cross-Origin-Embedder-Policy: require-corp); without them crossOriginIsolated is false and data is copied or handed over. Never Atomics.wait on the game's own thread: a browser refuses it.
-// The worker has no page, no canvas and no graphics calls. It reads the game's own files and nothing else (ultra_worker_boot.mjs). Each costs about 7 to 8 MB and 50 to 80 ms to start (an arm64 computer).
+// The worker has no page, no canvas and no graphics calls. It reads the game's own files and nothing else (ultra_worker_boot.mjs). Each costs about 7 to 8 MB and 50 to 80 ms to start (the test Pi).
 import {Worker as Thread} from 'node:worker_threads';
 const BOOT = new URL('./ultra_worker_boot.mjs', import.meta.url);
 /** fileOf(address) -> a path on this computer; textOf(blob: address) -> its text; root: the game's own folder; base: the page's address */

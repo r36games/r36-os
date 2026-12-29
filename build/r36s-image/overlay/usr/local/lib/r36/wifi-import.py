@@ -76,10 +76,7 @@ def save(d):
     net = 'network={\n\tssid=%s\n' % hx + sec + ('\tscan_ssid=1\n' if hidden else '') + '\tpriority=10\n}\n'
     write_conf(head.rstrip('\n') + '\n' + ''.join(kept) + net)
     if tz and re.fullmatch(r'[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+)*', tz) and os.path.exists(ROOT + '/usr/share/zoneinfo/' + tz):
-        lt = ROOT + '/etc/localtime'
-        try: os.remove(lt)
-        except OSError: pass
-        os.symlink('/usr/share/zoneinfo/' + tz, lt); open(ROOT + '/etc/timezone', 'w').write(tz + '\n')
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import timeset; tz = timeset.set_timezone(tz) or ''   # (one place sets it, and keeps a copy)
     else: tz = ''
     return ssid, (country if re.fullmatch(r'[A-Z]{2}', country) else ''), tz
 

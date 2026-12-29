@@ -1,0 +1,29 @@
+name: card image
+# The whole card from source, the one command of docs/BUILD.md, on a computer that has nothing of ours. Started by hand. It shows whether the build works:
+# the image is checked, its size and sha256 are shown, and it is not kept, because no console has started it.
+# The R36S card is built with the very line in README (automatic updates off), the R36 Ultra's without that word, as our own cards are: build/image-gate.sh stops either if the card says otherwise.
+on: workflow_dispatch
+permissions: {contents: read}
+defaults: {run: {shell: bash}}
+jobs:
+  image:
+    name: ${{ matrix.device }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {device: r36s, updates: 'off'}
+          - {device: r36-ultra, updates: ''}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Room on this computer
+        run: df -h / /mnt; free -g; nproc
+      - name: make image
+        run: make image DEVICE=${{ matrix.device }} UPDATES=${{ matrix.updates }}
+      - name: The image against its sha256
+        run: cd dist && ls -la && grep zst *.sha256 | sha256sum -c -
+      - name: Room left
+        if: always()
+        run: df -h / /mnt; du -sh work dist || true

@@ -1,5 +1,5 @@
 // Checked-against: VN(drawList ...) in ultra_native.c, 23 Dec 2026. node draw-list-c.test.mjs : the native half with stand-in GL calls (needs gcc or cc): good lines are drawn, bad ones are not, and nothing past the list is read
-import {readFileSync, writeFileSync, mkdtempSync} from 'node:fs'; import {fileURLToPath} from 'node:url'; import {execFileSync} from 'node:child_process'; import {tmpdir} from 'node:os'; import {join} from 'node:path';
+import '../own_tmp.mjs'; import {readFileSync, writeFileSync, mkdtempSync} from 'node:fs'; import {fileURLToPath} from 'node:url'; import {execFileSync} from 'node:child_process'; import {tmpdir} from 'node:os'; import {join} from 'node:path';
 const s = readFileSync(fileURLToPath(new URL('./ultra_native.c', import.meta.url)), 'utf8'), i = s.indexOf('VN(drawList,'), body = s.slice(i, s.indexOf('VN(drawRangeElements', i));
 const c = `#include <stdint.h>
 #include <stdio.h>

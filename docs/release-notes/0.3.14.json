@@ -1,0 +1,24 @@
+{
+ "version": "0.3.14",
+ "important": false,
+ "en": [
+  "Many more games fit: their big pictures and sounds now live on the big drive.",
+  "Films have a simple player with a padlock, and B always goes back to the menu.",
+  "Kids is one switch with one PIN.",
+  "If a game stops answering, hold START to leave it.",
+  "Sign in with your phone: scan the code and it is already filled in. You can leave the page, the code stays.",
+  "Less battery used: it looks for updates only when you come to the menu. On the charger it updates with the screen off.",
+  "If the games drive is damaged, your console repairs it by itself, and your saves are kept meanwhile.",
+  "The next update counts down from 10, then restarts. Dismiss stops it. Sent from the desktop app, it restarts at once."
+ ],
+ "es": [
+  "Caben muchos más juegos: sus imágenes y sonidos grandes están ahora en la unidad grande.",
+  "Las películas tienen un reproductor sencillo con candado, y B siempre vuelve al menú.",
+  "Niños es un solo interruptor con un solo PIN.",
+  "Si un juego deja de responder, mantén START para salir de él.",
+  "Inicia sesión con el teléfono: al escanear, el código ya está puesto. Puedes salir de la página, el código se queda.",
+  "Gasta menos batería: solo busca actualizaciones al volver al menú. En el cargador se actualiza con la pantalla apagada.",
+  "Si la unidad de juegos se daña, tu consola la repara sola y mientras tanto guarda tus partidas.",
+  "La próxima cuenta desde 10 y se reinicia. «Ahora no» lo detiene. Desde la app de escritorio, se reinicia al momento."
+ ]
+}

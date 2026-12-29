@@ -1,14 +1,16 @@
 // Checked-against: ultra-run.mjs (finish(): the "done" report fields faults/faultList/droveSeconds/fps/frameMs/reports, asked =
 // back-to-menu, host.onDone, host.playStarted, host.shown, host.wantsFrames, host.paused, keyFilters, host.pad.recent, layers
 // marked data-ultra-layer/data-ultra-top), ultra_newgames.mjs (a card over the home menu, window.ultraNewGames.redraw),
-// ultra_settings.mjs (B = space from the B button only, isB), ultra_store_client.mjs (deviceLayout, tick sends the queue),
+// ultra_settings.mjs (each button its own key on a screen), ultra_store_client.mjs (deviceLayout, tick sends the queue),
 // tools/store/ultra_store_server.mjs (POST /api/play), factory/qa/uf_telemetry.py (reads what arrives). 12 Dec 2026.
 // PLAY REPORTS AND RATINGS, every device. Silent and on by default; Settings > Privacy turns either off (state/privacy.json).
 //   Play report: one small JSON per session, queued in state/_play/queue/ and sent by the store client when the device is
 //   online (the Ultra over Wi-Fi; the R36S over its USB cable, a computer passing it on to the relay). It holds the device id,
-//   game, version, platform, start and end, seconds played, how it ended (menu / error), early quit (under 60 s of play),
-//   crashes (error and stack), freezes (no new picture for over 1 s while playing) and frame-rate figures. No names, saves,
-//   text or addresses.
+//   game, version, platform, the day, seconds played, how it ended (menu / error), early quit (under 60 s of play), how many
+//   errors (never their text), freezes (no new picture for over 1 s while playing) and frame-rate figures. No names, saves,
+//   text, clock times or addresses.
+//   KIDS (25 Dec 2026): while Kids is on nothing about play is written down to send and nothing is sent, no report, no thumbs, no crash, and no
+//   switch opens that (settings/profiles.mjs mayTell). A child is never asked about crash reports.
 //   Rating: industry practice. Asked at most once per game, after the 2nd (or a later) session of 3+ minutes that ended with
 //   a normal quit to the menu; never mid-play: the card shows on the home menu. One small card: thumbs up, thumbs down,
 //   "Don't ask again" (ratings off for the whole device). B (or no press for 20 s) skips: no answer, not asked again for that
@@ -18,11 +20,14 @@
 //   version, the error and the last lines of the runtime log (network addresses taken out), queued like play reports, sent by the
 //   store client (POST /api/play, kind "crash") into the factory's fix queue (factory/qa/uf_telemetry.py files a ticket per new
 //   crash). Settings > Privacy > Send crash reports changes the answer.
+import {ownLayer} from './ultra_over.mjs';
+import {performance, setTimeout, clearTimeout, setInterval, clearInterval} from './ultra_realtime.mjs';
 import {swap as swapFile} from './ultra_saves.mjs';
-import {readFileSync, writeFileSync, renameSync, readdirSync, existsSync, mkdirSync, unlinkSync} from 'node:fs';
+import {readFileSync, writeFileSync, renameSync, readdirSync, existsSync, mkdirSync, unlinkSync, openSync, fstatSync, readSync, closeSync} from 'node:fs';
 import path from 'node:path';
 import {osVersion} from './ultra_update.mjs';
 import {t} from './lang/index.mjs';
+import {mayTell, kidsAt, isKid} from './settings/profiles.mjs';
 
 const LONG_S = 180, EARLY_S = 60, FREEZE_MS = 1000, SNOOZE_MS = 7 * 864e5, QUEUE_MAX = 300, ASK_AFTER = 2;
 const rj = (f, d = null) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return d; } };
@@ -35,6 +40,14 @@ let outside = null; export const askOutside = f => { outside = f; };   // (a fen
 export function setPrivacy(root, k, v) { if (outside) outside('privacy', k, !!v); const p = privacy(root); p[k] = !!v; return wj(path.join(root, 'privacy.json'), p); }
 // DEVELOPER MODE (OS 0.3.8, Settings > About): off unless switched on here. On, a trusted paired computer may run, watch and drive
 // games over the link (the OS's devkit-link.mjs reads state/developer.json {"on": true}); off, the console exposes none of it.
+// THE SHAPE OF WHAT WAITS (25 Dec 2026): 2. Anything without it was written before a child's play was told apart, and nothing in it says who played: thrown away unsent
+export const ITEM = 2;
+/** may this waiting item go -> what is sent, or null (thrown away). who: 'all' is a grown-up's play; anything else was a child's under the rules before 0.3.14, and goes nowhere */
+export function toSend(root, x, p = privacy(root)) { if (!x || x.v !== ITEM || !x.who) return null; if (x.who !== 'all') return null;
+  if (!(x.kind === 'rating' ? true : x.kind === 'crash' ? p.crashes === true : x.kind === 'session' && p.reports)) return null; const {who, ...out} = x; return x.kind === 'crash' ? out : counted(out); }
+/** what a play report or a thumb carries to the site: exactly what the site reads (its api/play.js), nothing about which console or when. count: written with the report, for a grown-up or a child a grown-up turned it on for; the site counts nothing without it */
+const counted = ({kind, count, game, vote, played, ended, faults, freezes, fps}) => kind === 'rating' ? {kind, count, game, vote} : {kind, count, game, played, ended, faults, freezes: {n: freezes && freezes.n || 0}, fps: {avg: fps && fps.avg != null ? fps.avg : null}};
+const dayOf = ms => { const d = new Date(ms), n = v => String(v).padStart(2, '0'); return d.getFullYear() + '-' + n(d.getMonth() + 1) + '-' + n(d.getDate()); };
 export const devMode = root => rj(path.join(root, 'developer.json'), {})?.on === true;
 export function setDevMode(root, v) { return wj(path.join(root, 'developer.json'), {on: !!v, at: new Date().toISOString()}); }
 // (Settings > Privacy: turning ratings back on also undoes a "Don't ask again")
@@ -65,16 +78,20 @@ export function answer(root, game, vote, now = Date.now()) {
   else g.skipUntil = now + SNOOZE_MS;   // (skip: no answer; not asked for this game for 7 days)
   wj(f, r); return r; }
 export const pendingRating = (root, now = Date.now()) => { const r = rj(path.join(root, '_play', 'rating.json'), {}) || {}; const p = r.pending;
-  return p && !r.off && privacy(root).ratings && now - p.at < 30 * 60e3 ? p : null; };
+  return p && !r.off && privacy(root).ratings && mayTell(root) && now - p.at < 30 * 60e3 ? p : null; };
 
 // ---------- crash reports: the item, the one question, the answer ----------
 const LOG_TAIL = 6000;
+/** the last n bytes of a file, and only those are read (26 Dec 2026: the Store read the console's whole log once for every game at each look; with a long log that took the memory of a 1 GB console, and the kernel ended the Store) */
+export function fileEnd(f, n) { const h = openSync(f, 'r'); try { const size = fstatSync(h).size, b = Buffer.alloc(Math.min(n, size)); let at = 0; while (at < b.length) { const k = readSync(h, b, at, b.length - at, size - b.length + at); if (!k) break; at += k; } return b.toString('utf8', 0, at); } finally { closeSync(h); } }
 export function logTail(host, n = LOG_TAIL) { const fs = [process.env.ULTRA_LOG, path.join(host.HERE || '.', 'log.txt'), '/root/ultra-run.log'].filter(Boolean);
-  for (const f of fs) { try { const t = readFileSync(f, 'utf8'); if (t) return t.slice(-n).replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '<ip>').replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, '<mac>').replace(/\b(psk|sae_password|password|passphrase)\s*[=:]\s*("[^"\n]*"|\S+)/gi, '$1=<hidden>');   /* (16 Dec: a Wi-Fi key never leaves in a crash report, whatever wrote it to the log) */ } catch {} } return ''; }
-export function crashItem(host, dev, game, version, out) { return {kind: 'crash', v: 1, device: dev.device, platform: dev.platform, os: osVersion(), game, version, at: Math.round(Date.now() / 1000),
+  for (const f of fs) { try { const t = fileEnd(f, n); if (t) return hideSecrets(t); } catch {} } return ''; }
+export const hideSecrets = t => String(t).replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '<ip>').replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, '<mac>').replace(/\b(psk|sae_password|password|passphrase)\s*[=:]\s*("[^"\n]*"|\S+)/gi, '$1=<hidden>');   /* (16 Dec: a Wi-Fi key never leaves in a crash report, whatever wrote it to the log) */
+export function crashItem(host, dev, game, version, out) { return {kind: 'crash', v: ITEM, device: dev.device, platform: dev.platform, os: osVersion(), game, version, at: Math.round(Date.now() / 1000),
   error: String((out.faultList || [])[0] || out.error || 'ended with an error').slice(0, 1500), log: logTail(host)}; }
-export const pendingCrashAsk = root => privacy(root).crashes == null ? rj(path.join(root, '_play', 'crash-ask.json'), null) : null;
-export function answerCrash(root, yes) { const f = path.join(root, '_play', 'crash-ask.json'), a = rj(f, null); setPrivacy(root, 'crashes', yes);
+export const pendingCrashAsk = root => privacy(root).crashes == null && !isKid(root) ? rj(path.join(root, '_play', 'crash-ask.json'), null) : null;
+export function answerCrash(root, yes) { if (yes && isKid(root)) return false;   /* (a child cannot turn it on for the console) */
+  const f = path.join(root, '_play', 'crash-ask.json'), a = rj(f, null); setPrivacy(root, 'crashes', yes);
   if (yes && a && a.item) enqueue(root, a.item); try { unlinkSync(f); } catch {} return yes; }
 
 export function deviceInfo() { return import('./ultra_store_client.mjs').then(m => { const L = m.deviceLayout(); return {device: L.device, platform: (rj(L.installedRelease, {}) || {}).version || '', store: L.store}; }).catch(() => ({device: 'unknown', platform: '', store: null})); }
@@ -113,21 +130,33 @@ export async function mountPlay(host) {
 
 /** what is written down when a game ends: the time played, the report, the rating question, the crash question */
 export function endPlay(root, game, name, dev, s, {log = () => {}, tail = () => ''} = {}) { const secs = Math.max(0, Math.round((s.end - s.start) / 1000)); try { notePlay(root, game, null, secs); } catch {}
-  const p = privacy(root), played = s.played, normal = s.how === 'menu';
-  if (p.reports) enqueue(root, {kind: 'session', v: 1, device: dev.device, platform: dev.platform, game, version: s.version, start: Math.round(s.start / 1000), end: Math.round(s.end / 1000), seconds: secs, played: Math.round(played), ended: s.how, earlyQuit: normal && played > 0 && played < EARLY_S, crashes: s.faultList, faults: s.faults, freezes: s.freezes, fps: s.fps});
+  const p = privacy(root), played = s.played, normal = s.how === 'menu', tell = kidsAt(root, s.start, s.end) ? '' : mayTell(root); if (!tell) return;   /* (Kids is on, or was at any time of this play: the time played above stays on the console; nothing else is written down) */
+  if (p.reports) enqueue(root, {kind: 'session', v: ITEM, count: true, who: tell, device: dev.device, platform: dev.platform, game, version: s.version, day: dayOf(s.end), seconds: secs, played: Math.round(played), ended: s.how, earlyQuit: normal && played > 0 && played < EARLY_S, faults: s.faults, freezes: s.freezes, fps: s.fps});
   try { if (noteSession(root, game, name, played, normal && !s.faults)) log('rating will be asked on the menu for', game); } catch {}
-  if (s.how === 'error' && !NOT_GAMES.has(game)) { const item = {...crashItem({HERE: root}, dev, game, s.version, {faultList: s.faultList, error: s.error}), log: tail()};   // (crash reports: sent if yes, asked once if never asked)
-    if (p.crashes === true) enqueue(root, item); else if (p.crashes == null) { wj(path.join(root, '_play', 'crash-ask.json'), {game, name: name || game, at: Date.now(), item}); log('crash reports will be asked on the menu'); } } }
+  if (s.how === 'error' && !NOT_GAMES.has(game)) { const item = {...crashItem({HERE: root}, dev, game, s.version, {faultList: s.faultList, error: s.error}), who: tell, log: tail()};   // (crash reports: sent if yes, asked once if never asked)
+    if (p.crashes === true) enqueue(root, item); else if (p.crashes == null && tell === 'all') { wj(path.join(root, '_play', 'crash-ask.json'), {game, name: name || game, at: Date.now(), item}); log('crash reports will be asked on the menu'); } } }
+
+// ---------- a game that hung, or ended by itself (26 Dec 2026) ----------
+/** the note a game that hung left in its save folder (ultra_hung.mjs) becomes the report the game itself could not write: the same report, the same question and the same switch as a crash. The note is taken once. Returns {loading} or null */
+export async function takeHung(root, folder, game, name) { const f = path.join(folder, '.hung.json'); let raw; try { raw = readFileSync(f, 'utf8'); } catch { return null; } try { unlinkSync(f); } catch {}
+  let n; try { n = JSON.parse(raw); } catch { return null; } if (!n || n.game !== game) return null; notePlaying(root, null);   /* (a game wrote it: every part is cut to size here) */
+  const t = (v, most) => String(v ?? '').replace(/[\r\n]+/g, ' ').slice(0, most), k = (v, most = 1e6) => Math.max(0, Math.min(most, Math.round(+v || 0))), loading = n.in === 'loading', at = (Array.isArray(n.where) ? n.where : []).slice(0, 8).map(x => t(x, 160)), played = k(n.played, 1e6), end = k(n.at, Date.now()) || Date.now();
+  const facts = ['stopped for ' + k(n.stoppedMs) + ' ms, ' + (loading ? 'while loading' : n.in === 'card' ? 'on a card' : 'in play') + ', after ' + played + ' s', 'its thread: ' + ({R: 'runs its own code', D: 'waits for the card'}[n.state] || 'waits'), ...at.map(x => '  at ' + x), 'picture ' + k(n.size, 100) + ' %, cuts ' + k(n.cuts, 99) + ', rate ' + k(n.fps, 240) + ', memory free ' + k(n.freeMB) + ' MB, its own ' + k(n.ownMB) + ' MB, ' + k(n.heat, 200) + ' C'];   // i18n-ok
+  const error = 'stopped working ' + (loading ? 'while loading' : 'in play') + (at.length ? ' at ' + at[0] : ''), dev = await deviceInfo();   // i18n-ok
+  endPlay(root, game, name, dev, {version: t(n.version, 40), start: end - played * 1000, end, played, how: 'error', faultList: [error], error, faults: 1, freezes: {n: 1, longestMs: k(n.stoppedMs), at: []}, fps: {avg: k(n.fps, 240), min5s: 0}}, {tail: () => facts.join('\n') + '\n' + hideSecrets(String(n.log || '').slice(-LOG_TAIL + 900))}); return {loading}; }
+/** how often a game has now ended by itself without one good end between, this version of it. bad: it hung or it crashed this time */
+export function endsInARow(root, game, version, bad) { const f = path.join(root, '_play', 'ends.json'), all = rj(f, {}) || {}, was = all[game]; if (!bad) { if (was) { delete all[game]; wj(f, all); } return 0; }
+  const n = was && was.version === version ? was.n + 1 : 1; all[game] = {n, version}; wj(f, all); return n; }
 
 // ---------- on the home menu: the one small rating card ----------
 export function mountRating(host, opt = {}) {
   const root = stateRoot(host), {document, screen: SC, keyFilters, pad} = host, u = Math.min(SC.w, SC.h) / 720, FONT = 'DejaVu Sans, sans-serif', W = 600, H = 250;
   const crash = pendingCrashAsk(root), p = crash ? {game: crash.game, name: crash.name} : pendingRating(root); if (!p) return null;   // (the crash question first, once)
-  const c = document.createElement('canvas'); c.width = Math.round(W * u); c.height = Math.round(H * u);
+  const c = ownLayer(document.createElement('canvas')); c.width = Math.round(W * u); c.height = Math.round(H * u);
   c.setAttribute('data-ultra-layer', 'rating'); c.setAttribute('data-ultra-top', '1');
   c.setAttribute('style', 'left:' + Math.round((SC.w - c.width) / 2) + 'px;top:' + Math.round((SC.h - c.height) / 2) + 'px;width:' + c.width + 'px'); c.hidden = true; document.body.appendChild(c);
   const x = c.getContext('2d'); x.scale(u, u);
-  const opts = crash ? [{k: 'yes', label: () => t('play.yes')}, {k: 'no', label: () => t('play.no')}] : [{k: 'up', label: () => t('play.up')}, {k: 'down', label: () => t('play.down')}, {k: 'never', label: () => t('play.never')}]; let pick = 0, open = false, timer = 0;
+  const opts = crash ? [{k: 'yes', label: () => t('play.yes')}, {k: 'no', label: () => t('play.no')}] : [{k: 'up', label: () => t('play.up')}, {k: 'down', label: () => t('play.down')}, {k: 'never', label: () => t('play.never')}]; let pick = crash ? 1 : -1, cameAt = 0, open = false, timer = 0;
   const shown = () => { c.__dirty = true; const f = globalThis.ultraNewGames && globalThis.ultraNewGames.redraw; if (typeof f === 'function') try { f(); } catch {} };
   const rr = (X, Y, w, h, r) => { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); };
   const thumb = (cx, cy, up, col) => { x.save(); x.translate(cx, cy); if (!up) x.rotate(Math.PI); x.fillStyle = col;   // a plain drawn thumb (no emoji font on the devices)
@@ -150,18 +179,18 @@ export function mountRating(host, opt = {}) {
   const close = vote => { if (!open) return; open = false; clearTimeout(timer); c.hidden = true; shown(); keyFilters.splice(keyFilters.indexOf(filter), 1);
     if (crash) { answerCrash(root, vote === 'yes'); host.log('crash reports:', vote === 'yes' ? 'on' : 'off'); if (opt.onClose) opt.onClose(vote); return; }   // i18n-ok
     answer(root, p.game, vote);
-    if (vote === 'up' || vote === 'down') deviceInfo().then(d => enqueue(root, {kind: 'rating', v: 1, device: d.device, platform: d.platform, game: p.game, vote, at: Math.round(Date.now() / 1000)}));
+    const tell = mayTell(root); if (tell && (vote === 'up' || vote === 'down')) deviceInfo().then(d => enqueue(root, {kind: 'rating', v: ITEM, count: true, who: tell, device: d.device, platform: d.platform, game: p.game, vote, at: Math.round(Date.now() / 1000)}));
     host.log('rating card:', p.game, vote); if (opt.onClose) opt.onClose(vote); };   // i18n-ok
-  const isB = () => { if (!pad || !pad.live()) return true; const w = pad.recent([0x130, 0x137, 0x138, 0x139], 400); return !w || w === 0x130; };
   const NO = crash ? 'no' : 'skip';
-  const filter = e => { if (!open) return false; if (e.type !== 'keydown' || e.repeat) return true; const k = e.key; clearTimeout(timer); timer = setTimeout(() => close(NO), 20000);
+  const filter = e => { if (!open) return false; if (e.type !== 'keydown' || e.repeat || performance.now() - cameAt < (opt.quiet ?? 1000)) return true; const k = e.key;   /* (it comes up by itself: no press in its first second is an answer, and no answer is chosen before the player moves to one) */ clearTimeout(timer); timer = setTimeout(() => close(NO), 20000);
     if (crash && /^(Arrow|Page)/.test(k)) pick = 1 - pick;
+    else if (pick < 0 && /^(Arrow|Page)/.test(k)) pick = /Right|Down/.test(k) ? 1 : 0;   // i18n-ok
     else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'ArrowUp') pick = pick === 2 ? 0 : (pick + 2) % 3;   // i18n-ok
     else if (k === 'ArrowRight' || k === 'PageDown' || k === 'ArrowDown') pick = (pick + 1) % 3;   // i18n-ok
-    else if (k === 'Enter') { close(opts[pick].k); return true; }   // i18n-ok
-    else if ((k === ' ' && isB()) || k === 'Backspace' || k === 'Escape') { close(NO); return true; }   // i18n-ok
+    else if (k === 'Enter') { if (pick >= 0) close(opts[pick].k); return true; }   // i18n-ok
+    else if (k === ' ' || k === 'Backspace' || k === 'Escape') { close(NO); return true; }   // i18n-ok
     draw(); return true; };
   const t0 = Date.now(); const show = () => { if (host.shown && host.shown() === 0 && Date.now() - t0 < 3000) { setTimeout(show, 300); return; }   /* (after the menu's first picture, or 3 s) */
-    open = true; keyFilters.unshift(filter); c.hidden = false; draw(); timer = setTimeout(() => close(NO), 20000); host.log(crash ? 'crash question shown after' : 'rating card shown for', p.game); };
+    open = true; keyFilters.unshift(filter); c.hidden = false; cameAt = performance.now(); draw(); timer = setTimeout(() => close(NO), 20000); host.log(crash ? 'crash question shown after' : 'rating card shown for', p.game); };
   setTimeout(show, opt.after ?? 900);
   return {isOpen: () => open, press: k => filter({type: 'keydown', key: k}), pending: p}; }

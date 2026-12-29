@@ -24,16 +24,17 @@
 //     the role `info`: read it with C.took('info').
 //   mouse: true when the game reads a desk mouse (click is A, right click is L1, moving or dragging looks); touchLook: true when dragging
 //     the picture on a phone looks. They only add those rows to the picture in a browser.
-//   C.label('fire') -> 'A'     C.card() -> [['A or R1', 'Shoot'], ...] in one order for every game (the shell draws it)
+//   C.label('fire') -> what is on that button of the pad in the hand (hand.mjs face)     C.card() -> [['A or R1', 'Shoot'], ...] in one order for every game (the shell draws it)
 //   probe() for the gate's measurement (tools/controls-check), all optional but `roles`:
 //     {yaw, pitch, speed, top, roles: {fire: shots, jump: jumps, ...}, target: {yaw, pitch}, hits, lane: {off, heading, half}}
 //     roles: for each role a number that changes when the game has really done it. target: offset from the crosshair to the
 //     nearest target in radians (right and up positive); aimWith: 'L' when the left stick aims, as in a flying game. lane: metres right of the middle, radians right of the road, half width.
+// THE FOUR FACE BUTTONS: A, B, X, Y in this file and in layouts.json are jobs, by place: A the bottom one, B the right, X the left, Y the top. What is printed on them comes from hand.mjs face(), never from a letter typed here.
 // A role a game has no use for is left out of `words`; its button then does nothing and is not on the card.
 import {WORDS} from './words.mjs';
 import TABLE from './layouts.mjs';
 import {drawDevice, deviceOf, createIntro} from './card.mjs';
-import {hand, handIs} from './hand.mjs';   // (what the person is using, the same answer for this and for the shell's menus)
+import {face, hand, handIs} from './hand.mjs';   // (what the person is using, the same answer for this and for the shell's menus)
 const tr = (id, v) => globalThis.ultraT ? globalThis.ultraT(id, v) : WORDS.en[id] ?? id;   // (lang/<language>.mjs through kit/shell/strings.mjs; tr: t is the clock here)
 // (a role's words: the game's own, else this type's in the player's language, else the table's English)
 const roleWords = (type, r, T) => { const id = 'ui.role.' + type + '.' + r, w = tr(id); return w !== id ? w : (T.alias || {})[r] || r; };
@@ -54,11 +55,11 @@ export function radial(x, y, dz, curve = 1) {
 /** The controls picture for a game that keeps its own buttons (layouts.json own_scheme). It reads nothing and changes nothing: rows are
  *  [{b: ['R2'], text: 'Gas'}, ...] with b from LS RS DPAD A B X Y L1 L2 R1 R2 SELECT START. The same start() and frame(dt) as C.intro, and
  *  draw(ctx, at) for its pause menu. held: () => true while any button is down, when the game's pad is not the standard one. */
-export function ownCard({title, rows, held}) { const win = typeof window === 'undefined' ? null : window, down = new Set(); let source = win && win.ULTRA ? 'pad' : 'keys';
+export function ownCard({title, rows, held}) { const win = typeof window === 'undefined' ? null : window, down = new Set(); 
   if (win && win.addEventListener) { win.addEventListener('keydown', e => { if (!e.repeat) down.add(e.key); }); win.addEventListener('keyup', e => down.delete(e.key)); }
   const pads = () => (typeof navigator !== 'undefined' && navigator.getGamepads) ? [...navigator.getGamepads()].filter(Boolean) : [], any = () => { const now = heldOn(pads()); for (const k of down) now.add('key ' + k); return {now, fresh: false}; };
-  const cfg = () => { try { return (win && win.ultraSettings && win.ultraSettings.get('controls')) || {}; } catch (e) { return {}; } }, K = {get source() { return source; }, cardRows: () => rows, flush() {}};
-  K.intro = createIntro(K, {title}, {win, cfg, held: held || any}); K.draw = (x, at = {}) => drawDevice(x, {rows, device: deviceOf(win), source, ...at}); return K; }
+  const cfg = () => { try { return (win && win.ultraSettings && win.ultraSettings.get('controls')) || {}; } catch (e) { return {}; } }, K = {get source() { return hand(); }, cardRows: () => rows, flush() {}};   // (hand(): on a phone the buttons on the glass, not a keyboard's keys)
+  K.intro = createIntro(K, {title}, {win, cfg, held: held || any}); K.draw = (x, at = {}) => drawDevice(x, {rows, device: deviceOf(win), source: K.source, ...at}); return K; }
 
 /** every pad button that is down now, each pad's own: 'pad 0 3' */
 const heldOn = list => { const now = new Set(); [...(list || [])].forEach((p, i) => p && p.buttons && p.buttons.forEach((b, k) => { if (b && b.pressed) now.add('pad ' + i + ' ' + k); })); return now; };
@@ -71,22 +72,23 @@ export function createControls(o = {}) {
   const roles = {}; for (const [r, b] of Object.entries(T.roles)) if (!words || words[r]) roles[r] = (o.exceptions && o.exceptions[r]) || b;
   if (o.sticks && o.sticks.select) roles.info = ['SELECT'];
   for (const r of T.required) if (!roles[r]) throw new Error('controls: a ' + o.type + ' game must say what ' + r + ' does');
-  const now = {}, was = {}, keys = {}, pulse = {}, locked = new Set(), R = {}, again = {}; let counts = {n: []}, flushed = -1, t = 0, seen = -1, ground = -9, steerD = 0, lookT = 0, lx = 0, ly = 0, mx = 0, my = 0, frames = 0, aimed = false, source = onPad ? 'pad' : (win && win.matchMedia && win.matchMedia('(pointer: coarse)').matches) ? 'touch' : 'keys';
+  const now = {}, was = {}, keys = {}, pulse = {}, locked = new Set(), R = {}, again = {}, kept = {}, quiet = {}; let counts = {n: []}, carrying = '', flushed = -1, t = 0, seen = -1, ground = -9, steerD = 0, lookT = 0, lx = 0, ly = 0, mx = 0, my = 0, frames = 0, aimed = false, source = onPad ? 'pad' : (win && win.matchMedia && win.matchMedia('(pointer: coarse)').matches) ? 'touch' : 'keys';
   const coarse = source === 'touch', padSource = p => coarse && /R36 Games pad/.test((p && p.id) || '') ? 'touch' : 'pad';
   for (const r in roles) R[r] = {at: -9, held: 0, up: false, upHeld: 0, used: true, longed: false};
-  const KM = onPad ? KEYS_PAD : KEYS_DESK;
+  const nk = e => e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  // desk: a game's own keys at a computer, {w: 'A'} (W is the gas); say their printed names with setCaps (card.mjs). The page's on-screen pad keeps the house keys
+  const KM = onPad ? KEYS_PAD : {...KEYS_DESK, ...(o.desk || {})}, KB = e => (e.__r36 && !onPad ? KEYS_DESK : KM)[nk(e)];
   if (win && win.addEventListener && o.keys !== false) {
-    const nk = e => e.key.length === 1 ? e.key.toLowerCase() : e.key;
     // (a menu may call flush() from inside the very key event that closes it, before this listener has had that event: made before the flush, it is the menu's)
     const pressed = (b, e) => { keys[b] = true; if (e.timeStamp > 0 && e.timeStamp <= flushed) locked.add(b); else pulse[b] = true; };
-    win.addEventListener('keydown', e => { const b = KM[nk(e)]; if (!b) return; if (!e.repeat) { pressed(b, e); if (!onPad) source = e.isTrusted !== false && !e.__r36 ? 'keys' : hand(); } });   // (a web page's on-screen pad also sends keys: those say nothing about the player)
-    win.addEventListener('keyup', e => { const b = KM[nk(e)]; if (b) keys[b] = false; });
+    win.addEventListener('keydown', e => { const b = KB(e); if (!b) return; if (!e.repeat) { pressed(b, e); if (!onPad) source = e.isTrusted !== false && !e.__r36 ? 'keys' : hand(); } });   // (a web page's on-screen pad also sends keys: those say nothing about the player)
+    win.addEventListener('keyup', e => { const b = KB(e); if (b) keys[b] = false; });
     win.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
     if (!onPad) {   // a mouse: left button is A, right is L1, moving it looks once the page holds the pointer
       win.addEventListener('mousedown', e => { if (!win.document.pointerLockElement) return; const b = e.button === 0 ? 'A' : e.button === 2 ? 'L1' : 0; if (b) pressed(b, e); });
       win.addEventListener('mouseup', e => { const b = e.button === 0 ? 'A' : e.button === 2 ? 'L1' : 0; if (b) keys[b] = false; });
       win.addEventListener('mousemove', e => { if (win.document.pointerLockElement) { mx += e.movementX || 0; my += e.movementY || 0; } }); } }
-  // which printed buttons act as button b after the player's own changes (the console applies them before the game sees the pad)
+  // which buttons (by job name) act as button b after the player's own changes (the console applies them before the game sees the pad)
   const physical = b => { const c = cfg() || {}, map = c.map || {}; if (!/^([ABXY]|[LR][12]|SELECT|START)$/.test(b)) return [b]; const to = p => { let q = map[p] || p; if (c.swapAB) q = q === 'A' ? 'B' : q === 'B' ? 'A' : q; if (c.swapXY) q = q === 'X' ? 'Y' : q === 'Y' ? 'X' : q; return q; }; return ['A', 'B', 'X', 'Y', 'L1', 'R1', 'L2', 'R2', 'SELECT', 'START'].filter(p => to(p) === b); };
   // A SLOW FRAME OR A REAL BREAK (20 Dec 2026). Both look the same from here: a long time since frame() was last called. Until now over 250 ms was a break, and a press made in it was
   // ignored until let go, so on a busy machine a door or a jump did nothing (Pocket Wilds, 23 presses in one play). What tells them apart: in a menu or a cutscene the page goes on
@@ -109,7 +111,7 @@ export function createControls(o = {}) {
     for (const r in R) { R[r].used = true; R[r].on = false; R[r].up = false; } mx = my = 0; };
   // a role the game reads but gave no word for has no button at all: said once, so it is not found by a player
   const told = new Set(), has = r => { if (!R[r] && words && !told.has(r)) { told.add(r); console.warn(`[controls] the game reads "${r}" but ` + (T.roles[r] ? `its words do not say what it does, so no button does it: add words: {${r}: '...'}` : `a ${o.type} game has no such role`)); } return R[r]; };
-  const C = {type: o.type, name: T.name, roles, feel: F, move: {x: 0, y: 0, mag: 0}, view: {x: 0, y: 0, mag: 0}, look: {x: 0, y: 0}, rate: {x: 0, y: 0}, steer: 0, climb: 0, get source() { return onPad || source === 'pad' ? source : source = hand(); }, probe: o.probe || null, dpad: {x: 0, y: 0}, pad: null,
+  const C = {type: o.type, name: T.name, roles, feel: F, move: {x: 0, y: 0, mag: 0}, view: {x: 0, y: 0, mag: 0}, look: {x: 0, y: 0}, rate: {x: 0, y: 0}, steer: 0, climb: 0, get source() { return onPad || source === 'pad' ? source : source = hand(); }, probe: o.probe || null, dpad: {x: 0, y: 0}, pad: null, camera: !(o.sticks && o.sticks.camera === false), keepsHeld: false, upIsUp: false,   // (upIsUp: kit/shell sets it while Easy is on. In anything that flies, up on the stick is then up in the air, whatever the Climb setting says)
     /** call once a frame while the game is being played (not in menus). After a real break, such as a pause, nothing fires until it is let go. */
     frame(dt, clock = t + dt) {
       dt = clamp(dt || 0, 0, .1); const real = clockNow(), wall = Date.now(), since = frames ? real - seen : 0;
@@ -125,16 +127,17 @@ export function createControls(o = {}) {
         if (fresh) { if (now[b]) locked.add(b); }
         else if (gap || frames === 1) { if (now[b] && (frames === 1 || !was[b] || quick || tapped)) { locked.add(b); was[b] = false; } } else if (back && p && !was[b]) locked.add(b);
         again[b] = long && !fresh && was[b] && (quick || tapped);   // (let go and pressed again inside one slow frame: a press of its own)
-        if (!p && !keys[b] && locked.has(b)) { locked.delete(b); now[b] = false; } if (locked.has(b)) now[b] = false; }
+        if (!p && !keys[b] && locked.has(b)) { locked.delete(b); now[b] = false; } if (carrying === b) { carrying = ''; locked.delete(b); was[b] = false; now[b] = true; } if (locked.has(b) && now[b] && C.keepsHeld && !fresh && !gap && (kept[b] = (kept[b] || 0) + dt) > .4) { locked.delete(b); quiet[b] = true; } if (!locked.has(b)) kept[b] = 0; if (locked.has(b)) now[b] = false; }   // (keepsHeld, 26 Dec: a small child who keeps the button down right through a card is still holding it in the game: a hold, never a press)
       { const ry = -((pad && pad.axes && pad.axes[3]) || 0); now.RSUP = ry > .35; now.RSDOWN = ry < -.35; for (const b of ['RSUP', 'RSDOWN']) if (locked.has(b)) { if (now[b]) now[b] = false; else locked.delete(b); } }   // 15 Dec (drive, stick grip): the right stick's up and down as buttons; C.view.y keeps the analogue amount
       for (const r in roles) { const s = R[r], on = roles[r].some(b => now[b]), old = s.on; s.up = false;
-        if (on && (!old || (!gap && roles[r].some(b => again[b] && now[b])))) { s.at = t; s.used = false; s.held = 0; s.longed = false; } else if (on) s.held += dt; else if (old) { s.up = true; s.upHeld = s.held; s.held = 0; } s.on = on; }
+        if (on && (!old || (!gap && roles[r].some(b => again[b] && now[b])))) { s.at = t; s.used = s.longed = s.quiet = roles[r].some(b => quiet[b] && now[b]); s.held = 0; } else if (on) s.held += dt; else if (old) { s.up = true; s.upHeld = s.held; s.held = 0; } s.on = on; }
+      for (const b in quiet) quiet[b] = false;
       if (gap || fresh) { for (const r in R) { R[r].used = true; R[r].up = false; } } if (gap && !C.move.mag && !C.view.mag) { lx = ly = steerD = lookT = 0; ground = -9; }
       const c = cfg() || {}, dz = Math.max(F.deadzone, (c.deadzone || 0) / 100, Math.min(.22, (pad && pad.slack || 0) + .03)), ax = pad ? pad.axes : [];
       const L = radial(ax[0] || 0, -(ax[1] || 0), dz, F.move.curve), V = radial(ax[2] || 0, -(ax[3] || 0), dz, 1);
       const dx = (now.DRIGHT ? 1 : 0) - (now.DLEFT ? 1 : 0), dy = (now.DUP ? 1 : 0) - (now.DDOWN ? 1 : 0); C.dpad.x = dx; C.dpad.y = dy;
       if (L.mag || o.dpadMoves === false) Object.assign(C.move, L); else { const m = Math.hypot(dx, dy) || 1; C.move.x = dx / m; C.move.y = dy / m; C.move.mag = dx || dy ? 1 : 0; }
-      C.climb = C.move.y * (c.invertY ? 1 : -1); Object.assign(C.view, V);
+      C.climb = C.move.y * (c.invertY || C.upIsUp ? 1 : -1); Object.assign(C.view, V);
       const E = F.steer; steerD += clamp(dx - steerD, -dt / (dx ? E.digitalRise : E.digitalFall), dt / (dx ? E.digitalRise : E.digitalFall));   // (a tap is a nudge, a hold is full lock)
       const sx = L.mag ? Math.abs(L.x) > 0 ? L.x : 0 : 0; C.steer = L.mag ? sx * (1 - E.expo + E.expo * sx * sx) : steerD;
       const K = F.look, aim = aimed = !!(R.aim && R.aim.on), sens = (c.sens || 100) / 100, g = V.mag ? Math.pow(V.mag, K.curve - 1) : 0; lookT = V.mag > .95 && !aim ? lookT + dt : 0;
@@ -150,7 +153,7 @@ export function createControls(o = {}) {
     held: r => has(r) && R[r].on ? R[r].held : 0,
     let: r => !!(has(r) && R[r].up),
     /** one button, two jobs: tap() on letting go quickly, long() once when held past 0.37 s */
-    tap: r => !!(has(r) && R[r].up && R[r].upHeld < F.hold),
+    tap: r => !!(has(r) && R[r].up && !R[r].quiet && R[r].upHeld < F.hold),
     long(r) { const s = has(r); if (!s || !s.on || s.longed || s.held < F.hold) return false; s.longed = true; return true; },
     jump(onGround, r = 'jump') { if (onGround) ground = t; if (t - ground > F.coyote + 1e-6 || !C.took(r, F.buffer)) return false; ground = -9; return true; },
     /** aim help: slows the turn over a target and leans towards it while the player is aiming or turning; never turns by itself */
@@ -159,17 +162,19 @@ export function createControls(o = {}) {
       const near = 1 - bd / cone, slow = 1 - (1 - A.slow) * near * strength, busy = Math.max(C.view.mag, C.move.mag * .5, aimed ? .4 : 0); C.look.x *= slow; C.look.y *= slow;
       const lean = A.pull * near * strength * busy * .06; C.look.x += best.yaw * lean; C.look.y += best.pitch * lean; return best; },
     /** menus and cutscenes: forget everything pressed, read or not, until it is let go and pressed again. Call it as play begins, in the same frame as the press that closed the menu or later */
+    /** the press that chose Play is the first press in the game too: at the next frame b is down, as pressed just now, and stays down for as long as it is held (kit/shell asks for it while Easy is on) */
+    carry(b = 'A') { carrying = b; },
     flush() { flushed = clockNow(); forget(); const at = turn; if (typeof queueMicrotask === 'function') queueMicrotask(() => { if (turn === at) forget(); }); },   // (again when this event is over: a pad may send its key first and count the press just after)
-    label: r => (C.buttons(r))[0] || '?',
-    /** the buttons that do this now, as printed on the player's own pad: after Swap A and B and Change buttons */
+    label: r => face(C.buttons(r)[0] || '?'),
+    /** the buttons that do this now, by their job names (face() says what is on them): after Swap A and B and Change buttons */
     buttons: r => (roles[r] || []).flatMap(b => physical(b)),
     /** the control card, one shape for every game: {hand: 'L' | 'R', b: buttons, text}; the shell draws it, card() is the words alone */
     cardRows() { const s = o.sticks || {}, c = cfg() || {}, out = [], row = (b, text) => b.length && out.push({hand: /^L|^D|^SEL/.test(b[0]) ? 'L' : 'R', b, text}), flip = c.invertY ? tr('ui.ctl.flippedTail') : '';
-      row(['LS'], (s.move || tr(o.type === 'drive' ? 'ui.ctl.steer' : 'ui.ctl.move')) + (o.type === 'flight' && !s.move ? tr(c.invertY ? 'ui.ctl.pushTail' : 'ui.ctl.pullTail') : '')); if (s.dpad) row(['DPAD'], s.dpad);
+      row(['LS'], (s.move || tr(o.type === 'drive' ? 'ui.ctl.steer' : 'ui.ctl.move')) + (o.type === 'flight' && !s.move ? tr(c.invertY || C.upIsUp ? 'ui.ctl.pushTail' : 'ui.ctl.pullTail') : '')); if (s.dpad) row(['DPAD'], s.dpad);
       for (const r in roles) if (!roles[r].includes('LS')) row(C.buttons(r), r === 'info' ? s.select : (words && words[r]) || roleWords(o.type, r, T));
       if (s.look !== false && o.type !== 'kids' && o.type !== 'pinball') row(['RS'], (s.look || tr('ui.ctl.lookShort')) + (o.type === 'flight' ? '' : flip)); row(['START'], tr('ui.ctl.pause'));
       const at = b => ['LS', 'DPAD', 'DLEFT', 'DUP', 'DDOWN', 'L1', 'L2', 'SELECT', 'A', 'R1', 'B', 'X', 'Y', 'R2', 'RS', 'RSUP', 'RSDOWN', 'START'].indexOf(b[0]); return out.sort((a, b) => at(a.b) - at(b.b)); },
-    card() { const name = {LS: tr('ui.cap.ls'), RS: tr('ui.cap.rs'), DPAD: tr('D-pad'), DLEFT: tr('ui.cap.dleft'), DUP: tr('D-pad up'), DDOWN: tr('D-pad down'), RSUP: tr('Right stick up'), RSDOWN: tr('Right stick down')}; return C.cardRows().map(r => [r.b.map(b => name[b] || b).join(tr('ui.or')), r.text]); },
+    card(raw = false) { const name = {LS: tr('ui.cap.ls'), RS: tr('ui.cap.rs'), DPAD: tr('D-pad'), DLEFT: tr('ui.cap.dleft'), DUP: tr('D-pad up'), DDOWN: tr('D-pad down'), RSUP: tr('Right stick up'), RSDOWN: tr('Right stick down')}; return C.cardRows().map(r => [r.b.map(b => name[b] || (raw ? b : face(b))).join(tr('ui.or')), r.text]); },
     /** the controls picture on any 2D canvas (the player's device, this game's buttons lit and labelled): card.mjs drawDevice */
     draw(x, at = {}) { drawDevice(x, {rows: C.cardRows(), device: deviceOf(win), source: C.source, kid: o.type === 'kids', mouse: !!o.mouse, drag: !!o.touchLook, ...at}); },
   };

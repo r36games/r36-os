@@ -3,7 +3,8 @@
 
 Checked-against: the image's r36u-joyd (now disabled) made a mouse pointer from the sticks and clashed with the
 kernel controller driver; the browser's own controller layer drops D-pad left/right and flickers held buttons.
-Keys: A = Enter (choose in menus); X = s (brake); B and three back buttons = handbrake; far left back button = x (clutch only); Y = r (reset); left stick click = r;
+The four face buttons go by their place (28 Dec 2026, ultra_padkind.mjs): bottom (printed B) = Enter (choose); right (printed A) and three back buttons = space (back, handbrake); left (printed Y) = s (brake); top (printed X) = r (reset).
+Far left back button = x (clutch only); left stick click = r;
 D-pad left/right = arrows (steer), D-pad up/down = PageUp/PageDown (menus only, never throttle);
 volume keys change the speaker level;
 SELECT = c, START = Escape, left stick = left/right arrows, SELECT+START held one second = Home (back to menu).
@@ -23,6 +24,8 @@ def find_pad():
 
 K = dict(ESC=1, X=45, W=17, R=19, S=31, C=46, SPACE=57, HOME=102, LEFT=105, RIGHT=106, ENTER=28, PGUP=104, PGDN=109)
 # Each button sends one or more keys. The far left back button (L1, 0x136) is the clutch (x); the other three are the handbrake.
+# (0x131 choose, 0x130 back, 0x133 second, 0x134 third: jobs. PLACE turns what the pad sends into them, where it is read)
+PLACE = {0x130: 0x131, 0x131: 0x130, 0x134: 0x133, 0x133: 0x134}
 MAP = {0x131: ['ENTER'], 0x130: ['SPACE'], 0x133: ['S'], 0x134: ['R'],
        0x137: ['SPACE'], 0x136: ['X'], 0x139: ['SPACE'], 0x138: ['SPACE'], 0x13d: ['R'],
        0x13a: ['C'], 0x13b: ['ESC'], 0x220: ['PGUP'], 0x221: ['PGDN'], 0x222: ['LEFT'], 0x223: ['RIGHT']}
@@ -41,8 +44,16 @@ def read_layout():
     except OSError: m = None
     if m == layout_seen: return
     layout_seen = m
-    try: import json; layout = (json.load(open(SETTINGS)).get('controls') or {}).get('global') or {}
+    try: import json; c = json.load(open(SETTINGS)).get('controls') or {}; layout = c.get('global') or {}; layout = layout if c.get('by') == 'place' else by_place(layout)
     except (OSError, ValueError): layout = {}
+def by_place(c):   # a layout kept by the printed letters, as ultra_padkind.mjs byPlace carries it over: each finger finds what it chose, the rest takes the standard
+    out = {}
+    for b, m in (c.get('map') or {}).items():
+        if not m or m == b: continue
+        if c.get('swapAB'): m = {'A': 'B', 'B': 'A'}.get(m, m)
+        if c.get('swapXY'): m = {'X': 'Y', 'Y': 'X'}.get(m, m)
+        out[{'A': 'B', 'B': 'A', 'X': 'Y', 'Y': 'X'}.get(b, b)] = m
+    return {'map': out}
 def target(code):
     b = NAME.get(code)
     if not b: return code
@@ -190,7 +201,7 @@ while True:
         for i in range(0, len(data) - 23, 24):
             _, _, typ, code, val = struct.unpack('qqHHi', data[i:i + 24])
             if typ == 1 and val != 2:
-                held[code] = val
+                code = PLACE.get(code, code); held[code] = val
                 if val: down_keys[code] = MAP.get(target(code), ()) if target(code) is not None else ()
                 for name in (down_keys.get(code, ()) if val else down_keys.pop(code, MAP.get(code, ()))): press(name, code, val)
             elif typ == 3 and code == RY:

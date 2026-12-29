@@ -4,6 +4,7 @@
 // 12 Dec 2026. No packages.
 //   advertise({name, port, kind})  -> stop()     a hub answers queries for _ultra._tcp.local with its own shown name
 //   discover({ms}) -> [{name, kind, host, port, url}]   a device asks the network who is there
+import {setTimeout} from './ultra_realtime.mjs';
 import dgram from 'node:dgram';
 import os from 'node:os';
 import {networkInterfaces} from './ultra_netcards.mjs';

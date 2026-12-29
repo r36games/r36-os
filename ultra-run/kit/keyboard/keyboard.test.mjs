@@ -4,7 +4,7 @@
 //   node --test ultra-run/kit/keyboard/keyboard.test.mjs   (tools/release-build.sh runs it)
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createKeyboard, PAGES, CYCLE} from './index.mjs';
+import {createKeyboard, drawKeyboard, legend, PAGES, CYCLE} from './index.mjs';
 import {mountKeyboard} from '../../ultra_menu.mjs';
 
 const go = (k, ...ds) => ds.forEach(d => k.move(d));
@@ -44,7 +44,8 @@ test('R2 scroll letters: a->b, z->A, 9->symbol, wrap, left/right, A finishes', (
 test('PIN mode is a digit grid', () => {
   const k = createKeyboard({mode: '123', max: 4}); assert.equal(k.page, 'num'); k.press(); go(k, 'R'); k.press(); go(k, 'D', 'D', 'D'); k.press(); assert.equal(k.typed, '120');
   k.togglePage(); k.toggleCaps(); assert.equal(k.page, 'num'); k.press(); k.press(); assert.equal(k.typed, '1200');
-  k.toggleScroll(); k.left(); k.move('U'); assert.equal(k.typed, '1201');
+  k.toggleScroll(); assert.equal(k.scroll, false); const h = createKeyboard({mode: '123', secret: true, value: '12', note: 'One sentence.'}); h.toggleShow(); assert.equal(h.hidden(), true); assert.deepEqual(legend(h, x => x), [[['B', 'menu.kb.type'], ['A', 'menu.kb.delete'], ['START', 'menu.kb.done']]], 'what a PIN needs and nothing else');
+  const words = []; drawKeyboard(new Proxy({measureText: s => ({width: String(s).length * 12})}, {get: (o, q) => q in o ? o[q] : q === 'fillText' ? s => words.push(String(s)) : () => {}, set: () => true}), h, {W: 640, H: 394, scale: 480 / 720, t: x => x, title: 'PIN'}); assert.ok(words.includes('One sentence.')); assert.ok(!words.some(w => /\/|scroll|grid|show|12/.test(w)), words.join(' | '));
 });
 
 // the console's door, pad presses only
@@ -53,7 +54,7 @@ let marked = 0, markedAt = 0;
 const host = {document: {createElement: () => ({setAttribute() {}, getContext: () => ctx, hidden: true}), body: {appendChild() {}}}, screen: {w: 640, h: 480}, keyFilters: [], cfg: {}, ARG: {}, log() {}, G: {},
   pad: {live: () => true, real: false, recent: (codes, ms) => codes.includes(marked) && Date.now() - markedAt < ms ? marked : 0}};
 mountKeyboard(host);
-const PADB = {A: ['Enter', 0x131], B: [' ', 0x130], X: ['s', 0x133], Y: ['r', 0x134], L1: ['x', 0x136], R1: [' ', 0x137], R2: [' ', 0x139], SELECT: ['c', 0x13a], START: ['Escape', 0x13b], DUP: ['PageUp', 0x220], DDOWN: ['PageDown', 0x221], DLEFT: ['ArrowLeft', 0x222], DRIGHT: ['ArrowRight', 0x223]};
+const PADB = {A: ['Enter', 0x131], B: [' ', 0x130], X: ['s', 0x133], Y: ['r', 0x134], L1: ['x', 0x136], R1: ['e', 0x137], R2: ['f', 0x139], SELECT: ['c', 0x13a], START: ['Escape', 0x13b], DUP: ['PageUp', 0x220], DDOWN: ['PageDown', 0x221], DLEFT: ['ArrowLeft', 0x222], DRIGHT: ['ArrowRight', 0x223]};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const send = (type, key) => { for (const f of [...host.keyFilters]) if (f({type, key, repeat: false})) return; };
 const pad = async (b, hold = 0) => { const [key, code] = PADB[b]; marked = code; markedAt = Date.now(); send('keydown', key); if (hold) await sleep(hold); else if (key === ' ') await sleep(80); send('keyup', key); await sleep(key === ' ' && hold ? 80 : 0); };

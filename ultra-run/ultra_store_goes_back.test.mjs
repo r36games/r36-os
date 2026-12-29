@@ -1,0 +1,26 @@
+// Checked-against: ultra_store_client.mjs (keepBefore, ended, dropBefore, remove, state, mine), ultra_store_kept.test.mjs (the same small store), games/_home/home.mjs (wentBack: who asks). 25 Dec 2026.
+// A GAME'S NEW VERSION THAT DOES NOT START: the version before is back at once, whole; the bad one is not offered again, a newer one is; and what was kept goes once the new one has started. On both kinds of card.
+//   node --test ultra-run/ultra_store_goes_back.test.mjs
+import './own_tmp.mjs'; import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; import crypto from 'node:crypto';
+const T = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-back-')), G = 'zz-back-test', {publicKey, privateKey} = crypto.generateKeyPairSync('ed25519'), PUB = publicKey.export({format: 'der', type: 'spki'}).subarray(12).toString('hex');
+let offered = '1.0.0'; const files = v => ({'index.mjs': Buffer.from('// ' + v), 'big.bin': Buffer.alloc(5000, 7), ['only-' + v + '.txt']: Buffer.from(v)}), h = b => crypto.createHash('sha256').update(b).digest('hex');
+const srv = http.createServer((q, r) => { const u = new URL(q.url, 'http://x'), P = u.pathname.split('/').filter(Boolean).map(decodeURIComponent), j = v => { r.writeHead(200, {'content-type': 'application/json'}); r.end(JSON.stringify(v)); };
+  if (u.pathname === '/api/catalog') return j({games: [{id: G, name: 'BACK', version: offered}], system: null});
+  if (P[1] === 'pkgsig') { const F = files(P[3]), m = JSON.stringify({id: G, version: P[3], name: 'BACK', size: Object.values(F).reduce((n, b) => n + b.length, 0), files: Object.fromEntries(Object.entries(F).map(([k, b]) => [k, {size: b.length, sha256: h(b)}]))}); return j({manifest: m, sig: {alg: 'ed25519', key: PUB, sig: crypto.sign(null, Buffer.concat([Buffer.from('r36games-package-v1\0', 'latin1'), Buffer.from(m)]), privateKey).toString('hex')}}); }
+  if (P[1] === 'file') { const b = files(P[3])[P.slice(4).join('/')]; r.writeHead(b ? 200 : 404); return r.end(b); } return j({ok: true}); });
+await new Promise(k => srv.listen(0, '127.0.0.1', k)); test.after(() => srv.close());
+const realFetch = globalThis.fetch; globalThis.fetch = (u, o) => /^https?:\/\/(127\.0\.0\.1|localhost)[:\/]/.test(String(u && u.url || u)) ? realFetch(u, o) : Promise.reject(new TypeError('fetch failed'));   // (a test never leaves this computer)
+Object.assign(process.env, {ULTRA_STORE_URL: 'http://127.0.0.1:' + srv.address().port, ULTRA_TRUST_KEYS: PUB, ULTRA_STORE_NOPROC: '1', ULTRA_SETTINGS: path.join(T, 'settings.json')});
+const {makeClient} = await import('./ultra_store_client.mjs');
+for (const links of process.platform === 'win32' ? [false] : [true, false]) test(links ? 'a card with links' : 'a card without', async () => {
+  const B = path.join(T, String(links)), L = {kind: 'ultra', device: 'test-ultra', profile: 'ultra', store: path.join(B, 'store'), site: path.join(B, 'games'), state: path.join(B, 'state'), links, release: path.join(B, 'rel'), installedRelease: path.join(B, 'rel', 'INSTALLED.json')};
+  fs.mkdirSync(L.site, {recursive: true}); fs.mkdirSync(L.state, {recursive: true}); const c = makeClient(L, {log: () => {}});
+  const put = async v => { offered = v; assert.equal((await c.install(G)).ok, true); }, has = () => fs.readFileSync(path.join(L.site, G, 'index.mjs'), 'utf8').slice(3), noted = () => c.installed()[G], news = async () => [(await c.state(true)).games.find(g => g.id === G).update, (await c.mine(G)).update];
+  const kept = () => ['old', 'games'].flatMap(d => { try { return fs.readdirSync(path.join(L.store, d)).filter(n => fs.readdirSync(path.join(L.store, d, n)).length); } catch { return []; } }).length - (links ? 1 : 0);   // (whole versions beside the one in use)
+  await put('1.0.0'); assert.deepEqual(c.ended(G, 1, 2), {}, 'the first version has nothing to go back to'); assert.equal(has(), '1.0.0');
+  await put('1.1.0'); assert.equal(kept(), 1, 'the version before stays'); assert.deepEqual(c.ended(G, 0, 3), {}, 'closed at once: nothing is known yet'); assert.equal(kept(), 1); assert.deepEqual(c.ended(G, 1, 60), {}, 'closed by itself after a minute: it had started, and the way back stays until it was closed in order'); assert.equal(has(), '1.1.0');
+  assert.deepEqual(c.ended(G, 0, 60), {}); assert.equal(kept(), 0, 'played: the one before goes'); assert.equal(noted().before, undefined);
+  await put('1.2.0'); assert.deepEqual(c.ended(G, 1, 2), {back: '1.1.0'}); assert.equal(has(), '1.1.0'); assert.equal(noted().version, '1.1.0'); assert.ok(fs.existsSync(path.join(L.site, G, 'only-1.1.0.txt'))); assert.equal(kept(), 0); assert.deepEqual(await news(), [false, false], 'never the same one again by itself');
+  assert.deepEqual(c.ended(G, 1, 2), {}, 'only once'); assert.equal(has(), '1.1.0');
+  offered = '1.3.0'; assert.deepEqual(await news(), [true, true], 'a newer one is'); await put('1.3.0'); await put('1.4.0'); assert.equal(kept(), 1, 'a version that never started is not kept'); assert.deepEqual(c.ended(G, 1, 2), {back: '1.1.0'}, 'back to the one that did start'); assert.equal(has(), '1.1.0');
+  await put('1.5.0'); await c.remove(G); assert.equal(kept() + (links ? 1 : 0), 0, 'removed: nothing of it stays'); assert.ok(!fs.existsSync(path.join(L.site, G))); });

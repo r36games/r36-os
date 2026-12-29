@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checked-against: the launcher's own list rule (pack/launcher.mjs games()), patch-image.sh ("one game, one tile": a preloaded game takes the place of the one with its id), docs R36-PROJECTS.md
+"""Checked-against: the launcher's own list rule (pack/launcher.mjs games()), patch-image.sh ("one game, one tile": a preloaded game takes the place of the one with its id), our notes
 (names that differ: Duskwing was Paper Wing, which is also the runtime's own example game in games/demo). 23 Dec 2026.
 ONE TILE FOR EACH GAME on a finished card. Test cards with the example game on them showed PAPER WING twice. Every game the menu would list is read off the system drives and the games drive; two that share a
 folder name, an id or a name, now or by an older name, are one game twice, and the card is refused. It also prints the list: which game, which version.

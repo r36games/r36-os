@@ -36,7 +36,7 @@ function play(id, d) { const run = argOf(d.args, 'devrun'), live = argOf(d.args,
   appendFileSync(MENU, '[ultra-run] playing ' + id + '\n[uqa] {"f":1,"e":{}}\n');
   if (id === 'spin' && d.args.includes('--prof')) appendFileSync(MENU, '[ultra-run] FAULT screen-black at 3.0s /tmp/x.png\n');
   if (argOf(d.args, 'replay')) setTimeout(() => end(0), 400); }
-function end(code) { if (!L.game) return; try { L.game.g.kill('SIGKILL'); } catch {} L.last = {game: L.game.id, code}; L.game = null; L.now = '_home'; }
+function end(code, signal, memory) { if (!L.game) return; try { L.game.g.kill('SIGKILL'); } catch {} L.last = {game: L.game.id, code, ...(signal ? {signal} : {}), ...(memory ? {memory} : {})}; L.game = null; L.now = '_home'; }
 const launcher = http.createServer((q, r) => { const u = new URL(q.url, 'http://x'), send = b => { r.writeHead(200, {'content-type': 'application/json'}); r.end(JSON.stringify(b)); };
   if (u.pathname === '/running') return send({running: true, game: L.now, code: L.last.code, now: L.now, ...(L.now === '_home' && L.last.game ? {left: L.last} : {})});
   if (u.pathname === '/stop') { if (L.deaf) return send({ok: true}); end(143); return send({ok: true}); }
@@ -49,7 +49,10 @@ await new Promise(r => launcher.listen(0, '127.0.0.1', r));
 const keyPair = () => { const {publicKey, privateKey} = crypto.generateKeyPairSync('ed25519'); return {priv: privateKey, pub: publicKey.export({format: 'der', type: 'spki'}).subarray(12).toString('base64url')}; };
 const A = keyPair(), Bk = keyPair();
 writeFileSync(path.join(DIR, 'trusted.json'), JSON.stringify([{pub: A.pub, name: 'Dev PC', at: 1}, {pub: Bk.pub, name: 'Other PC', at: 1}]));
-const env = {...process.env, R36_LINK_ADDR: '127.0.0.1', R36_LINK_PORT: '0', R36_LINK_DIR: DIR, R36_LINK_RUN: RUN, R36_DRIVE: D('drive'), R36_SITE: SITE, R36_BOOT: BOOT, R36_ETC: ETC,
+// (live code runs on the consoles link.mjs LIVE names: this one gets a key, and its mark is named)
+const LIVEKEY = crypto.generateKeyPairSync('ed25519'); writeFileSync(path.join(DIR, 'device.key'), LIVEKEY.privateKey.export({format: 'pem', type: 'pkcs8'}), {mode: 0o600});
+const sumOf = t => crypto.createHash('sha256').update(t).digest('hex'), LIVEMARK = sumOf('r36-live-v1|' + sumOf(LIVEKEY.publicKey.export({format: 'der', type: 'spki'}).subarray(12)).slice(0, 16));
+const env = {...process.env, R36_LINK_LIVE: LIVEMARK, R36_LINK_ADDR: '127.0.0.1', R36_LINK_PORT: '0', R36_LINK_DIR: DIR, R36_LINK_RUN: RUN, R36_DRIVE: D('drive'), R36_SITE: SITE, R36_BOOT: BOOT, R36_ETC: ETC,
   R36_USB_DRIVE_FLAG: path.join(RUN, 'given'), R36_LINK_READY: READY, R36_LINK_WIFI_FILE: path.join(ROOT, 'none'), R36_LINK_MDNS: '0', R36_NAME_FILE: path.join(ROOT, 'none'),
   R36_DEVMODE_FILE: DEVF, R36_LAUNCHER_URL: 'http://127.0.0.1:' + launcher.address().port, R36_MENU_LOG: MENU, R36_JOURNALCTL: '/bin/echo', R36_PYTHON: PY, R36_ALSACTL: ALSACTL, R36_AMIXER: AMIXER,
   R36_SYS_POWER: path.join(ROOT, 'power'), R36_SYS_THERMAL: path.join(ROOT, 'thermal'), R36_MEMINFO: path.join(ROOT, 'meminfo'), R36_CPUMAX_FILE: path.join(ROOT, 'cpumax'), R36_DEV_TICK_MS: '100', R36_DEV_LIMITS: '{"control": 60}'};
@@ -84,13 +87,19 @@ try {
   writeFileSync(path.join(THERM, 'temp'), '85000'); [s, j] = await J('POST', '/v1/launch', {id: 'spin'}); assert.equal(s, 423); assert.match(j.why, /hot 85/); writeFileSync(path.join(THERM, 'temp'), '50000');
   ok('guards: no start at 25 % off the charger (423), none at 85 C (423); an unknown game is 404');
 
+  // a measured run: the watch looks only when asked, no live screen; with a clip it is refused
+  [s] = await J('POST', '/v1/launch', {id: 'spin', watch: false, clip: true}); assert.equal(s, 400);
+  { const [s1, j1] = await J('POST', '/v1/launch', {id: 'spin', watch: false}); assert.equal(s1, 202); const a = L.starts.at(-1).d.args; assert.ok(a.includes('--watch=asked') && !a.some(x => x.startsWith('--live=')), a.join(' ')); assert.ok(await until(async () => (await runOf(j1.run)).state === 'running'), 'measured run'); }
+  ok('launch with watch: false: nothing is read back from the chip by itself');
+
+  await sleep(1010 - Date.now() % 1000);   // (a run's name begins with the second it was started in: the next one starts in a new second, so the newest stands first below)
   // launch: the run's options reach the launcher through the root-only file, never the query
-  [s, j] = await J('POST', '/v1/launch', {id: 'spin', seed: 42, record: 'lap1', keys: 'PAD_A:0.2', prof: true, fresh: true, params: {'drift-car.grip': 1.2}, tune: {semi: 0, heap_grow: 200, trace_gc: true, cores: '1-3', double_buffer: true, late: false, let_go: true, malloc: false, malloc_64k: true, clock: 1512000, gov: 'performance'}});
+  [s, j] = await J('POST', '/v1/launch', {id: 'spin', seed: 42, record: 'lap1', keys: 'PAD_A:0.2', prof: true, fresh: true, params: {'drift-car.grip': 1.2}, tune: {semi: 0, heap_grow: 200, trace_gc: true, cores: '1-3', double_buffer: true, late: false, let_go: true, malloc: false, malloc_64k: true, malloc_1m: true, opaque: false, clock: 1512000, gov: 'performance', MALLOC_MMAP_THRESHOLD_: 1, malloc_2m: true}});
   assert.equal(s, 202); const run1 = j.run; const st0 = L.starts.at(-1); assert.equal(st0.rid, run1); const args = st0.d.args;
   for (const a of ['--devrun=', '--live=', '--seed=42', '--inrec=', '--keys=PAD_A:0.2', '--prof', '--state=', '--watch=on', '--report=']) assert.ok(args.some(x => x.startsWith(a)), a);
   assert.ok(st0.d.env.ULTRA_SETTINGS && st0.d.env.ULTRA_STATE_ROOT, 'fresh state');
-  { const e = st0.d.env, t = Object.fromEntries(Object.entries(e).filter(([k]) => /^(R36_|SDL_|ULTRA_(PICTURES_LATE|LETGO))/.test(k)));   /* (max-out pass) tune: only its known settings reach the run, nothing else from it */
-    assert.deepEqual(t, {R36_SEMI_MB: '0', R36_HEAP_GROW: '200', R36_TRACE_GC: '1', R36_CORES: '1-3', SDL_VIDEO_DOUBLE_BUFFER: '1', ULTRA_PICTURES_LATE: '0', ULTRA_LETGO: '1', R36_MALLOC: '0', R36_MALLOC_64K: '1'}, 'tune: ' + JSON.stringify(t)); }
+  { const e = st0.d.env, t = Object.fromEntries(Object.entries(e).filter(([k]) => /^(R36_|SDL_|MALLOC_|malloc|ULTRA_(PICTURES_LATE|LETGO|OPAQUE))/.test(k)));   /* (max-out pass) tune: only its known settings reach the run, nothing else from it */
+    assert.deepEqual(t, {R36_SEMI_MB: '0', R36_HEAP_GROW: '200', R36_TRACE_GC: '1', R36_CORES: '1-3', SDL_VIDEO_DOUBLE_BUFFER: '1', ULTRA_PICTURES_LATE: '0', ULTRA_LETGO: '1', R36_MALLOC: '0', R36_MALLOC_64K: '1', R36_MALLOC_1M: '1', ULTRA_OPAQUE: '0'}, 'tune: ' + JSON.stringify(t)); }
   assert.ok(await until(async () => (await runOf(run1)).state === 'running'), 'running');
   assert.match(readFileSync(CALLS, 'utf8'), /alsactl -f .*mixer.state store[\s\S]*amixer -q sset Internal Speakers off/, 'speaker off, mixer saved first');
   ok('launch: 202 {run}; seed, input recording, keys, prof, fresh state, live screen and watch passed as the run\'s own options; speaker off with the mixer saved');
@@ -113,6 +122,7 @@ try {
 
   // input through the link pad: names to the pad's codes, sticks -1..1; R36S-style A/B swap from device.json
   [s, j] = await J('POST', '/v1/dev/input', {events: [{b: 'A', v: 1}, {b: 'A', v: 0}, {x: 'LX', v: 0.5}, {x: 'RY', v: -2}, {k: 0x13b, v: 1}, {b: 'NOPE', v: 1}]}); assert.equal(s, 200); assert.equal(j.n, 5);
+  { const {BUTTONS: K} = await import('./overlay/usr/local/lib/r36/devkit-link.mjs'); assert.deepEqual([K.face_bottom, K.face_right, K.face_left, K.face_top], [K.B, K.A, K.Y, K.X], 'a place is the button printed there'); }
   writeFileSync(path.join(ETC, 'device.json'), JSON.stringify({name: 'R36S', pad: {swapAB: true}})); await J('POST', '/v1/dev/input', {events: [{b: 'A', v: 1}]});
   const padLines = await until(() => { const t = existsSync(path.join(ROOT, 'pad.txt')) ? readFileSync(path.join(ROOT, 'pad.txt'), 'utf8').trim().split('\n').map(x => JSON.parse(x)) : []; return t.length >= 6 && t; });
   assert.deepEqual(padLines, [{k: 0x131, v: 1}, {k: 0x131, v: 0}, {a: 0, v: 0.5}, {a: 4, v: -1}, {k: 0x13b, v: 1}, {k: 0x130, v: 1}]);
@@ -146,12 +156,19 @@ try {
   assert.match(readFileSync(CALLS, 'utf8'), /alsactl -f .*mixer.state restore/);
   r = await call('GET', '/v1/dev/runs/' + run1 + '/uqa.ndjson'); assert.equal((await r.text()).trim(), '{"f":1,"e":{}}');
   assert.notEqual((await call('GET', '/v1/dev/runs/' + run1 + '/..%2F..%2Ftrusted.json')).status, 200);
+  { const l = (await J('GET', '/v1/dev/runs/' + run1 + '/files'))[1].files; assert.ok(l.some(f => f.name === 'uqa.ndjson' && f.size > 0)); assert.ok(!l.some(f => /^(state|pid)/.test(f.name))); for (const f of l) assert.equal((await call('GET', '/v1/dev/runs/' + run1 + '/' + f.name)).status, 200, f.name); }
   [s, j] = await J('GET', '/v1/dev/crashes'); assert.equal(j.crashes[0].run, run1); assert.match(j.previous_boot, /-b -1 -u r36-\*/);
   [s, j] = await J('GET', '/v1/dev/recordings'); assert.deepEqual(j.recordings.map(x => [x.name, x.events]), [['lap1', 2]]);
   ok('stop: code 143, mixer restored, log/uqa/crash/summary (30 frames, 1 hitch, 2 shader builds)/before/after kept, faults black+frozen, lowest cpu ceiling, recording lap1 kept, crashes listed');
 
+  // (27 Dec 2026) a game that fell over: a crash with the signal's name in the run, in the list and in crash.json, never "code 0, faults []"
+  [s, j] = await J('POST', '/v1/launch', {id: 'spin'}); const fell = j.run; await until(async () => (await runOf(fell)).state === 'running'); end(139, 'SIGSEGV'); await until(async () => (await runOf(fell)).state === 'ended');
+  { const f = await runOf(fell); assert.equal(f.code, 139); assert.equal(f.signal, 'SIGSEGV'); assert.equal(f.why, 'crashed: SIGSEGV'); assert.deepEqual(f.faults.map(x => [x.kind, x.signal]), [['crash', 'SIGSEGV']]); assert.equal(v.signal, null, 'a run that was stopped has none'); const c = (await J('GET', '/v1/dev/crashes'))[1].crashes.find(x => x.run === fell); assert.equal(c.signal, 'SIGSEGV'); }
+  [s, j] = await J('POST', '/v1/launch', {id: 'spin'}); const full = j.run; await until(async () => (await runOf(full)).state === 'running'); end(137, 'SIGKILL', true); await until(async () => (await runOf(full)).state === 'ended'); assert.equal((await runOf(full)).why, 'ended for memory');
+  ok('a game ended by a signal: code 139, SIGSEGV, a fault "crash", in the list of crashes');
+
   // hot reload: only changed files go, extra files are named, reload restarts the run
-  [s, j] = await J('POST', '/v1/launch', {id: 'spin'}); const run2 = j.run; await until(async () => (await runOf(run2)).state === 'running');
+  [s, j] = await J('POST', '/v1/launch', {id: 'spin'}); const run2 = j.run; assert.ok(!L.starts.at(-1).d.args.includes('--counters'), 'the graphics counters only when asked for'); await until(async () => (await runOf(run2)).state === 'running');
   const files = {'index.html': sha(Buffer.from('<canvas></canvas>')), 'js/main.js': sha(Buffer.from('new')), 'ultra-game.json': sha(readFileSync(path.join(SITE, 'spin', 'ultra-game.json'))), '../x.js': 'z'};
   [s, j] = await J('POST', '/v1/dev/sync', {id: 'spin', files}); assert.deepEqual(j.need, ['js/main.js']); assert.deepEqual(j.extra, ['js/gone.js']); assert.equal(j.same, 2); assert.deepEqual(j.refused, ['../x.js'], 'what may not go is named, never left out in silence');
   r = await call('PUT', '/v1/dev/files/spin/js/main.js', Buffer.from('new')); assert.equal(r.status, 200); assert.equal(readFileSync(path.join(SITE, 'spin', 'js', 'main.js'), 'utf8'), 'new');
@@ -168,7 +185,7 @@ try {
   await J('POST', '/v1/stop', {});
 
   // record and replay: a replay is step mode with the recording's seed, and ends by itself
-  [s, j] = await J('POST', '/v1/launch', {id: 'spin', replay: 'lap1', clip: true}); assert.equal(s, 202); const rr = L.starts.at(-1).d.args;
+  [s, j] = await J('POST', '/v1/launch', {id: 'spin', replay: 'lap1', clip: true, counters: true}); assert.equal(s, 202); const rr = L.starts.at(-1).d.args;
   for (const a of ['--replay=', '--seed=7', '--step=150', '--counters', '--record=']) assert.ok(rr.some(x => x.startsWith(a)), a);
   assert.ok(await until(async () => (await runOf(j.run)).state === 'ended'), 'replay ended'); assert.equal((await runOf(j.run)).code, 0);
   r = await call('PUT', '/v1/dev/recordings/from-sim', Buffer.from(JSON.stringify({v: 1, game: 'spin', seed: 3, events: [[1, 1, 0x131, 1]]}))); assert.equal(r.status, 200);
@@ -199,6 +216,19 @@ try {
   writeFileSync(path.join(POWER, 'capacity'), '19'); const e5 = await until(async () => { const x = await runOf(run5); return x.state === 'ended' && x; }); assert.match(e5.why, /battery 19/);
   writeFileSync(path.join(POWER, 'capacity'), '80');
   ok('battery: at 19 % off the charger the run is stopped (why: battery 19 %)');
+
+  // a run nobody plays is on a copy of the player's save, a run somebody plays on the save itself (25 Dec 2026)
+  { const real = path.join(D('saves/main/spin'), 'localStorage.json'), newer = path.join(D('saves/main/old-spin'), 'localStorage.json'); writeFileSync(real, '{"best":41}'); writeFileSync(newer, '{"best":7}'); writeFileSync(path.join(D('saves/main/old-spin'), '.one-save.json'), '{"spin-b":1}');
+    writeFileSync(path.join(D('state'), 'settings.json'), '{"lang":"es"}'); writeFileSync(path.join(D('settings'), 'profiles.mjs'), 'export const savesRoot = () => ' + JSON.stringify(path.join(ROOT, 'saves/main')) + ';');
+    const start = async o => { const [c, x] = await J('POST', '/v1/launch', {id: 'spin', ...o}); assert.equal(c, 202); const {args, env: e} = L.starts.at(-1).d; return {run: x.run, st: argOf(args, 'state'), set: e.ULTRA_SETTINGS}; }, over = async () => { await J('POST', '/v1/stop', {}); await until(() => L.now === '_home'); };
+    for (const o of [{keys: 'PAD_A:0.2'}, {prekeys: 'ENTER'}, {seconds: 5}, {step: 60}, {uqa: true}]) { const x = await start(o), k = JSON.stringify(o); assert.ok(x.st, k + ': a place of its own'); assert.equal(readFileSync(path.join(x.st, 'localStorage.json'), 'utf8'), '{"best":41}', k); assert.equal(readFileSync(x.set, 'utf8'), '{"lang":"es"}');
+      writeFileSync(path.join(x.st, 'localStorage.json'), '{"best":0}'); await over(); await until(async () => (await runOf(x.run)).state === 'ended'); assert.equal(existsSync(x.st), false, k + ': the copy is gone'); assert.equal(existsSync(x.set), false); assert.equal(readFileSync(real, 'utf8'), '{"best":41}', k + ': the save is as it was'); }
+    const b = await start({id: 'spin-b', seconds: 5}); assert.equal(readFileSync(path.join(b.st, 'localStorage.json'), 'utf8'), '{"best":7}', "a newer version on the older one's save"); await over();
+    // the menu's own bench: on a copy of its lists and its memory, never with the account
+    { writeFileSync(path.join(D('site/_home'), 'ultra-game.json'), '{}'); writeFileSync(path.join(D('state'), '_profiles.json'), '{"active":"a"}'); writeFileSync(path.join(D('state'), '_account.json'), '{"key":"secret"}'); const mem = path.join(D('saves/main/_home'), 'localStorage.json'); writeFileSync(mem, '{"seen":1}'); const x = await start({id: '_home', cap: 30}); assert.ok(x.st, 'the menu bench has a place of its own');
+      assert.equal(readFileSync(path.join(x.st, '_profiles.json'), 'utf8'), '{"active":"a"}'); assert.equal(readFileSync(path.join(x.st, 'localStorage.json'), 'utf8'), '{"seen":1}'); assert.equal(existsSync(path.join(x.st, '_account.json')), false, 'never the account'); writeFileSync(path.join(x.st, 'localStorage.json'), '{}'); await over(); await until(async () => (await runOf(x.run)).state === 'ended'); assert.equal(existsSync(x.st), false); assert.equal(readFileSync(mem, 'utf8'), '{"seen":1}'); }
+    for (const o of [{}, {seconds: 5, saves: 'player'}]) { const x = await start(o); assert.equal(x.st, null, JSON.stringify(o) + ': the player\'s save'); await over(); }
+    ok('saves: a run with keys, a time, steps or our test player has a copy of the save and the settings, gone at its end; the menu\'s own bench too, without the account; a person at the pad, or saves: "player", has the save itself'); }
 
   // the bench set: the empty frame runs like a game; the home menu idle is ended by the link (cap) and the menu starts again plainly
   for (const g of ['_bench-empty', '_home']) { mkdirSync(path.join(SITE, g), {recursive: true}); writeFileSync(path.join(SITE, g, 'ultra-game.json'), '{}'); }

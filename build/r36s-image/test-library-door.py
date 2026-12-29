@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checked-against: overlay library.py (serve, purge, scan), r36-library.socket and .service. 20 Dec 2026.   python3 build/r36s-image/test-library-door.py
+"""Checked-against: overlay library.py (serve, purge, scan), r36-library.socket and .service, usb-drive.sh (/run/r36-usb-drive). 20 and 25 Dec 2026.   python3 build/r36s-image/test-library-door.py
 The library behind a door that stays open: the first question waits for the first scan, it ends when idle, a question while it is gone starts it again with nothing lost, Remove and Undo work across
 that, and the bin is emptied once for each start of the console. This test holds the door as systemd does (descriptor 3)."""
 import json, os, socket, subprocess, sys, tempfile, time, urllib.request
@@ -27,10 +27,22 @@ while True:
     b += x
 ok(len(json.loads(b.split(b'\r\n\r\n', 1)[1])) == 299, 'a question while it was gone waited at the door and was answered')
 u = ask('/restore', {'token': r['token']}); ok(u.get('ok') and len(ask('/library?kind=movies')) == 300, 'Undo still works after it came back: the bin was not emptied again')
+r = ask('/remove', {'path': T + '/g/Movies/m008.mp4'})
+try: ask('/gone', {'token': '../../Movies'})
+except urllib.error.HTTPError: pass
+ok(len(ask('/library?kind=movies')) == 299 and os.path.isdir(T + '/g/.trash/' + r['token']), 'gone with a wrong token deletes nothing')
+ok(ask('/gone', {'token': r['token']})['ok'] and not os.path.exists(T + '/g/.trash/' + r['token']) and os.path.isdir(T + '/g/.trash'), 'Undo is over: out of the bin, so its room is free'); open(T + '/g/Movies/m008.mp4', 'w').write('x' * 8)
 for _ in range(6): ask('/library?kind=music'); time.sleep(.5)
 ok(p.poll() is None, 'asked again and again it stays'); p.wait(15); m = os.stat(T + '/keep/list.json').st_mtime_ns; p = start(); ask('/library'); ok(os.stat(T + '/keep/list.json').st_mtime_ns == m, 'the same list is not written to the card again'); p.terminate(); p.wait(15)
 os.makedirs(T + '/g/.trash/next'); subprocess.run([sys.executable, F, 'tidy'], env=env, timeout=15); ok(os.path.exists(T + '/g/.trash/next'), 'tidy a second time in one start: leaves the bin')
 os.remove(T + '/run/tidied'); subprocess.run([sys.executable, F, 'tidy'], env=env, timeout=15); ok(not os.path.exists(T + '/g/.trash'), 'a new start: tidy empties it')
+# 25 Dec 2026: a computer has the games drive, /games is an empty folder meanwhile. Nothing good is written over, in any kind, and the first answer after it is the whole list
+env['R36_DRIVE_AWAY'] = T + '/away'; open(T + '/g/Music/s.mp3', 'w').write('x'); p = start(); ask('/library'); K = lambda: [len(json.load(open(f))) for f in (T + '/run/index.json', T + '/keep/list.json')]; ok(K() == [301, 301], 'films and a song are kept')
+os.rename(T + '/g', T + '/pc'); os.makedirs(T + '/g'); open(T + '/away', 'w').close(); l = [len(ask('/library?kind=' + k)) for k in ('movies', 'music')]; ok(l == [300, 1] and K() == [301, 301], f'a computer has the drive: films {l[0]}, songs {l[1]}, both kept lists as they were {K()}')
+p.wait(15); p = start(); l = len(ask('/library?kind=movies')); ok(l == 300 and K() == [301, 301], f'started again while it is away: still {l}')
+os.rmdir(T + '/g'); os.rename(T + '/pc', T + '/g'); open(T + '/g/Movies/new.mp4', 'w').write('x'); os.remove(T + '/away'); l = len(ask('/library?kind=movies')); ok(l == 301, f'back with one more film: the first answer has it ({l})')
+os.remove(T + '/g/Movies/new.mp4'); l = len(ask('/library?kind=movies')); ok(l == 300, f'a film really gone is gone at the next question ({l})')
+open(T + '/fstab', 'w').write(f'PARTUUID=x-03 {T}/g vfat defaults 0 0\n'); p.wait(15); env['R36_FSTAB'] = T + '/fstab'; os.rename(T + '/g', T + '/pc'); os.makedirs(T + '/g'); p = start(); l = len(ask('/library?kind=movies')); ok(l == 300 and K() == [301, 301], f'not mounted and nobody said so: still {l}'); p.wait(15); del env['R36_FSTAB']; os.rmdir(T + '/g'); os.rename(T + '/pc', T + '/g')
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'overlay/etc/systemd/system'); rd = lambda n: open(f'{D}/{n}').read()
 ok('ListenStream=127.0.0.1:8738' in rd('r36-library.socket') and '[Install]' not in rd('r36-library.service') and 'Requires=r36-library.socket' in rd('r36-library.service'), 'the door is enabled, the library itself is not')
 B = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); P = open(B + '/patch-image.sh').read().split('\n'); i = next((n for n, l in enumerate(P) if 'multi-user.target.wants/r36-library.service"; echo "mkdir' in l), None)

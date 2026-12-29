@@ -1,0 +1,15 @@
+#!/bin/bash
+# Checked-against: build/card-vm/start.sh, r36-store.service, slot.sh, bring-over.sh, ultra_update.mjs. 25 Dec 2026. ONLY in the emulator, in the card's own system once it is up; nothing of it is on the card
+say() { echo "R36 $*" > /dev/ttyAMA0; }; export S=$(sed -n 's/.*r36step=\([^ ]*\).*/\1/p' /proc/cmdline); N=/opt/r36/node/bin/node; say "start: the menu's service began $(($(systemctl show r36-home -p ExecMainStartTimestampMonotonic --value)/1000)) ms after the kernel, games drive $(findmnt -no OPTIONS /games | cut -d, -f1), BOOT $(findmnt -no OPTIONS /boot/firmware | cut -d, -f1)"; say "up: $(cat /etc/r36/version) on side $(sed -n 's/.*r36slot=\([ab]\).*/\1/p' /proc/cmdline), step $S"
+{ if [ -f /run/r36-fat-check.txt ]; then while IFS= read -r l; do say "drives: $l"; done < /run/r36-fat-check.txt; say "drives: the check took $(($(($(systemctl show r36-fat-check -p ExecMainExitTimestampMonotonic --value) - $(systemctl show r36-fat-check -p ExecMainStartTimestampMonotonic --value)))/1000)) ms"; fi; }
+R=; GD=/games; . /run/t/update-vm-kept.sh; for i in $(seq 240); do [ -e /run/r36-bring/busy ] || break; sleep 2; done; say "kept: $(kept_list)"; [ -e /opt/r36/games/store-game ] && say 'gone: no' || say 'gone: yes'
+hand() { local g=/opt/r36/games/my-hand-game; [ -d $g ] || { say 'hand: not there'; return; }; say "hand: version $(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' $g/ultra-game.json), mark $([ -s $g/.from-my-drive.json ] && sha256sum $g/.from-my-drive.json | cut -c1-8 || echo none), save $(cat /games/Saves/main/my-hand-game/localStorage.json 2>/dev/null || echo none), tiles $(ls /opt/r36/games | grep -c hand-game)"; }; hand
+case $S in
+nomenu) say 'the menu never draws'; sleep 3000;;
+cantplay) say 'the menu has drawn'; touch /run/r36-menu-up; bash /usr/local/lib/r36/trial-good.sh 2>&1 | while IFS= read -r l; do say "$l"; done; sleep 3000;;
+wrongfile) say "the start file is made to name this side"; sed -i "s/^DEFAULT .*/DEFAULT $(sed -n 's/.*r36slot=\([ab]\).*/\1/p' /proc/cmdline)/" /boot/firmware/extlinux/extlinux.conf; sync; sleep 3000;; esac
+touch /run/r36-menu-up; bash /usr/local/lib/r36/slot.sh good   # a stand-in for the menu that has drawn: there are no graphics here
+$N /run/t/update-vm-drive.mjs > /run/drive.txt 2>&1 || say "FAIL the test itself: $(tail -c 300 /run/drive.txt | tr '\n' ' ')"
+[ "$S" != aside ] || say "kept: $(kept_list)"
+hand; say "slot: $(bash /usr/local/lib/r36/slot.sh status)"; say "system side: $(df -m --output=used,avail / | tail -1 | tr -s ' ') MB used and left, stage: $(ls /opt/r36-update/stage 2>/dev/null | tr '\n' ' ')"; sort /run/feed.log 2>/dev/null | uniq -c | while read -r l; do say "feed: $l"; done
+journalctl -u r36-store --no-pager -o cat | grep -aE 'update' | tail -12 | while IFS= read -r l; do say "store: ${l:0:260}"; done; journalctl -b -u 'r36-*' --no-pager -o cat | bash /run/t/update-vm-mistakes.sh | while IFS= read -r l; do say "mistake: ${l:0:260}"; done; say "end $S"; sync; sleep 1; echo o > /proc/sysrq-trigger; sleep 60

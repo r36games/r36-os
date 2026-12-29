@@ -14,6 +14,7 @@
 //            (each once per discharge: armed again only after a charge took the level back over its line).
 //   ESTIMATE time to full or to empty from an exponentially smoothed current (2 minute time constant) and the gauge's charge,
 //            or, where the gauge gives no charge, from the smoothed slope of the percentage; null until there is enough to say.
+import {setTimeout, clearTimeout} from './ultra_realtime.mjs';
 import {readFile, readdir as readdirCb} from 'node:fs';   /* (the callback forms: one request each in the pool, cheaper on the loop than fs/promises file handles) */
 import path from 'node:path'; import os from 'node:os';
 
@@ -27,6 +28,7 @@ export async function findSupplies(root) {
   let names = []; try { names = await readdir(root); } catch { return {battery: null, chargers: [], has: null}; }
   const out = {battery: null, chargers: [], has: null};
   for (const n of names.sort()) { const d = path.join(root, n), type = await rdA(path.join(d, 'type'));
+    if (await rdA(path.join(d, 'scope')) === 'Device') continue;   /* (27 Dec 2026) a pad's own battery, on its cable or by Bluetooth: the kernel says it belongs to a device, not to the console */ // i18n-ok
     if (type === 'Battery' && !out.battery) { out.battery = d; try { out.has = new Set(await readdir(d)); } catch { out.has = null; } }   // i18n-ok
     else if (type && type !== 'Battery' && (await rdA(path.join(d, 'online'))) != null) out.chargers.push(d); }   // i18n-ok
   return out; }
@@ -81,7 +83,7 @@ export function createTracker({tau = 120, weakMa = 30, weakRuns = 3, smart = () 
     if (plugged && !held && s.status !== 'Full' && s.cap < 100 && drain) { if (++st.weakRun >= weakRuns && !st.weakSaid) { st.weakSaid = true; ev.push('weak'); } }   // i18n-ok
     else { st.weakRun = 0; if (st.weakSaid && s.uA != null && s.uA > weakMa * 1000) st.weakSaid = false; }   /* (it charges again: a later drain may be said again) */
     const full = plugged && (s.status === 'Full' || s.cap >= 100 || (c && c.held && c.reason === 'full'));   // i18n-ok
-    if (full && !st.fullSaid && prev) { st.fullSaid = true; ev.push('full'); }
+    if (full && !st.fullSaid) { st.fullSaid = true; if (prev) ev.push('full'); }   /* (full already at the first look: nothing just happened, so no card over a game that starts on the charger) */
     // the warnings: once each per discharge; a reading that jumps past both says only the very low one
     // (the first line is the player's, Settings > Battery > Low battery warning, 15 % at first; 0 turns it off; 5 % always)
     if (!plugged) { const lw = +warnAt(), is = Math.min(s.cap, s.volt ?? 100), now = [...new Set([lw > CRITICAL ? lw : 0, CRITICAL])].filter(lv => lv && is <= lv && !st.warned.has(lv)); now.forEach(lv => st.warned.add(lv)); if (now.includes(CRITICAL)) ev.push('critical'); else if (now.length) ev.push('low'); }

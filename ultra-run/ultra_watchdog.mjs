@@ -9,6 +9,7 @@
 //     launcher starts the menu again.
 // A stopped program (the menu parked behind a game gets SIGSTOP; the console asleep) stops this thread too: a jump in its own
 // clock is not counted as a stall. Armed by the first tick, so loading before the first frame never counts.
+import {setTimeout, setInterval, clearInterval} from './ultra_realtime.mjs';
 import {Worker} from 'node:worker_threads';
 import {childPids, killAll} from './ultra_children.mjs';
 

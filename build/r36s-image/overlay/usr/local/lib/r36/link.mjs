@@ -7,10 +7,10 @@
 // PROTOCOL 1 (http on 10.55.0.2:8740 on the cable, and port 8740 on each Wi-Fi address, found by mDNS _r36games._tcp (link-mdns.mjs); keys Ed25519, public keys as base64url of the raw 32 bytes):
 //   GET  /v1/hello   {proto, device_id, device_pub, time, trusted}        (trusted: X-R36-Key is a paired app)
 //   POST /v1/pair    {app_pub, app_name} -> held while the console asks, at most 60 s: 200 {ok, name, model, device_id, device_pub,
-//                    proof = device signature of "r36-link-v1 pair\n" + app_pub + "\n" + device_id}; 403 refused, 409 busy, 429 wait
+//                    proof = device signature of "r36-link-v1 pair\n" + app_pub + "\n" + device_id}; 403 refused {why: no | none (nobody answered)}, 409 busy, 429 wait {wait_s}
 //   signed: X-R36-Key, X-R36-Time (console ms), X-R36-Sig = signature of
 //           "r36-link-v1\n" + METHOD + "\n" + path?query + "\n" + time + "\n" + hex sha256(body); 120 s window, each signature once
-//   GET  /v1/info    {name, model, os, build, device_id, games_free, drive, hardware}  (hardware: hardware.py's board, lights, amp)
+//   GET  /v1/info    {name, model, os, build, device_id, unit (0.3.14: the same with every card; left out when the chip has no number of its own), games_free, drive, hardware}  (hardware: hardware.py's board, lights, amp)
 //   GET  /v1/games   {games: [{id, name, version, mine, bytes}]}   (bytes: the game's size on disk)
 //   DELETE /v1/games/<id>  -> {ok: true}, 404 {error: "no such game"}: a store game through the store's own remove, a game of
 //        the computer's or the drive's moved out (folder to SITE/.removed/, its drive file to DRIVE/.removed/); a system game is 409
@@ -30,8 +30,11 @@
 //   GET  /v1/share/<id>  (the cable play link only, no signature needed: what it serves is the store's own signed package)
 //        -> {manifest, sig}: the game's signed store manifest as installed (.ultra-store.sig.json); GET /v1/share/<id>/file/<path> one
 //        file the manifest lists. The receiving console runs its normal check (signature, every hash) before anything is placed.
+//   GET  /v1/saves   (25 Dec 2026) {saves: [{name, size, sha256, at}]}: every file under /games/Saves, to see that none was lost or changed. Names and sums only, never what is in one;
+//        409 the drive is with the computer
 //   GET  /v1/media   {items: [{name, kind: shot|clip, bytes, at}]} the console's screenshots and clips; GET /v1/media/<name> the file
 //   PUT  /v1/games/<name.zip|name.html>  -> {state: installed, id} or {state: queued} (the drive is with the computer: added on return)
+//        ?test=1 (28 Dec 2026): a copy put on only to try it. The menu says "Test" on it, it stands last, is never New and never joins the player's My games. Sent again without it, it is a game like any other
 //   PUT  /v1/media/<movies|music|photos>/<name.ext>  (signed over the body, Content-Length) -> 200 {ok, kind, name, size, sha256};
 //        streamed to a .part beside it then renamed into /games/Movies|Music|Photos (a file of that name is replaced); 400 bad kind
 //        or name, 411, 413 over R36_LINK_MEDIA_MAX (8 GB), 507 no space (size + 64 MB), 409 the drive is with the computer
@@ -45,6 +48,9 @@
 //   (0.3.10) /v1/info also: can [what this console knows: ask this, not the version], playing (the game on the screen, or null), space {games {free, total}: what
 //        games may really use, drive {free, total} or null while a computer has it}. A game sent while another is open: {state: "queued", playing}, put on when it is closed
 //   (0.3.10) GET /v1/part/<sha256> and PUT ...?whole=&size=&from=  a file that was cut off goes on: see takeWhole()
+//   GET  /v1/signin  (28 Dec 2026) {state: none | in | again (the website took it off) | left (somebody signed out here), mark: whose account, one way}
+//   POST /v1/signin  {name: whose account, asked: true when a person pressed it in the app} -> the console's own card asks first and confirms itself after ten seconds; then {code, proof}: this console's sign-in has begun. 409 signed in | signed out here | not now | busy | no internet
+//   GET  /v1/carry   a console with no internet of its own goes through this computer: carry-link.mjs. /v1/info says internet (there is a way out) and own_internet
 //   GET  /v1/report  the start report (BOOT/r36-report.json)
 //   GET  /v1/logs?unit=r36-x&n=300   our units' journal (r36-* when no unit) and the menu's log files
 //   GET  /v1/heat    (0.3.10, every card, read only) what the console reads at this moment: {at, uptime_s, zones, cooling, cpu, gpu,
@@ -57,9 +63,12 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import {readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, statSync, statfsSync, unlinkSync, createWriteStream, createReadStream, realpathSync, copyFileSync, chmodSync, cpSync, rmSync} from 'node:fs';
+import {open} from 'node:fs/promises';
 import {execFile, execFileSync} from 'node:child_process';
 import {testKey, makeTestDoor} from './test-door.mjs';
+import {makeAi} from './ai-link.mjs';   // (0.3.14) your AI builds on this R36: /v1/ai/*
 import {makeDevkit} from './devkit-link.mjs';   // (0.3.8) the devkit routes, developer mode only
+import {makeCarry} from './carry-link.mjs';   // (28 Dec 2026) a console with no internet of its own goes through a paired computer
 import {makeOta} from './ota-link.mjs';   // (0.3.7) POST /v1/update and GET /v1/update/status: the desktop app's Update
 import path from 'node:path';
 import os from 'node:os'; import {networkInterfaces} from './link-netcards.mjs';   // (25 Dec 2026: nothing here may wait for the kernel's network lock; node's own list and /carrier do)
@@ -71,6 +80,8 @@ const GIVEN = E.R36_USB_DRIVE_FLAG || '/run/r36-usb-drive', IMPORT = E.R36_IMPOR
 const RUNTIME = E.R36_RUNTIME || '/opt/r36', RTMAX = 64e6, RTNAME = /^[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$/;
 const RTDENY = /^(state|node|node_modules|out|lib|vendor|fonts|licenses)\//, RTEXT = /\.(mjs|js|json|html|css|png|jpe?g|webp|glb|gltf|bin|wav|ogg|opus|mp3|ktx2|txt)$/i;
 const JOURNALCTL = E.R36_JOURNALCTL || 'journalctl', LOGFILES = (E.R36_LOGFILES || '/run/r36-import.txt:/opt/r36/log.txt.1:/opt/r36/log.txt').split(':').filter(Boolean);
+// (27 Dec 2026) WHY A NEW SYSTEM DID NOT STAY, readable from a paired computer: what the play check of this start said (trial-good.sh), and what it wrote on BOOT before it went back, which outlives the restart. Gone when a system has passed. Before this only the card in a reader could say it
+const CHECKS = {[path.join(E.R36_RUN || '/run', 'r36-trial-good.txt')]: 'the play check of this start', [path.join(BOOT, 'r36-check.txt')]: 'why the last new version was not kept'};
 // the home Wi-Fi as well as the cable (17 Dec 2026: the link is standard on every card, cable AND Wi-Fi, trust once with A):
 // every IPv4 address on a Wi-Fi interface is listened on too, rebound as Wi-Fi comes and goes. R36_LINK_WIFI_FILE (tests) names them instead.
 const WIFI_IF = new RegExp(E.R36_LINK_WIFI_IF || '^(wlan|wlp|wlx)'), WIFI_FILE = E.R36_LINK_WIFI_FILE, MDNS_PORT = +(E.R36_MDNS_PORT || 5353);
@@ -98,6 +109,19 @@ if (!existsSync(KF)) { const {privateKey} = crypto.generateKeyPairSync('ed25519'
 chmodSync(KF, 0o600);
 const KEY = crypto.createPrivateKey(readFileSync(KF)), PUB = b64u(rawPub(KEY));
 const DEVICE_ID = crypto.createHash('sha256').update(rawPub(KEY)).digest('hex').slice(0, 16);
+// (27 Dec 2026) CODE A COMPUTER SENDS WHILE SOMEBODY WORKS ON IT RUNS ON THREE CONSOLES ONLY, our three test Ultras (the third since 28 Dec 2026), until games run inside the fence (R36-PLAN, "The fence round games comes first"): a game's program has the system's rights today.
+// Shut everywhere else, whatever is paired, answered or switched on: a person's AI (/v1/ai/*, and its question at pairing) and Developer mode's sync, files and reload. A finished game still comes over the link and is played, as before.
+// Which consoles: a mark of the id that is made from the console's own key. That key is made here and never leaves, so no computer, setting or file on a drive can say it; another console needs another system version. R36_LINK_LIVE (tests): other marks
+const LIVE_ON = (E.R36_LINK_LIVE ?? '4f2e81aa5f4185dde48219ab3ca9ff4fb608edb25130ab218ec0fcf1a9ac1faf,305abd1240ea03ce6ec70591c373854cb5170ca4ec59f799d1fdc2116b2283d8,e273e68a658c3c039483f49ffbc9c6af385991ca75059d23c4aace8a3fa553d6').split(','), LIVE = LIVE_ON.includes(crypto.createHash('sha256').update('r36-live-v1|' + DEVICE_ID).digest('hex'));
+// (27 Dec 2026) ONE CONSOLE IS ONE DEVICE, also with a new card: `unit` in /v1/info, a name made one way from the number the chip was made with, so the PC app sees that a new card sits in a console it knows. Only a paired
+// computer gets it (its signed call), and nothing else holds it: not hello, not mDNS, not the log, not the start report. No number, or one that other consoles may have too, and there is no name: then a new card is a new console, as before.
+// IT PROVES NOTHING and nothing is granted for it: the link is not encrypted, so somebody listening on the same Wi-Fi can read it. Who a console is, its key says (device_pub); this is for the app's list only
+// Not a chip's own: too short or no hex (a word a maker typed), one digit over and over, a row that counts, a piece that repeats, the two an empty chip gives, one seen in a public board file, and any number that stands in a board file of this card
+const NOTOWN = ['d3088d4f44660075', 'c3d9b8674f4b94f6'], COUNTS = '0123456789abcdef'.repeat(3) + ' ' + '0123456789'.repeat(5); let unitWas = null;
+const unit = () => { let n = ''; try { n = readFileSync(E.R36_SERIAL_FILE || '/proc/device-tree/serial-number', 'utf8').replace(/[\0\s]/g, '').toLowerCase(); } catch {} if (unitWas && unitWas.n === n) return unitWas.unit;
+  const bare = n.replace(/^0+/, ''), back = [...COUNTS].reverse().join(''), odd = !/^[0-9a-f]{12,32}$/.test(bare) || new Set(bare).size < 6 || COUNTS.includes(bare) || back.includes(bare) || /^(.{1,8})\1+$/.test(n) || NOTOWN.includes(bare);
+  let inFile = false; if (!odd) try { const d = path.join(BOOT, 'dtb'); for (const f of readdirSync(d)) if (f.endsWith('.dtb') && readFileSync(path.join(d, f)).toString('latin1').toLowerCase().includes(bare)) inFile = true; } catch { return null; }   // (cannot look now: it says nothing this time, and looks again)
+  unitWas = {n, unit: odd || inFile ? null : crypto.createHash('sha256').update('r36-unit-v1|' + bare).digest('hex').slice(0, 32)}; return unitWas.unit; };
 // (24 Dec 2026) A NAME OF ITS OWN: every card came with the same network name and, until somebody names the console, the same shown name, so two of them could not be told apart. Four letters of the id go behind both. A name
 // a person gave is never changed; a copied card, whose id is new, gets its own letters
 const SUFFIX = DEVICE_ID.slice(0, 4), HOSTF = E.R36_HOSTNAME_FILE || '/etc/hostname';
@@ -114,16 +138,18 @@ const consoleName = () => { const n = rj(NAMEF); if (n && n.name) return n.name;
 const drive = () => existsSync(GIVEN) ? 'computer' : (existsSync(path.join(DRIVE, '.r36games')) ? 'console' : 'none');
 
 // ---- the trust question: one at a time, the answer comes from the card on the screen (ultra_trust.mjs) ----
-let asking = null, refused = 0, lockedUntil = 0;
+// ONLY A PRESSED NO COUNTS (27 Dec 2026: three questions nobody answered shut every computer out for a minute, so a program that kept asking locked the person out): three in a row from one computer and that one waits a minute; the others are asked as before
+let asking = null; const NOS = new Map(), noted = gk => { const n = NOS.get(gk) || {n: 0, until: 0}; if (++n.n >= 3) { n.n = 0; n.until = Date.now() + 60e3; } NOS.set(gk, n); if (NOS.size > 500) for (const [k, v] of NOS) if (v.until < Date.now() && k !== gk) NOS.delete(k); }, waits = gk => Math.max(0, (NOS.get(gk)?.until || 0) - Date.now());
 const ASKF = path.join(RUN, 'ask.json'), ANSF = path.join(RUN, 'answer.json');
 // ---- the link state for the menu's header (ultra_system.mjs statusBar): RUN/state.json {up, trusted, name, transport, at} ----
 // up: the cable address is on an interface that has carrier, or a paired computer spoke over Wi-Fi in the last SEEN_MS;
 // trusted/name: a paired computer has spoken (a signed call or a pair); transport: 'cable' or 'wifi', the way it last spoke (the
 // cable when only the cable is up). Written only when it changes; the cable going, or Wi-Fi silence, forgets the computer.
 const STF = path.join(RUN, 'state.json'); let linkKey = null, linkVia = null, linkAt = 0, linkSig = '';
-const cableUp = () => { if (E.R36_LINK_UP) return E.R36_LINK_UP === '1';
+const cableUp = () => { if (E.R36_LINK_UP) return E.R36_LINK_UP === '1' || existsSync(E.R36_LINK_UP);   // (tests: a file that is there while the cable is in)
   return Object.values(networkInterfaces()).flat().some(x => x.address === ADDR); };   // (only cards that are up and have a carrier are in the list)
-function linkState() { const cable = cableUp(); if (!cable) cableSession = false;
+let wasCable = false; function linkState() { const cable = cableUp(); if (cable && !wasCable) notNow = false; wasCable = cable; if (!cable) { cableSession = false; NOS.delete('cable'); }   // (another computer may be on it next)
+ 
   if (linkKey && ((linkVia === 'cable' && !cable) || (linkVia === 'wifi' && Date.now() - linkAt > SEEN_MS) || !isTrusted(linkKey))) linkKey = linkVia = null;
   const t = linkKey ? trusted().find(x => x.pub === linkKey) : null;
   const st = {up: cable || !!t, trusted: !!t, name: t ? t.name : null, transport: t ? linkVia : (cable ? 'cable' : null)}, sig = JSON.stringify(st);
@@ -137,17 +163,18 @@ const via = req => req.socket.localAddress?.replace(/^::ffff:/, '') === ADDR ? '
 const CF = path.join(RUN, 'computers.json'), FF = path.join(RUN, 'forget.json');
 const cid = pub => crypto.createHash('sha256').update(Buffer.from(pub, 'base64url')).digest('hex').slice(0, 16);
 let compSig = null;
+try { wj(path.join(RUN, 'live-code.json'), {here: LIVE}); } catch (e) { log('live-code not written', e.message); }   // (for the words in Settings > About; it decides nothing)
 function computers() { const f = rj(FF); if (f && f.id) { try { unlinkSync(FF); } catch {} const before = trusted(), after = before.filter(t => cid(t.pub) !== f.id);
     if (after.length !== before.length) { wj(TF, after); log('forgot', JSON.stringify(before.find(t => cid(t.pub) === f.id).name)); cableSession = false; } }
-  const list = trusted().map(t => ({id: cid(t.pub), name: t.name, at: t.at})), sig = JSON.stringify(list);
+  const list = trusted().map(t => ({id: cid(t.pub), name: t.name, at: t.at, ...(LIVE && t.build ? {build: true} : {})})), sig = JSON.stringify(list);
   if (sig !== compSig) { compSig = sig; try { wj(CF, list); } catch (e) { log('computers not written', e.message); } } }
 
 // ---- the doors without a signature (hello, pair) are open to anyone on the cable or the home network: per address, at most
-// 30 hellos and R36_LINK_PAIR_MAX (5) trust questions a minute; more is 429 (and 3 refusals in a row still lock the question for a minute) ----
+// 30 hellos and R36_LINK_PAIR_MAX (5) trust questions a minute; more is 429 more is 429 {wait_s} (and a computer that was told No three times in a row waits a minute) ----
 const hits = new Map();
 // (0.3.7, 17 Dec: a command-line client could not pair beside the R36 Games app) a refused call is not counted, so a program polling faster
 // than the limit is answered again once its last minute has room, never shut out for good; hello is counted per address AND key, so
-// one program polling cannot starve another on the same computer, and a paired key is never limited on hello
+// one program polling cannot starve another on the same computer, and a paired key is never limited on hello. (29 Dec 2026: 240 a minute from one address, whatever keys it says it has)
 const tooMany = (req, kind, max) => { const k = kind + ' ' + req.socket.remoteAddress, now = Date.now(), h = (hits.get(k) || []).filter(t => now - t < 60e3);
   if (h.length >= max) { hits.set(k, h); return true; }
   h.push(now); hits.set(k, h); if (hits.size > 2000) for (const [x, v] of hits) if (!v.some(t => now - t < 60e3)) hits.delete(x); return false; };
@@ -160,20 +187,31 @@ const tooMany = (req, kind, max) => { const k = kind + ' ' + req.socket.remoteAd
 // new key is always asked; the card shows every code, so a stranger who joins a card shows up as an extra code.
 let cableSession = false;   // a trusted key has spoken over the cable since it was last plugged in
 const groupOf = req => via(req) === 'cable' ? 'cable' : 'wifi ' + String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
-const trustAll = keys => { const now = Date.now(), list = trusted().filter(t => !keys.has(t.pub)); for (const [pub, name] of keys) list.push({pub, name, at: now}); wj(TF, list); computers(); };
-function ask(app_pub, app_name, gk) {
-  if (asking && asking.gk === gk) { asking.keys.set(app_pub, app_name); asking.write(); log('joins the card:', JSON.stringify(app_name), code(app_pub)); return asking.p; }
-  const g = asking = {id: crypto.randomBytes(8).toString('hex'), gk, name: app_name, keys: new Map([[app_pub, app_name]]), until: Date.now() + ASK_MS};
-  g.write = () => wj(ASKF, {id: g.id, app_name: g.name, code: code([...g.keys.keys()][0]), codes: [...g.keys.keys()].map(code), count: g.keys.size, until: g.until});
+const trustAll = (keys, build = false) => { const now = Date.now(), had = trusted(), list = had.filter(t => !keys.has(t.pub)); for (const [pub, name] of keys) list.push({pub, name, at: now, ...(build || had.find(t => t.pub === pub)?.build ? {build: now} : {})}); wj(TF, list); computers(); };   // (build: this computer's AI may build here, flow 24)
+const hasRight = k => LIVE && !!k && trusted().some(t => t.pub === k && t.build);
+function ask(app_pub, app_name, gk, build = false) {
+  if (asking && asking.gk === gk && !build && !asking.build) { asking.keys.set(app_pub, app_name); asking.write(); log('joins the card:', JSON.stringify(app_name), code(app_pub)); return asking.p; }
+  const g = asking = {id: crypto.randomBytes(8).toString('hex'), gk, name: app_name, keys: new Map([[app_pub, app_name]]), until: Date.now() + ASK_MS, build};   // (build: "Let your AI build on this R36?": one key on its card, and the card may stay up to a minute more while a parent types the PIN)
+  g.write = () => wj(ASKF, {id: g.id, app_name: g.name, code: code([...g.keys.keys()][0]), codes: [...g.keys.keys()].map(code), count: g.keys.size, until: g.until, ...(build ? {build: true} : {})});
   try { unlinkSync(ANSF); } catch {} g.write(); log('asking: trust', JSON.stringify(app_name), code(app_pub), 'over', gk);
   g.p = new Promise(resolve => { const iv = setInterval(() => { const a = rj(ANSF);
-    const done = v => { clearInterval(iv); asking = null; try { unlinkSync(ASKF); } catch {} try { unlinkSync(ANSF); } catch {}
-      if (v) { refused = 0; trustAll(g.keys); log('trusted', g.keys.size, 'key(s) of', JSON.stringify(g.name), 'over', gk); if (gk === 'cable') cableSession = true; }
-      else { if (a && a.id === g.id && a.why) log('a child pressed A'); else if (++refused >= 3) { lockedUntil = Date.now() + 60e3; refused = 0; } log('not trusted', g.keys.size, 'key(s) of', JSON.stringify(g.name)); }
-      resolve(v || (a && a.id === g.id && a.why) || false); };   // (true, or why not: 'ask_grown_up' when a child pressed A)
-    if (a && a.id === g.id) done(a.yes === true); else if (Date.now() > g.until) done(false); }, 200); });
+    const done = (v, busy = false, why = 'none') => { clearInterval(iv); asking = null; try { unlinkSync(ASKF); } catch {} try { unlinkSync(ANSF); } catch {}
+      if (v) { NOS.delete(gk); trustAll(g.keys, build); log('trusted', g.keys.size, 'key(s) of', JSON.stringify(g.name), 'over', gk); if (gk === 'cable') cableSession = true; }
+      else if (busy) { log('a film is on, nobody was asked:', JSON.stringify(g.name)); return resolve('busy'); }   // (26 Dec 2026: no refusal, so it counts for none)
+      else { if (why === 'no' && !build) noted(gk); log(why === 'none' ? 'nobody answered:' : 'not trusted', g.keys.size, 'key(s) of', JSON.stringify(g.name)); }
+      resolve(v || why); };
+    if (a && a.id === g.id) done(a.yes === true, a.yes !== true && a.why === 'busy', ['none', 'pin'].includes(a.why) ? a.why : 'no'); else if (Date.now() > g.until + (build ? ASK_MS : 0)) done(false); }, 200); });
   return g.p;
 }
+
+// ---- "Sign in as SAM?" (29 Dec 2026 ----
+// The same card as above, on this console's own screen (ultra_trust.mjs), and it confirms itself after ten seconds. Nothing of a sign-in begins before its yes. NOT NOW holds until the cable is plugged in again or the console starts again; only a person who presses the
+// button in the app is asked once more. Nobody could see it (a film, a dark screen, an open page, another question): 'busy', and the app asks again later. The app goes while it is up: the card goes, and nothing is done
+const SIGN_MS = +(E.R36_SIGN_ASK_MS || 15e3); let notNow = false;
+function askSign(who, req) { if (asking || AI().asking()) return Promise.resolve('busy'); const g = asking = {id: crypto.randomBytes(8).toString('hex'), gk: 'signin', keys: new Map()}, until = Date.now() + SIGN_MS;
+  try { unlinkSync(ANSF); } catch {} wj(ASKF, {id: g.id, signin: true, ...who, until}); log('asking: may a paired computer sign this console in');
+  return new Promise(resolve => { const end = v => { clearInterval(iv); req.socket.off('close', gone); asking = null; for (const f of [ASKF, ANSF]) try { unlinkSync(f); } catch {} log('sign in:', v); resolve(v); }, gone = () => end('gone');
+    const iv = setInterval(() => { const a = rj(ANSF); if (a && a.id === g.id) end(a.yes === true ? 'yes' : a.why === 'no' ? 'no' : 'busy'); else if (Date.now() > until) end('busy'); }, 200); if (req.socket.destroyed) gone(); else req.socket.once('close', gone); }); }
 
 // ---- adding games: onto the games drive, then the same import as a game put on by hand ----
 const slug = n => 'my-' + (n.toLowerCase().replace(/\.(html?|zip)$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'game');
@@ -185,7 +223,11 @@ const playingNow = async () => { const r = await askLauncher('/running', 800), g
 const onDrive = d => { try { const s = statfsSync(d); return {free: s.bavail * s.bsize, total: s.blocks * s.bsize}; } catch { return null; } };
 const space = async () => { const g = onDrive(SITE), {usable} = await import(path.join(RUNTIME, 'ultra_room.mjs')).catch(() => ({})); return {games: g && {free: usable ? usable(SITE) : g.free, total: g.total}, drive: drive() === 'console' ? onDrive(DRIVE) : null}; };
 // What this console can do, so a computer asks this and not the version number
-const CAN = ['play', 'remove', 'remove-any', 'screen', 'playing', 'space', 'resume', 'heat', 'card-update', 'one-game'];
+const CAN = ['play', 'remove', 'remove-any', 'screen', 'playing', 'space', 'resume', 'heat', 'card-update', 'one-game', 'saves', 'signin', 'signin-asks', 'carry'];
+// THE SAVES, COUNTED: read one after another in pieces, so the menu and a game beside it do not feel it. A link is not followed; a file that goes away meanwhile is left out
+const SAVES = path.join(DRIVE, 'Saves'); async function savesList() { const out = []; const walk = d => { let l = []; try { l = readdirSync(d, {withFileTypes: true}); } catch {} return l.sort((a, b) => a.name < b.name ? -1 : 1).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : e.isFile() ? [path.join(d, e.name)] : []); };
+  for (const f of walk(SAVES)) try { const st = statSync(f), h = crypto.createHash('sha256'); for await (const b of createReadStream(f, {highWaterMark: 65536})) h.update(b); out.push({name: path.relative(SAVES, f).split(path.sep).join('/'), size: st.size, sha256: h.digest('hex'), at: new Date(st.mtimeMs).toISOString()}); } catch {} return out; }
+let savesNow = null;
 async function place() {   // never over a game that is being played (0.3.10): the file waits, and goes on once the menu is back
   if (importing || drive() !== 'console' || !readdirSync(path.join(DIR, 'incoming')).some(n => NAME.test(n)) || await playingNow()) return false;
   return placeNow(); }
@@ -202,7 +244,7 @@ function makeWay(n) { const s = stemOf(n), from = readdirSync(SITE).map(d => rj(
 async function placeNow() {   // every file waiting in incoming/ goes onto the drive while the console has it, then one import run
   if (importing || drive() !== 'console') return false;
   const wait = readdirSync(path.join(DIR, 'incoming')).filter(n => NAME.test(n)); if (!wait.length) return false;
-  importing = true;
+  importing = true; writing(); const mark = setInterval(writing, 5000);
   try {
     let placed = false;
     for (const n of wait) {
@@ -217,7 +259,7 @@ async function placeNow() {   // every file waiting in incoming/ goes onto the d
     return await new Promise(r => execFile(process.execPath, [IMPORT], {env: {...E, R36_DRIVE: DRIVE, R36_SITE: SITE}}, (e, out) => {
       log('import:', String(out || e).trim().split('\n').pop()); if (!e) try { writeFileSync(CHANGED, '1'); } catch {} r(!e);   // (24 Dec 2026: the menu reads its list again; a game sent from a computer had no tile until the menu's next start)
     }));
-  } finally { importing = false; }
+  } finally { importing = false; clearInterval(mark); }
 }
 setInterval(() => place().then(() => letterBox()).catch(e => log('place:', e.message)), 5000).unref();
 // THE LETTER BOX, R36GAMES/.r36 (24 Dec 2026): what a computer with the card in it can know and ask, on Windows and Linux alike (it cannot read the system side). console.json: the system's version, the memory a
@@ -242,17 +284,21 @@ let FITS = null; import(path.join(RUNTIME, 'ultra_fits.mjs')).then(m => { FITS =
 const games = () => { const out = [], P0 = plays(), U0 = updates(); let ds = []; try { ds = readdirSync(SITE); } catch {}
   for (const d of ds) { if (/^[._]/.test(d)) continue; const j = rj(path.join(SITE, d, 'ultra-game.json')); if (!j || j.home || j.settingsApp || j.storeApp) continue;
     const pl = P0[d] || {};
-    out.push({id: d, name: j.name || d, version: j.version || '', mine: existsSync(path.join(SITE, d, '.from-my-drive.json')), bytes: dirBytes(path.join(SITE, d)),
+    out.push({id: d, name: j.name || d, version: j.version || '', mine: existsSync(path.join(SITE, d, '.from-my-drive.json')), bytes: sizeOf(d),
       last_played: pl.last ? new Date(pl.last).toISOString() : null, play_secs: Math.max(0, Math.round(+pl.secs || 0)), update: U0.has(d), ...(FITS ? {need_mb: FITS.memoryNeeded({...j, id: j.id || d}) || 0} : {})}); }
   return out.sort((a, b) => a.name.localeCompare(b.name)); };
+// (26 Dec 2026) A game's size is counted once and kept until its folder or its ultra-game.json is another one: every list walked through every file of every game, half a second of the console's processor beside a game that is played.
+// The letter box makes the list while the menu is up, so it is counted before the first game starts
+const sizes = new Map(), sizeOf = d => { const p = path.join(SITE, d), k = [p, path.join(p, 'ultra-game.json'), path.join(p, '.big.json')].map(f => { try { const s = statSync(f); return s.ino + ' ' + s.mtimeMs + ' ' + s.size; } catch { return ''; } }).join('|'), h = sizes.get(d);
+  if (h && h.k === k) return h.n; const n = dirBytes(p) + bigBytes(p); sizes.set(d, {k, n}); return n; };
 // a game's size: its files, folders followed at most 12 deep (a store game's tile is a link to its folder: that folder is counted)
+// (its big files may lie on the games drive, ultra_bigfiles.mjs: {rel: {sha256, size}})
+const bigList = d => (rj(path.join(d, '.big.json'), null) || {}).files || {}, bigBytes = d => Object.values(bigList(d)).reduce((n, f) => n + (+f.size || 0), 0);
 function dirBytes(p, deep = 0) { let n = 0, es = []; try { es = readdirSync(p, {withFileTypes: true}); } catch { return 0; }
   for (const e of es) { const f = path.join(p, e.name); if (e.isDirectory()) { if (deep < 12) n += dirBytes(f, deep + 1); } else if (e.isFile()) { try { n += statSync(f).size; } catch {} } }
   return n; }
 // taking a game off: the store's own remove for a store game; otherwise the folder (and the drive file it came from) moved out, never deleted
 const STORE = E.R36_STORE_URL || 'http://127.0.0.1:8083';
-// (20 Dec: the store refuses a child; a paired computer is a grown-up's, and says so with the store's own word of this start)
-const storePass = () => { try { return {'x-r36-pass': readFileSync(E.R36_STORE_PASS || '/run/r36-store-pass', 'utf8').trim()}; } catch { return {}; } };
 // what the system itself is made of: never a game to take off (the runtime's list, the same one updates go by)
 const isSystem = async id => { const F = await import(path.join(RUNTIME, 'ultra_fits.mjs')).catch(() => null); return F ? F.isSystem(id) : /^(_.*|store|studio|ultra-settings|art|together|connect)$/.test(id); };
 // (written out to the card before it is compared: the console may be switched off right after)
@@ -260,7 +306,7 @@ const same = (a, b) => { try { execFileSync('sync'); execFileSync('diff', ['-rq'
 async function removeGame(id) {
   const live = path.join(SITE, id), aside = path.join(SITE, '.builtin-' + id);
   if (await isSystem(id)) return {code: 409, error: 'part of the system'};
-  if (existsSync(path.join(live, '.ultra-store.json')) && !existsSync(path.join(live, '.from-my-drive.json'))) { try { const r = await fetch(STORE + '/store/remove?id=' + encodeURIComponent(id), {headers: storePass(), signal: AbortSignal.timeout(30e3)}); const j = await r.json();
+  if (existsSync(path.join(live, '.ultra-store.json')) && !existsSync(path.join(live, '.from-my-drive.json'))) { try { const r = await fetch(STORE + '/store/remove?id=' + encodeURIComponent(id), {signal: AbortSignal.timeout(30e3)}); const j = await r.json();
       if (j && j.ok) return {ok: true}; return {code: 409, error: String((j && j.error) || 'not removed')}; } catch (e) { return {code: 503, error: 'the store is not answering'}; } }
   const m = rj(path.join(live, '.from-my-drive.json'));
   // (24 Dec 2026) A GAME THAT CAME WITH THE CONSOLE goes off like any other: copied to the games drive's .removed first, every file compared, then taken off here. Its name is noted, so it comes back as the same tile with
@@ -294,12 +340,13 @@ const wanted = () => (((rj(path.join(STATE, '_wanted.json'), {}) || {}).games) |
 const POWER = E.R36_POWER_SUPPLY || '/sys/class/power_supply', WIRELESS = E.R36_WIRELESS || '/proc/net/wireless';
 const rd = f => { try { return readFileSync(f, 'utf8').trim(); } catch { return ''; } };
 function battery() { let percent = null, charging = false, charger_in = false; let ds = []; try { ds = readdirSync(POWER); } catch {}
-  for (const d of ds) { const t = rd(path.join(POWER, d, 'type')), c = rd(path.join(POWER, d, 'capacity')), st = rd(path.join(POWER, d, 'status')), on = rd(path.join(POWER, d, 'online'));
+  for (const d of ds) { if (rd(path.join(POWER, d, 'scope')) === 'Device') continue;   // (27 Dec 2026) a pad's own battery is a device's, not the console's
+    const t = rd(path.join(POWER, d, 'type')), c = rd(path.join(POWER, d, 'capacity')), st = rd(path.join(POWER, d, 'status')), on = rd(path.join(POWER, d, 'online'));
     if ((t === 'Battery' || (!t && c)) && c && percent == null) { percent = Math.max(0, Math.min(100, +c)); if (/^(charging|full)/i.test(st)) charging = charger_in = true; }
     else if (on === '1') charger_in = true; }
   return {percent, charging, charger_in}; }
 function wifi() { const addrs = wifiAddrs(); let signal = null;
-  for (const l of rd(WIRELESS).split('\n').slice(2)) { const m = /^\s*(\w+):\s+\S+\s+([\d.]+)/.exec(l); if (m && WIFI_IF.test(m[1])) { signal = Math.max(0, Math.min(100, Math.round(+m[2] * 100 / 70))); break; } }
+  for (const l of rd(WIRELESS).split('\n').slice(2)) { const m = /^\s*(\w+):\s+\S+\s+([\d.]+)/.exec(l); if (m && WIFI_IF.test(m[1])) signal = Math.max(signal || 0, Math.min(100, Math.round(+m[2] * 100 / 70))); }   // (two radios: the connected one has the signal)
   return {up: addrs.length > 0, addrs, signal: addrs.length ? signal : null}; }
 // ---- GET /v1/heat (0.3.10): the temperature sensors, the clocks and their ceilings, the cooling steps and the power supplies, as sysfs
 // says at this moment, so a computer can see without starting a game which sensor is read, what the clock ceiling is and whether a heat
@@ -380,6 +427,7 @@ function check(req, hash) {
   if (seen.has(s)) return 'replay'; seen.set(s, Math.max(Date.now(), t)); sawKey(k, via(req)); return null;
 }
 const EMPTY = crypto.createHash('sha256').digest('hex');
+let CARRY = null;   // (made below, where send is)
 
 // ---- a file that was cut off goes on from where it stopped (0.3.10) ----
 //   GET /v1/part/<sha256 of the whole file>            signed  -> {have}: the bytes this console already holds of it, 0 when none
@@ -388,6 +436,8 @@ const EMPTY = crypto.createHash('sha256').digest('hex');
 // sha256 before anything is replaced; if not, it is thrown away. 409 {have}: the console holds another number of bytes. With from=0 a
 // console before 0.3.10 takes the same call as a plain send. A part nobody finished is gone after a day, or when a third one starts.
 const KEPT = /^\.keep-([0-9a-f]{64})\.part$/, DAY = 864e5, filling = new Set();
+// THE DRIVE IS BEING WRITTEN (29 Dec 2026): the menu's restart card stays away meanwhile, as it does for a download (the runtime's ultra_menu_dark.mjs holds, the same note; it counts for a minute). Only for a file whose signature was right
+const WRITING = E.ULTRA_DOWNLOAD_MARK || '/run/r36-downloading'; let wrote = 0; const writing = () => { const t = Date.now(); if (Math.abs(t - wrote) < 5000) return; wrote = t; try { writeFileSync(WRITING, String(t)); } catch {} };
 const keptIn = dir => { let l = []; try { l = readdirSync(dir).filter(n => KEPT.test(n)).map(n => { const f = path.join(dir, n), st = statSync(f); return {f, sha: KEPT.exec(n)[1], size: st.size, at: st.mtimeMs}; }); } catch {} return l; };
 const keptDirs = () => [path.join(DIR, 'incoming'), ...(drive() === 'console' ? Object.values(MEDIA_KINDS).map(k => path.join(DRIVE, k)) : [])];
 function tidyKept(dir, but) { const l = keptIn(dir).filter(x => x.sha !== but && !filling.has(x.sha)).sort((a, b) => b.at - a.at); l.forEach((x, i) => { if (i >= 1 || Date.now() - x.at > DAY) try { unlinkSync(x.f); } catch {} }); }
@@ -401,37 +451,52 @@ async function takeWhole(req, W, dir, mode) {
   if (have !== W.from && W.from !== 0) { req.resume(); return {code: 409, body: {error: 'another part is here', have: have < W.size ? have : 0}}; }
   filling.add(W.sha);
   try { tidyKept(dir, W.sha); const w = createWriteStream(part, {flags: W.from ? 'a' : 'w', mode}); let bad = null;
-    await new Promise(r => { w.on('close', r); w.on('error', e => { bad = e; req.resume(); r(); }); req.on('error', () => w.end()); req.pipe(w); });
+    await new Promise(r => { w.on('close', r); w.on('error', e => { bad = e; req.resume(); r(); }); req.on('error', () => w.end()); req.on('data', writing); req.pipe(w); });
     if (bad) { try { unlinkSync(part); } catch {} return {code: bad.code === 'ENOSPC' ? 507 : 400, body: {error: bad.code === 'ENOSPC' ? 'no space' : 'could not be saved'}}; }
     have = statSync(part).size; if (have < W.size) { log('kept', have, 'of', W.size, 'bytes for the next try'); return {code: 400, body: {error: 'bad request', have}}; }
-    const h = crypto.createHash('sha256'); for await (const c of createReadStream(part, {highWaterMark: 1 << 20})) h.update(c);
+    const h = crypto.createHash('sha256'); for await (const c of createReadStream(part, {highWaterMark: 1 << 20})) { h.update(c); writing(); }
     if (have !== W.size || h.digest('hex') !== W.sha) { try { unlinkSync(part); } catch {} return {code: 400, body: {error: 'the file does not match', have: 0}}; }
     // A retry of this hash can start while the caller checks space. Give it a fresh path.
     const ready = path.join(dir, '.' + crypto.randomBytes(12).toString('hex') + '.part');
     renameSync(part, ready); return {part: ready}; } finally { filling.delete(W.sha); } }
 const send = (res, code, body) => { const b = Buffer.from(JSON.stringify(body)); res.writeHead(code, {'Content-Type': 'application/json', 'Content-Length': b.length}); res.end(b); };
+CARRY = makeCarry({cable: cableUp, via, E, RUN, log, check, send, EMPTY});
 makeTestDoor({E, RUN, ETC, log, check, send});   // (at every start of the console: what the last one was sent to try is taken away, whether or not developer mode is used again)
+const noUntil = new Map(), NO_MS = +(E.R36_LINK_NO_MS || 60e3); let ai = null; const AI = () => ai || (ai = makeAi({E, RUN, SITE, ETC, log, check, send, nameOf: k => trusted().find(t => t.pub === k)?.name || '', hasRight, guard: DK().guard, benchOn: () => DK().running(), changed: () => { try { writeFileSync(CHANGED, '1'); } catch {} }}));
 let dk = null; const DK = () => dk || (dk = makeDevkit({E, RUN, DIR, SITE, ETC, log, check, send, KEY, PUB, DEVICE_ID, transport: via,
-  nameOf: k => (trusted().find(t => t.pub === k) || {}).name || 'a computer'}));
+  nameOf: k => (trusted().find(t => t.pub === k) || {}).name || 'a computer', codeHere: LIVE}));
 let ota = null; const OTA =() => ota || (ota = makeOta({RUN, log, check, send}));   // (made at first use: check and send are above)
+// THE END OF A LOG, never the whole of it (26 Dec 2026). A start's log holds every line since the console went on, 120 MB after a day of play: read whole for its last 200,000 letters it took 2 to 4 seconds of a
+// processor and 250 MB of memory beside the game. Only the end is read, from a whole line on
+const TAIL = 200e3; async function tail(f) { const h = await open(f, 'r'); try { const {size} = await h.stat(), from = Math.max(0, size - TAIL), b = Buffer.alloc(size - from), {bytesRead: n} = await h.read(b, 0, b.length, from);
+  return b.subarray(from ? b.indexOf(10) + 1 : 0, n).toString('utf8'); } finally { await h.close(); } }
+// ONE LOG ANSWER AT A TIME (26 Dec 2026): calls that ask the same while it is being made get that one, another waits its turn. Only the answer on its way is held, none is kept
+const logsNow = new Map(); let logsLast = Promise.resolve(); const oneLogs = (k, make) => { let p = logsNow.get(k); if (!p) { p = logsLast.then(make); logsLast = p.catch(() => {}); logsNow.set(k, p); p.finally(() => logsNow.delete(k)).catch(() => {}); } return p; };
 const readJson = (req, max = 4096) => new Promise((ok, no) => { let b = ''; req.on('data', c => { b += c; if (b.length > max) { no(new Error('too big')); req.destroy(); } }); req.on('end', () => { try { ok(JSON.parse(b || '{}')); } catch (e) { no(e); } }); });
 
 async function handle(req, res) {
   const u = new URL(req.url, 'http://x'), P = u.pathname, M = req.method;
-  if (M === 'GET' && P === '/v1/hello') { const hk = String(req.headers['x-r36-key'] || '').slice(0, 64); if (!isTrusted(hk) && tooMany(req, 'hello ' + hk, 30)) return send(res, 429, {error: 'wait'}); return send(res, 200, {proto: 1, resume: true, device_id: DEVICE_ID, device_pub: PUB, name: consoleName(), time: Date.now(), trusted: isTrusted(req.headers['x-r36-key'])}); }
+  if (M === 'GET' && P === '/v1/hello') { const hk = String(req.headers['x-r36-key'] || '').slice(0, 64); if (!isTrusted(hk) && (tooMany(req, 'hello', 240) || tooMany(req, 'hello ' + hk, 30))) return send(res, 429, {error: 'wait'}); return send(res, 200, {proto: 1, resume: true, ...(LIVE ? {ai: 1} : {}), device_id: DEVICE_ID, device_pub: PUB, name: consoleName(), time: Date.now(), trusted: isTrusted(req.headers['x-r36-key'])}); }
+  if (P === '/v1/ai' || P.startsWith('/v1/ai/')) if (!LIVE) { req.resume(); return send(res, 403, {error: 'not here'}); } else return AI().handle(req, res, u);
   if (M === 'POST' && P === '/v1/pair') {
     let j; try { j = await readJson(req); pubKey(j.app_pub); } catch { return send(res, 400, {error: 'bad request'}); }
-    const name = String(j.app_name || 'A computer').replace(/[\x00-\x1f]/g, '').slice(0, 40) || 'A computer';
-    const yes = () => send(res, 200, {ok: true, name: consoleName(), model: device().name || '', device_id: DEVICE_ID, device_pub: PUB,
+    const name = String(typeof j.app_name === 'string' ? j.app_name : '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 40) || 'A computer';
+    const build = j.build === true, from = groupOf(req); if (build && !LIVE) return send(res, 403, {error: 'refused', why: 'not here'});   // (no question on the screen, and it is not paired by it)
+    const yes = () => send(res, 200, {ok: true, ...(build ? {build: true} : {}), name: consoleName(), model: device().name || '', device_id: DEVICE_ID, device_pub: PUB,
       proof: b64u(crypto.sign(null, Buffer.from('r36-link-v1 pair\n' + j.app_pub + '\n' + DEVICE_ID), KEY))});
-    if (isTrusted(j.app_pub)) { sawKey(j.app_pub, via(req)); return yes(); }
-    if (tooMany(req, 'pair', +(E.R36_LINK_PAIR_MAX || 5))) return send(res, 429, {error: 'wait'});
-    if (Date.now() < lockedUntil) return send(res, 429, {error: 'wait'});
-    const gk = groupOf(req);
+    if (build ? hasRight(j.app_pub) : isTrusted(j.app_pub)) { sawKey(j.app_pub, via(req)); return yes(); }
+    if (build) { const n = Date.now(), w = Math.max((noUntil.get(from) || 0) - n, (noUntil.get(j.app_pub) || 0) - n, waits(from)); if (w > 0) return send(res, 429, {error: 'wait', wait_s: Math.ceil(w / 1000)});
+      if (asking || AI().asking()) return send(res, 409, {error: 'busy'}); if (tooMany(req, 'pair', +(E.R36_LINK_PAIR_MAX || 5))) return send(res, 429, {error: 'wait', wait_s: 60});
+      const known = trusted().find(t => t.pub === j.app_pub), got = await ask(j.app_pub, known ? known.name : name, from, true); if (got === true) { sawKey(j.app_pub, via(req)); return yes(); } if (got === 'busy') return send(res, 409, {error: 'busy'});
+      if (got && got !== 'none') for (const k of [from, j.app_pub]) noUntil.set(k, Date.now() + NO_MS);   /* (nobody answered: that is no No, it may ask again) */
+      if (noUntil.size > 500) for (const [k, t] of noUntil) if (t < n) noUntil.delete(k); return send(res, 403, {error: 'refused', why: got || 'none'}); }   // (a computer that is known is shown by the name it was paired with)
+    const gk = from, left = waits(gk); if (left) return send(res, 429, {error: 'wait', wait_s: Math.ceil(left / 1000)});
+    if (!(asking && asking.gk === gk && asking.keys.has(j.app_pub)) && tooMany(req, 'pair', +(E.R36_LINK_PAIR_MAX || 5))) return send(res, 429, {error: 'wait', wait_s: 60});   // (its own question is on the screen: asking again is no new question)
     if (gk === 'cable' && cableSession && cableUp()) { trustAll(new Map([[j.app_pub, name]])); log('trusted', JSON.stringify(name), 'over cable: the computer already trusted on this cable'); sawKey(j.app_pub, 'cable'); return yes(); }
-    if (asking && asking.gk !== gk) return send(res, 409, {error: 'busy'});
+    if (asking && (asking.gk !== gk || asking.build) || AI().asking()) return send(res, 409, {error: 'busy'});
     const got = await ask(j.app_pub, name, gk); if (got === true) { sawKey(j.app_pub, via(req)); return yes(); }
-    return send(res, 403, got === 'ask_grown_up' ? {error: got, message: 'A child is playing. Ask a grown-up to choose their own profile on the console, then sync again.'} : {error: 'refused'});
+    if (got === 'busy') return send(res, 409, {error: 'busy'});   // (a film has the screen: ask again later)
+    return send(res, 403, {error: 'refused', why: got});   // (no: B was pressed; none: nobody answered)
   }
   if (!P.startsWith('/v1/')) return send(res, 404, {error: 'not found'});
   // SHARE over the cable play link: a store game's signed package for the console at the other end (its own check decides)
@@ -444,7 +509,7 @@ async function handle(req, res) {
     if (!kind) return send(res, 200, {manifest: sg.manifest, sig: sg.sig});
     let man = {}; try { man = JSON.parse(sg.manifest); } catch {} const rel = rest.join('/');
     if (kind !== 'file' || !rel || rel.split('/').some(x => !x || x === '..' || x.startsWith('.')) || !(man.files && man.files[rel])) return send(res, 404, {error: 'no such file'});
-    const f = path.join(dir, rel); let st; try { st = statSync(f); } catch { return send(res, 404, {error: 'no such file'}); }
+    const b = bigList(dir)[rel], f = b && /^[0-9a-f]{64}$/.test(b.sha256) ? path.join(DRIVE, '.r36/big', b.sha256.slice(0, 2), b.sha256) : path.join(dir, rel); let st; try { st = statSync(f); } catch { return send(res, 404, {error: 'no such file'}); }
     res.writeHead(200, {'Content-Type': 'application/octet-stream', 'Content-Length': st.size}); return createReadStream(f).pipe(res); }
   // every other door is signed: the body is hashed as it comes (a game straight to incoming/, never into memory)
   // a runtime file from a paired computer (our own fixes, no ssh): written beside the live one, checked, the old copy kept in
@@ -493,7 +558,8 @@ async function handle(req, res) {
     // (24 Dec 2026) more memory than this console has: said now (the runtime's one rule, ultra_fits.mjs)
     if (/\.zip$/i.test(n)) { const F = await import(path.join(RUNTIME, 'ultra_fits.mjs')).catch(() => null); let c = null; if (F) try { const l = execFileSync('unzip', ['-Z1', part], {maxBuffer: 16 << 20}).toString().split('\n').filter(x => /(^|\/)ultra-game\.json$/.test(x) && !/[*?[\]\\]/.test(x)).sort((a, b) => a.split('/').length - b.split('/').length)[0]; if (l) c = JSON.parse(execFileSync('unzip', ['-p', part, l], {maxBuffer: 1 << 20}).toString()); } catch {}
       const f = c && F.fits({...c, id: c.id || n.replace(/\.zip$/i, '')}); if (f && !f.ok) { try { unlinkSync(part); } catch {} log('too much memory for this console:', n, f.need); return send(res, 409, {error: 'needs more memory than this console has', need_mb: f.need, there_mb: f.there}); } }
-    n = placeOf(n, part); renameSync(part, path.join(DIR, 'incoming', n)); log('received', n, got, 'bytes');
+    n = placeOf(n, part); { const f = path.join(SITE, '.tests.json'), t = rj(f) || {}, on = u.searchParams.get('test') === '1'; if (on !== !!t[n]) { if (on) t[n] = true; else delete t[n]; try { writeFileSync(f, JSON.stringify(t)); } catch (e) { log('the test mark:', e.message); } } }
+    renameSync(part, path.join(DIR, 'incoming', n)); log('received', n, got, 'bytes');
     if (drive() !== 'console') return send(res, 200, {state: 'queued'});
     const on = await playingNow(); if (on) return send(res, 200, {state: 'queued', playing: on});
     // (24 Dec 2026: a game that was on the console before is put on under its own name, not my-...: the tile this file made is the one that says so)
@@ -568,7 +634,7 @@ async function handle(req, res) {
     { const on = await playingNow(); if (on) return send(res, 409, {error: 'busy', playing: on}); }
     if (existsSync(path.join(RUN, 'dev', 'launch.json')) && fresh(SHOT, 3000)) return send(res, 409, {error: 'busy'});
     lastPlay = Date.now(); const r = await askLauncher('/start?game=' + encodeURIComponent(id)); if (!r) return send(res, 503, {error: 'the menu is not answering'});
-    if (r.ok === false) { log('not played, a child is playing:', id); return send(res, 403, r.why === 'kid' ? {error: 'child_playing', message: 'A child is playing on the console, and this game is not for children.'} : {error: 'not_started', message: 'The game did not start.'}); }
+    if (r.ok === false) { log('not played:', id, r.why || ''); return send(res, 403, {error: 'not_started', message: 'The game did not start.'}); }
     log('play', id, 'asked by a paired computer'); return send(res, 200, {ok: true, id}); }
   if (M === 'POST' && (P === '/v1/name' || P === '/v1/incoming')) {
     if (!isTrusted(req.headers['x-r36-key'])) { req.resume(); return send(res, 401, {error: 'not paired'}); }
@@ -579,10 +645,25 @@ async function handle(req, res) {
     const total = Math.floor(+j.total), done = Math.floor(+j.done);
     if (!Number.isFinite(total) || !Number.isFinite(done) || total < 0 || done < 0 || total > 10000) return send(res, 400, {error: 'total and done are counts'});
     mkdirSync(path.dirname(INF), {recursive: true}); wj(INF, {total, done: Math.min(done, total), at: Date.now(), from: 'computer'}); return send(res, 200, {ok: true}); }
+  // (28 Dec 2026) THE APP SIGNS THE CONSOLE IN. The console begins its own sign-in at the website, as its Account page does, and tells a paired computer the code; the app says yes to it there with the account it is signed in to, and the console's
+  // next question brings its own key. The key never comes this way. What the console will not have: another account (it is signed in), somebody who signed out here (unless a person pressed it in the app: asked), a game on the screen. And it always asks on its own screen first (askSign).
+  // Kids is not looked at and not touched: it is this console's own switch. The code is signed with the console's key, so nobody on the Wi-Fi can put another one in its place. It is never written to the log
+  if (P === '/v1/signin' && (M === 'GET' || M === 'POST')) {
+    const j = M === 'POST' ? await signedBody(req, res) : (req.resume(), (w => w ? (send(res, 401, {error: w}), null) : {})(check(req, EMPTY))); if (!j) return;
+    const store = async (p, ms) => { try { const r = await fetch(STORE + p, {signal: AbortSignal.timeout(ms)}); return r.ok ? await r.json() : null; } catch { return null; } };
+    const me = await store('/store/linked', 3000); if (!me || !me.state) return send(res, 503, {error: 'the store is not answering'}); const {state, mark = ''} = me; if (M === 'GET') return send(res, 200, {state, mark});
+    if (state === 'in') return send(res, 409, {error: 'signed in', mark}); if (state !== 'none' && j.asked !== true) return send(res, 409, {error: 'signed out here'});
+    if (await playingNow()) return send(res, 409, {error: 'busy'}); if (!CARRY.own() && !CARRY.up()) return send(res, 409, {error: 'no internet'});
+    if (notNow && j.asked !== true) return send(res, 409, {error: 'not now'}); const name = String(typeof j.name === 'string' ? j.name : '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 40), pc = trusted().find(t => t.pub === req.headers['x-r36-key']);
+    const said = await askSign(name && !name.includes('@') ? {account: name} : {app_name: pc ? pc.name : ''}, req); if (said === 'gone') return; if (said === 'no') { notNow = true; return send(res, 409, {error: 'not now'}); } if (said !== 'yes') return send(res, 409, {error: 'busy'});
+    const now = await store('/store/linked', 3000); if (!now || now.state === 'in') return send(res, now ? 409 : 503, now ? {error: 'signed in', mark: now.mark || ''} : {error: 'the store is not answering'}); if (req.socket.destroyed) return;   /* (somebody signed in by hand meanwhile; or the app went) */
+    const v = await store('/store/signin?start=1', 20e3); if (!v || v.status !== 'pending' || !/^[A-Z]{6}$/.test(String(v.code))) return send(res, 503, {error: v && v.status === 'clock' ? 'clock' : 'no answer from the website'});
+    log('a paired computer signs this console in'); return send(res, 200, {code: v.code, proof: b64u(crypto.sign(null, Buffer.from('r36-link-v1 signin\n' + req.headers['x-r36-key'] + '\n' + DEVICE_ID + '\n' + v.code), KEY))}); }
+  if (M === 'GET' && (P === '/v1/carry' || P.startsWith('/v1/carry/'))) return CARRY.handle(req, res, u);
   if (P === '/v1/launch' || P === '/v1/stop' || P.startsWith('/v1/dev/')) return DK().handle(req, res, u);   // (0.3.8: devkit-link.mjs, developer mode only)
   req.resume(); const why = check(req, EMPTY); if (why) return send(res, 401, {error: why});
   if (M === 'GET' && P === '/v1/info') return send(res, 200, {name: consoleName(), model: device().name || '', os: (() => { try { return readFileSync(path.join(ETC, 'version'), 'utf8').trim(); } catch { return ''; } })(),
-    build: build().build || '', device_id: DEVICE_ID, games_free: free(), drive: drive(), transport: via(req), hardware: hardware(), battery: battery(), wifi: wifi(), can: CAN, playing: await playingNow(), space: await space(), ...(FITS ? {memory_mb: FITS.memoryThere()} : {})});
+    build: build().build || '', device_id: DEVICE_ID, ...(unit() ? {unit: unit()} : {}), games_free: free(), drive: drive(), transport: via(req), hardware: hardware(), battery: battery(), wifi: wifi(), can: CAN, internet: CARRY.own() || CARRY.up(), own_internet: CARRY.own(), playing: await playingNow(), ...(LIVE ? {ai: 1} : {live_code: false}), space: await space(), ...(FITS ? {memory_mb: FITS.memoryThere()} : {})});
   if (M === 'GET' && P === '/v1/games') return send(res, 200, {games: games(), waiting: wanted()});
   if (M === 'GET' && P === '/v1/media') return send(res, 200, {items: media().map(({dir, ...m}) => m)});
   if (M === 'GET' && P.startsWith('/v1/media/')) { let n; try { n = decodeURIComponent(P.slice('/v1/media/'.length)); } catch { n = ''; }
@@ -609,10 +690,12 @@ async function handle(req, res) {
   if (M === 'GET' && P === '/v1/logs') {   // the console's own logs for a paired computer: our units' journal and the menu's log files
     const n = Math.min(Math.max(parseInt(u.searchParams.get('n') || '300', 10) || 300, 1), 5000), unit = u.searchParams.get('unit') || '';
     if (unit && !/^r36-[a-z0-9@._-]{1,60}$/.test(unit)) return send(res, 400, {error: 'bad unit'});
-    const journal = await new Promise(r => execFile(JOURNALCTL, ['-u', unit || 'r36-*', '-n', String(n), '-o', 'short-iso', '--no-pager'], {maxBuffer: 4e6, timeout: 20e3}, (e, out, err) => r(String(out || err || (e && e.message) || ''))));
-    const files = {}; for (const f of LOGFILES) { try { const b = readFileSync(f, 'utf8'); files[f] = b.slice(-200e3); } catch {} }
-    return send(res, 200, {unit: unit || 'r36-*', n, journal: journal.slice(-2e6), files, about: Object.fromEntries(Object.keys(files).map(f => [f, /log\.txt$/.test(f) ? 'this start' : /log\.txt\.1$/.test(f) ? 'the start before this one' : '']))});
+    return send(res, 200, await oneLogs(n + ' ' + unit, async () => {
+    const journal = await new Promise(r => { const c = execFile(JOURNALCTL, ['-u', unit || 'r36-*', '-n', String(n), '-o', 'short-iso', '--no-pager'], {maxBuffer: 4e6, timeout: 20e3}, (e, out, err) => r(String(out || err || (e && e.message) || ''))); try { os.setPriority(c.pid, 19); } catch {} });   // (last in the queue for a processor: a game goes first)
+    const files = {}; for (const f of [...Object.keys(CHECKS), ...LOGFILES]) { try { files[f] = await tail(f); } catch {} }
+    return {unit: unit || 'r36-*', n, journal: journal.slice(-2e6), files, about: Object.fromEntries(Object.keys(files).map(f => [f, CHECKS[f] || (/log\.txt$/.test(f) ? 'this start' : /log\.txt\.1$/.test(f) ? 'the start before this one' : '')]))}; }));
   }
+  if (M === 'GET' && P === '/v1/saves') { if (drive() === 'computer') return send(res, 409, {error: 'the drive is with the computer'}); savesNow = savesNow || savesList().finally(() => { savesNow = null; }); return send(res, 200, {saves: await savesNow}); }
   if (M === 'GET' && P === '/v1/heat') return send(res, 200, heat());   // (0.3.10) read only, every card
   if (M === 'GET' && P.startsWith('/v1/part/')) { const sha = P.slice('/v1/part/'.length); if (!/^[0-9a-f]{64}$/.test(sha)) return send(res, 400, {error: 'bad request'});
     const k = keptDirs().flatMap(keptIn).find(x => x.sha === sha); return send(res, 200, {have: k ? k.size : 0}); }
@@ -623,7 +706,7 @@ async function handle(req, res) {
 // the cable and the home Wi-Fi: one server per address (the cable address, each Wi-Fi IPv4 address), never 0.0.0.0, so no other
 // network (a hotspot's second interface, a USB Ethernet dongle) is ever listened on. Every 2 s the addresses are looked at again:
 // a new one (Wi-Fi joined, the cable plugged) gets a server, a gone one has its server closed. The same port on every address.
-const handler = (req, res) => { watchBody(req); return handle(req, res).catch(e => { log('error', e.message); try { send(res, 500, {error: 'error'}); } catch {} }); };
+const handler = (req, res) => { watchBody(req); dk?.asked(req, res); return handle(req, res).catch(e => { log('error', e.message); const ro = e.code === 'EROFS'; try { send(res, ro ? 409 : 500, {error: ro ? 'the games drive needs a repair: turn the console off and on' : 'error'}); } catch {} }); };   // (25 Dec 2026: a drive the kernel has locked was "500 error", and nobody knew why)
 const servers = new Map(); let port = PORT, ready = false;
 const wifiAddrs = () => WIFI_FILE ? (() => { try { return readFileSync(WIFI_FILE, 'utf8').split(/[\s,]+/).filter(Boolean); } catch { return []; } })()
   : Object.entries(networkInterfaces()).filter(([d]) => WIFI_IF.test(d)).flatMap(([, a]) => (a || []).filter(x => x.family === 'IPv4' && !x.internal).map(x => x.address));
@@ -634,7 +717,7 @@ function bind() {
   const want = new Set([...cableAddrs(), ...wifiAddrs(), ...cable77()]);
   for (const [a, s] of servers) if (!want.has(a)) { servers.delete(a); s.close(); s.closeAllConnections?.(); log('stopped on', a); }
   for (const a of want) { if (servers.has(a)) continue; if (!port && servers.size) break;   // (port 0, tests: the first one picks it, the rest share it)
-    const s = http.createServer(handler); s.requestTimeout = 0; /* watchBody has the limits */ s.headersTimeout = 10e3; servers.set(a, s);
+    const s = http.createServer(handler); s.on('upgrade', (q, k, h) => { q.came = Date.now(); CARRY.upgrade(q, k, h); }); s.requestTimeout = 0; /* watchBody has the limits */ s.headersTimeout = 10e3; servers.set(a, s);
     s.on('error', e => { log('not listening on', a, e.code || e.message); servers.delete(a); });
     s.listen(port, a, () => { if (!port) { port = s.address().port; setImmediate(bind); } log('listening on', a + ':' + port, a === ADDR ? '(cable)' : '(wifi)', 'device', DEVICE_ID);
       if (!ready && E.R36_LINK_READY) { ready = true; writeFileSync(E.R36_LINK_READY, String(port)); } }); }

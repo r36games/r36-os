@@ -8,7 +8,7 @@ def card(**kept):
     T = tempfile.mkdtemp(); os.makedirs(T + '/sys/fs/pstore'); os.makedirs(T + '/boot/firmware')
     for n, t in kept.items(): open(T + '/sys/fs/pstore/' + n.replace('_', '-'), 'w').write(t)
     return T
-def run(T): r = subprocess.run([sys.executable, '-I', src + '/crash-save.py'], env={**os.environ, 'R36_CRASH_ROOT': T}, capture_output=True, text=True, timeout=60); return r.returncode, r.stdout + r.stderr
+def run(T): r = subprocess.run([sys.executable, '-I', '-B', src + '/crash-save.py'], env={**os.environ, 'R36_CRASH_ROOT': T}, capture_output=True, text=True, timeout=60); return r.returncode, r.stdout + r.stderr
 left = lambda T: len(os.listdir(T + '/sys/fs/pstore'))
 def rep(T, n=1): p = T + '/boot/firmware/r36-reports/crash-%d.txt' % n; return open(p).read() if os.path.exists(p) else None
 PANIC = 'Panic#1 Part1\n<6>[  95.1] wlan0: connected to 192.0.2.169 02:00:00:11:22:33\n<1>[  95.2] Unable to handle kernel NULL pointer dereference at virtual address 0000000000000018\n<0>[  95.3] Kernel panic - not syncing: Oops: Fatal exception in interrupt\n'

@@ -3,7 +3,7 @@
 Fixes, device reports, translations and docs are welcome.
 
 1. Fork the repo and make a branch. One change in each pull request.
-2. Run the checks (see [docs/BUILD.md](docs/BUILD.md)): `node tools/check-clean.mjs`, `node tools/check-refs.mjs` and `make test`.
+2. Run the checks (see [docs/BUILD.md](docs/BUILD.md)): `make check` and `make test`. For a change to the docs alone, `make check` is enough.
 3. Commit with `git commit -s`. That adds the [Developer Certificate of Origin](https://developercertificate.org) line.
 4. Say what you really tested. "Works on X" means it ran on X. If you have no handheld, write "not tested on a console".
 

@@ -4,7 +4,7 @@
 // one whose fitted tail keeps its decay time and level, a delay with feedback, a dry and a wet send from one source,
 // disconnect(node), no clipping however hot the echoes run, and the sound thread's time per 64-frame block.
 //   node --test native/audio-fx.test.mjs           (needs out/x64/ultra_native.node; ULTRA_FX_NODE= another build)
-import {test} from 'node:test'; import assert from 'node:assert/strict';
+import '../own_tmp.mjs'; import {test} from 'node:test'; import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process'; import {readFileSync, rmSync, existsSync, writeFileSync} from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 const HERE = path.dirname(path.dirname(new URL(import.meta.url).pathname)), NODE = process.env.ULTRA_FX_NODE || path.join(HERE, 'out', process.arch === 'arm64' ? 'a64' : 'x64', 'ultra_native.node');
 const SR = 24000, R = Math.exp(-2 * Math.PI * 10 / SR);

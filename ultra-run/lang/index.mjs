@@ -3,7 +3,7 @@
 // THE LANGUAGES: one file per language in this folder, each a flat table id -> words ({name} where a value goes in). To add a
 // language: copy es.mjs to <code>.mjs, translate every line (node tools/i18n_check.mjs says what is missing), add one line below.
 import {readFileSync, statSync} from 'node:fs';
-import {useLanguages, setLanguage, language, onLanguage, t} from '../kit/shell/strings.mjs';
+import {useLanguages, setLanguage as setShared, onLanguage, t as sharedT} from '../kit/shell/strings.mjs';
 import en from './en.mjs';
 import es from './es.mjs';
 export const LANGUAGES = [
@@ -11,6 +11,12 @@ export const LANGUAGES = [
   {id: 'es-419', name: 'Español', table: es},   // Latin American Spanish
 ];
 useLanguages(Object.fromEntries(LANGUAGES.map(l => [l.id, l.table])));
+// THE CONSOLE'S OWN WORDS (27 Dec 2026): a game that speaks only English sets the shared language to English for its own menus, and
+// the console's words over that game turned English for somebody who had chosen Spanish. What is said through this file follows the
+// console's choice alone; the game's own copy of strings.mjs goes on with the shared one.
+let mine = 'en'; const shared = () => globalThis.__ultraLang;
+const setLanguage = l => { const other = mine !== l && !!(shared() && shared().tables[l]); if (other) mine = l; return setShared(l) || other; }, language = () => mine;
+const t = (id, ...a) => { const g = shared(), was = g && g.lang; if (!g || was === mine) return sharedT(id, ...a); g.lang = mine; try { return sharedT(id, ...a); } finally { g.lang = was; } };
 /** 'es', 'es-MX', 'es_419', 'ES-419' -> 'es-419'; anything unknown -> null */
 export function langId(v) { if (!v) return null; const s = String(v).trim().replace('_', '-').toLowerCase();
   const hit = LANGUAGES.find(l => l.id.toLowerCase() === s) || LANGUAGES.find(l => l.id.slice(0, 2) === s.slice(0, 2)); return hit ? hit.id : null; }

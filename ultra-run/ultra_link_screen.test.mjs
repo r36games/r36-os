@@ -1,5 +1,5 @@
 // Checked-against: ultra-run.mjs (the screen for a paired computer), ultra_watch.mjs (asked: pictures only while want.json is under 3 s old), the OS link's GET /v1/screen (serves live.jpg only while it is under 2 s old). 20 Dec 2026
-import test from 'node:test'; import assert from 'node:assert/strict'; import {spawn} from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import './own_tmp.mjs'; import test from 'node:test'; import assert from 'node:assert/strict'; import {spawn} from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const HERE = path.dirname(new URL(import.meta.url).pathname), sleep = ms => new Promise(r => setTimeout(r, ms));
 for (const [game, off] of [['_home', false], ['ultra-settings', false], ['_home', true]]) test(game + (off ? ': switched off, no picture' : ': pictures only while a computer asks, and always the newest'), {timeout: 180e3}, async t => {
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'lscreen-')), S = path.join(T, 'screen'), live = path.join(S, 'live.jpg'), want = path.join(S, 'want.json'); fs.mkdirSync(S); let log = '';

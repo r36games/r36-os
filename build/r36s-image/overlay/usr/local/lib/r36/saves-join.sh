@@ -9,7 +9,8 @@
 #   What is not played is kept in Saves/.found/<n>; a copy is checked before it counts.
 # The file games-drive tells which: it is there only while every hidden save can only be from a run that had the drive. A start without the drive takes it away.
 # Nothing is ever deleted: what was joined is moved to /var/lib/r36/saves-joined. home.sh runs "here" before the menu starts and "other" once it is up.
-#   saves-join.sh here | other      Tests: R36_SJ_HIDDEN (the folder under the mount), R36_SJ_SAVES, R36_SJ_KEEP, R36_SJ_HAD, R36_SJ_AWAY=1 (a start without the drive)
+# (25 Dec 2026) locked: saves made while the kernel had locked the drive (usb-drive.sh). They began from the drive's own, so the newer of each file is played.
+#   saves-join.sh here | other | locked      Tests: R36_SJ_HIDDEN (the folder under the mount), R36_SJ_SAVES, R36_SJ_KEEP, R36_SJ_HAD, R36_SJ_AWAY=1 (a start without the drive)
 set -u; SV=${R36_SJ_SAVES:-/games/Saves}; KEEP=${R36_SJ_KEEP:-/var/lib/r36/saves-joined}; HAD=${R36_SJ_HAD:-/var/lib/r36/games-drive}; NEWER=0; TEST=${R36_SJ_HIDDEN:-}; log() { echo "saves-join: $*"; logger -t r36-saves "$*" 2>/dev/null; true; }
 put() { # put FROM TO: copied beside, checked, then in place with one move, so a cut or a stop never leaves half a save that looks new
   local t="$SV/.found/tmp-$$-$RANDOM"; mkdir -p "$t" "$(dirname "$2")" && cp -r --preserve=timestamps "$1/." "$t/" && diff -rq "$1" "$t" >/dev/null && sync -f "$t" && mv "$t" "$2"; }
@@ -38,11 +39,14 @@ if [ "${1:-}" = from ]; then some "$2/games/Saves" || exit 0; [ -n "${R36_SJ_SAV
 if [ -n "${R36_SJ_AWAY:-}" ] || { [ -z "$TEST" ] && ! mountpoint -q /games; }; then [ "${1:-here}" = here ] && rm -f "$HAD" && sync -f "$(dirname "$HAD")" 2>/dev/null; exit 0; fi
 [ -e "$HAD" ] && NEWER=1
 if [ -n "$TEST" ]; then some "$TEST" || { had; exit 0; }; join "$TEST" && mkdir -p "$KEEP" && mv "$TEST" "$KEEP/$(date +%s)-$RANDOM" && had; exit; fi
+LOCKED=${R36_SAVES_ASIDE:-/var/lib/r36/saves-locked}; unlock() { local was=$NEWER; some "$LOCKED" || return 0; touch "$SV/.w" 2>/dev/null && rm -f "$SV/.w" || return 1; NEWER=1; join "$LOCKED" && mkdir -p "$KEEP" && mv "$LOCKED" "$KEEP/$(date +%s)-$RANDOM" && log 'what was saved while the drive was locked is back on it'; NEWER=$was; }
+if [ "${1:-}" = locked ]; then unlock; exit; fi; [ "${1:-here}" != here ] || unlock
 W=/run/r36-saves-from; mkdir -p $W; trap 'umount $W 2>/dev/null; true' EXIT
 case ${1:-here} in
 here) mount --bind / $W 2>/dev/null || exit 0; mount --make-private $W; some $W/games/Saves || { had; exit 0; }
   join $W/games/Saves && mkdir -p "$KEEP" && mv $W/games/Saves "$W$KEEP/$(date +%s)-$RANDOM" && had && log "done";;
-other) S=$(sed -n 's/.*r36slot=\([ab]\).*/\1/p' /proc/cmdline); case $S in a) N=04;; b) N=02;; *) exit 0;; esac; P=$(findfs PARTUUID=52365301-$N 2>/dev/null) || exit 0
+other) exec 9>/run/r36-other-side.lock; flock -w 1200 9 || exit 0   # (slot.sh write formats that drive: one at a time, and what is on trial is asked after the wait)
+  S=$(sed -n 's/.*r36slot=\([ab]\).*/\1/p' /proc/cmdline); case $S in a) N=04;; b) N=02;; *) exit 0;; esac; R0=$(findmnt -no SOURCE / 2>/dev/null); case $R0 in *p[0-9]|/dev/vd[a-z][0-9]) P=${R0%[0-9]}${N#0}; [ -b "$P" ] || exit 0;; *) P=$(findfs PARTUUID=52365301-$N 2>/dev/null) || exit 0;; esac   # (the card the system runs from, slot.sh part())
   U=$(blkid -s UUID -o value "$P" 2>/dev/null); [ -n "$U" ] || exit 0; [ -e "/var/lib/r36/saves-other-$U" ] && exit 0
   [ "$(bash /usr/local/lib/r36/slot.sh status | sed -n 's/.*"try":"\([ab]*\)".*/\1/p')" = "" ] || exit 0   # (an update is on trial: its drive is left alone)
   mount -o ro "$P" $W 2>/dev/null || exit 0; find $W/games > /dev/null 2>&1 || exit 0; NEWER=0; [ -e $W/var/lib/r36/games-drive ] && NEWER=1; if some $W/games/Saves; then join $W/games/Saves || exit 0; fi; touch "/var/lib/r36/saves-other-$U";;

@@ -5,7 +5,8 @@ export function menuSound(on = () => true) {
 let AC = null; try { AC = new AudioContext(); } catch {}
 const tone = (notes, wave = 'tri') => { if (!AC) return null; const sr = AC.sampleRate, len = Math.ceil(sr * Math.max(...notes.map(n => n[1] + n[2])) + sr * .02), b = AC.createBuffer(1, len, sr), d = b.getChannelData(0);
   for (const [semi, at, dur, vol] of notes) { const f = 523.25 * Math.pow(2, semi / 12), s0 = Math.floor(at * sr), n = Math.floor(dur * sr);
-    for (let i = 0; i < n; i++) { const t = i / sr, ph = (f * t) % 1, w = wave === 'sine' ? Math.sin(2 * Math.PI * ph) : 1 - 4 * Math.abs(ph - .5), env = Math.min(1, i / (.006 * sr)) * Math.exp(-5 * t / dur); d[s0 + i] += w * env * vol; } }
+    for (let i = 0; i < n; i++) { const t = i / sr, ph = (f * t) % 1, w = wave === 'sine' ? Math.sin(2 * Math.PI * ph) : 1 - 4 * Math.abs(ph - .5), env = Math.min(1, i / (.006 * sr), (n - i) / (.008 * sr)) * Math.exp(-5 * t / dur);   // (25 Dec: the last 8 ms go down to nothing; it was cut off at 0.7 %)
+      d[s0 + i] += w * env * vol; } }
   return b; };
 // (13 Dec: a running AudioContext renders silence nonstop, ~6% of a core while the menu sits idle: it runs only for 3 s around a sound.
 // A press resumes it first and the sound starts once it runs, so the first press is heard; the runtime's volume stages follow the system volume)

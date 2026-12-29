@@ -2,7 +2,7 @@
 // NOTHING IN THE TOP LEFT CORNER OF THE LOADING PICTURE (a real Ultra, 23 Dec). It was SDL's own mouse arrow, put on the screen at 0,0 by making the window and
 // taken away only once the graphics context was made, at every start: menu, game, Store. It is a layer of the screen's own, so no picture read back from the game or the menu ever had it.
 // The second test needs a Raspberry Pi with nothing in its HDMI socket (an arm64 computer), gcc and sudo: SPLASH_CORNER=1 NODE_INC=... SYSROOT=... node --test splash_corner.test.mjs   (SPLASH_CORNER_SRC: another ultra_native.c, to see it fail)
-import test from 'node:test'; import assert from 'node:assert/strict'; import {readFileSync, mkdtempSync, existsSync} from 'node:fs'; import {execFileSync, spawnSync} from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import {fileURLToPath} from 'node:url';
+import './own_tmp.mjs'; import test from 'node:test'; import assert from 'node:assert/strict'; import {readFileSync, mkdtempSync, existsSync} from 'node:fs'; import {execFileSync, spawnSync} from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import {fileURLToPath} from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), T = path.join(here, '../tools/splash-corner'), SRC = process.env.SPLASH_CORNER_SRC || path.join(here, 'native/ultra_native.c');
 const bare = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 test('every program of ours puts the mouse arrow away after SDL starts and before it makes its window', () => {

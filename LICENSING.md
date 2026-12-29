@@ -2,10 +2,10 @@
 
 | Part | Licence |
 |---|---|
-| The operating system: `build/`, `devices/`, `overlay/`, `splash/`, `docs/`, `tools/`, and `ultra-run/` (the player, home menu, settings, store screen, native part, sounds and the R36 Sans font) unless a line below says otherwise | [MPL-2.0](LICENSES/MPL-2.0.txt) |
+| The operating system: `build/`, `devices/`, `splash/`, `docs/`, `tools/`, and `ultra-run/` (the player, home menu, settings, store screen, native part, sounds and the R36 Sans font) unless a line below says otherwise | [MPL-2.0](LICENSES/MPL-2.0.txt) |
 | `ultra-run/kit/` and the example games `ultra-run/games/duskwing` and `ultra-run/games/bumper-park` | [MIT](LICENSES/MIT.txt) |
 | `ultra-run/menu-sounds/` | CC0 1.0 |
-| Kernel, driver and board file changes: `build/r36s-image/kernel-patches/`, `build/rk915-patches/`, any `devices/*/*.dts` | GPL-2.0, as the code they change |
+| Kernel, driver and board file changes: `build/r36s-image/kernel-patches/`, `build/rk915-patches/`, any `devices/*/*.dts` | GPL-2.0, as the code they change. A board file whose first line names another choice (GPL-2.0+ or MIT) keeps it |
 | Mesa changes: `build/ultra-mesa/` | MIT, as Mesa |
 | Other people's work | its own licence, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) |
 
@@ -31,6 +31,7 @@ This repo holds build scripts and patches. A finished card also holds free softw
 | U-Boot v2025.10 | GPL-2.0+ | the same script |
 | rocknix-joypad pad driver | GPL-2.0 | the same script |
 | RK915 Wi-Fi driver, R36 Ultra | GPL-2.0 | pinned in `build/card-from-source.sh`, plus `build/rk915-patches/` |
+| Raspberry Pi 4 card: Raspberry Pi's Linux kernel and its modules | GPL-2.0 | the package `linux-image-rpi-v8` of Raspberry Pi's archive, as `devices/rpi4/build-card.sh` installs it; its source is that archive's source package |
 | Debian 13 programs | each its own | `licences/card-packages.txt` on the card's BOOT drive names every package and version. Sources: https://snapshot.debian.org |
 
 The sources for the cards R36 Games hands out are at https://github.com/r36games/r36-games-os-gpl-sources, with the written offer.

@@ -12,7 +12,10 @@
  *   breaks and near misses are counted here, each with its cause, measured in the very round it happened in.
  * REST (24 Dec 2026, a tested R36S: a light crackle in a silent menu). A program that is silent, or paused, still feeds the card zeros, so the codec and the speaker's amplifier stay on for as long as it sits there. After 3 s of true
  *   silence (1 s when paused) the card is let go. Linux switches the amplifier off first and the codec after it, 5 s later (soc-dapm.c dapm_down_seq, simple-amplifier.c, pmdown_time); the headphones switch is not touched. The game's
- *   clock goes on, and the first piece that is not silence opens the card again and is the first thing played. A game whose sound never stops is never touched. ULTRA_SOUND_REST=0 turns it off, another number is the seconds.
+ *   clock goes on, and the first piece that is not silence opens the card again and is played after WAKE.
+ * WAKE (28 Dec 2026, a tested R36S: the sound cut, was rough for a moment and then came good). Opening the card switches the chip's clock loop, the codec and the speaker's amplifier on within a few ms, and Linux's drivers wait for none of them;
+ *   Rockchip's own driver waits before the amplifier (spk-mute-delay-ms, 50 in the board files of this kind). So every opening begins with 64 ms of true silence. It is part of the queue of 85 ms, so the first sound comes no later than
+ *   any sound in a running queue. Not after a break: nothing was switched off then. ULTRA_SOUND_WAKE=0 turns it off, another number is the seconds. A game whose sound never stops is never touched. ULTRA_SOUND_REST=0 turns it off, another number is the seconds.
  * alsa-lib is opened at run time, as SDL does. When anything here cannot be had, aOpen goes SDL's way as before; ULTRA_SOUND=sdl asks for that. */
 #include <dlfcn.h>
 #include <errno.h>
@@ -80,7 +83,8 @@ static void sound_mix(float *out, int piece, double *tLock, double *tMix) { doub
 static int silent(const float *out, int piece) { for (int i = 0; i < 2 * piece; i++) if (fabsf(out[i]) > 1.5e-5f) return 0; return 1; }   /* (half the least step of the 16 bits the card is given) */
 
 static int sound_writer(void *ud) { (void)ud; SDL_SetThreadPriority(SDL_THREAD_PRIORITY_TIME_CRITICAL);
-  static float out[PIECE * 2]; const char *rs = getenv("ULTRA_SOUND_REST"); const int piece = snd.piece, up = (int)(snd.rate * .005), full = (int)(snd.queue / piece) * piece; const double rate = snd.rate, restAfter = rs && rs[0] ? atof(rs) : 3;
+  static float out[PIECE * 2]; const char *rs = getenv("ULTRA_SOUND_REST"), *ws = getenv("ULTRA_SOUND_WAKE"); static const float nothing[PIECE * 2]; const int piece = snd.piece, up = (int)(snd.rate * .005), full = (int)(snd.queue / piece) * piece; const double rate = snd.rate, restAfter = rs && rs[0] ? atof(rs) : 3, wakeFor = ws && ws[0] ? atof(ws) : .064;
+  int wake = (int)ceil(wakeFor * rate / piece - 1e-6) * piece; if (wake > full - piece) wake = full - piece; if (wake < 0) wake = 0; int lead = wake; /* frames of silence still to come before the first sound of this opening */
   int fade = 0, still = 1, running = 0, written = 0, have = 0 /* out holds a piece not yet given to the card */, resting = 0, step = 0 /* in step with the chip */, n = piece /* frames in out */; float last[2] = {0, 0} /* each side's last value */; double given = 0, due = 0, wrote = 0, hush = 0 /* s of silence so far */, slept = asleep_s(), retry = 0, zero = 0 /* when the chip played the first frame we gave it, by our clock */; long long fed = 0 /* frames given since the start */; long ahead = -1; long faults = faults_n();
   while (!atomic_load(&snd.quit)) {
     /* resting and paused: nothing to do until the pause ends */
@@ -92,7 +96,7 @@ static int sound_writer(void *ud) { (void)ud; SDL_SetThreadPriority(SDL_THREAD_P
         at = now_s(); int wanted = !resting; if (resting && atomic_load(&snd.paused)) break;
         if (resting) { sound_mix(out, piece, &tLock, &tMix); wanted = have = !silent(out, piece); if (!have) break; }
         if (wanted && at >= retry) { double r = rate; unsigned long q = 0, per = 0; void *p = sound_card(&r, &q, &per); if (p && (r != rate || q != snd.queue)) { al.close(p); p = NULL; }
-          double took = now_s() - at; if (p) { snd.pcm = p; snd.period = per; if (resting) { SDL_LockMutex(snd.lock); if (took > snd.opening) snd.opening = took; SDL_UnlockMutex(snd.lock); } resting = running = written = 0; wrote = hush = zero = 0; fed = 0; step = 0; ahead = -1; n = piece; continue; }
+          double took = now_s() - at; if (p) { snd.pcm = p; snd.period = per; if (resting) { SDL_LockMutex(snd.lock); if (took > snd.opening) snd.opening = took; SDL_UnlockMutex(snd.lock); } resting = running = written = 0; wrote = hush = zero = 0; fed = 0; step = 0; ahead = -1; n = piece; lead = wake; continue; }
           resting = 0; retry = at + 1; have = 0; break; }
         if (!resting && !atomic_load(&snd.paused)) sound_mix(out, piece, &tLock, &tMix);
         have = 0; break; }
@@ -101,6 +105,9 @@ static int sound_writer(void *ud) { (void)ud; SDL_SetThreadPriority(SDL_THREAD_P
       if (!bad && av < piece) { room = av; break; }
       if (!bad && running && !looked) { looked = 1; left = ((double)snd.queue - av) / rate;   /* what was left to play when we came back. dmix may have nothing left while its program still counts some, and says nothing: it is then a break like any other */
         if (before > 0 && at - before > (snd.queue - snd.period) / rate) { double ring = ring_left(before, given, zero, ahead); if (ring < left) left = ring; if (ring < -.001 /* its place is known to about a millisecond */) bad = -EPIPE; } }
+      if (!bad && lead > 0) { long w = al.writei(snd.pcm, nothing, piece); if (w == -EAGAIN) { room = piece; break; }   /* (a first piece already mixed waits in out) */
+        if (w >= 0) { lead -= (int)w; fed += w; written += (int)w; wrote = now_s(); continue; }
+        bad = (int)w; }
       if (!bad) { if (!have) { n = piece; if (running && !step) { n = in_step(piece, fed, &ahead); step = 1; } }
         if (atomic_load(&snd.paused)) { memset(out, 0, sizeof out); for (int i = 0; i < n && fabsf(last[0]) + fabsf(last[1]) > 1e-5f; i++) for (int c = 0; c < 2; c++) out[2 * i + c] = last[c] *= .98f; last[0] = last[1] = 0; still = 1; }   /* (down to silence from where it was, not cut off) */
         else { if (!have) sound_mix(out, n, &tLock, &tMix);

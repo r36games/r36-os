@@ -1,13 +1,15 @@
 #!/usr/bin/python3
 # One library of the card's media (/games/{Movies,Music,Photos,Screenshots}) and the same folders on External storage.
 # GET /library?kind=music  GET /external  POST /eject   on 127.0.0.1:8738. The index is also kept in /run/r36-library/index.json.
-# Rescans only when a folder's mtime or the external mount changes, checked every 5 s (a few stat calls; idle CPU ~0).
+# Rescans only when a folder's mtime, the external mount or the games drive's being here changes, checked at each question and every 5 s (a few stat calls; idle CPU ~0).
 # POST /remove {path} -> {ok, token, freed}: the file (and a .srt/.ass/.vtt of the same name) moves to <drive>/.trash/<token>/ with
 #   .orig.json; only a file inside a drive's Movies/Music/Photos/Screenshots. POST /restore {token} -> {ok, path} puts it back.
 #   .trash is never indexed and is emptied when this service starts (the next boot). link.mjs DELETE /v1/media writes the same layout.
 # (20 Dec 2026) STARTED WHEN SOMEBODY ASKS: systemd holds the door (r36-library.socket) and starts this at the first question; after IDLE seconds
 # with none it ends, and the next question starts it again (a question that comes while it ends waits at the door). It was 10 MB always there for
 # a page seldom open. The first answer waits for the first scan. The list is also kept on the card (KEEP), so Media shows the last one at once.
+# (25 Dec 2026) WHILE A COMPUTER HAS THE GAMES DRIVE its folders are not looked into. /games is an empty folder then, and "no films" was written over the good list, the copy on the card too: a child read
+# "No movies yet" with every film on the drive. What the drive held stays in the list until it is back, and every question looks first whether something changed, so the first answer after that is the whole list.
 #   library.py tidy    empties the bins once for this start (r36-library-tidy.service, only when there is one)
 import json, os, re, hashlib, shutil, secrets, socket, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,17 +24,26 @@ kdir = lambda root, k: os.path.join(root, DIRS[k]) if os.path.isdir(os.path.join
 EXTS = {'movies': ('.mp4', '.mkv', '.webm', '.avi', '.mov'), 'music': ('.mp3', '.ogg', '.flac', '.wav', '.m4a', '.opus'),
         'photos': ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'), 'screenshots': ('.png', '.jpg', '.jpeg', '.mp4', '.webm')}
 KEEP = os.environ.get('R36_LIBRARY_KEEP', '/var/cache/r36/library-index.json'); IDLE = float(os.environ.get('R36_LIBRARY_IDLE', '120'))
-lock = threading.Lock(); index = []; scanned = threading.Event(); asked = time.monotonic(); busy = 0
+lock = threading.Lock(); index = []; asked = time.monotonic(); busy = 0; looking = threading.Lock(); last = None
+AWAY = os.environ.get('R36_DRIVE_AWAY', '/run/r36-usb-drive'); FSTAB = os.environ.get('R36_FSTAB', '/etc/fstab')
+
+def card_here():
+    """False while a computer has the games drive (usb-drive.sh marks it), or while a drive that belongs on CARD is not mounted there"""
+    if os.path.exists(AWAY): return False
+    if os.path.ismount(CARD): return True
+    try:
+        with open(FSTAB) as fh: return not any(l.split()[1:2] == [CARD] for l in fh if not l.startswith('#'))
+    except OSError: return True
 
 def ext_mounted():  # R36_EXTERNAL_FAKE=1: a test tree stands in for the mounted card
     if os.environ.get('R36_EXTERNAL_FAKE') == '1': return os.path.exists(os.path.join(EXT, '.mounted'))
     return os.path.ismount(EXT)
 
 def roots():
-    return [('card', CARD)] + ([('external', EXT)] if ext_mounted() else [])
+    return ([('card', CARD)] if card_here() else []) + ([('external', EXT)] if ext_mounted() else [])
 
 def signature():
-    sig = [ext_mounted()]
+    sig = [ext_mounted(), card_here()]
     for _, root in roots():
         for k in KINDS:
             for d, _, _ in os.walk(kdir(root, k)):
@@ -46,9 +57,19 @@ def credits(d):  # a folder's .credits.json {"<file name>": "<who made it, licen
         return c if isinstance(c, dict) else {}
     except (OSError, ValueError): return {}
 
+def known():  # what the card's drive held when it was last here
+    for l in (index, *(OUT + '/index.json', KEEP)):
+        try:
+            if isinstance(l, str):
+                with open(l, encoding='utf-8') as fh: l = json.load(fh)
+            l = [i for i in l if i.get('source') == 'card']
+            if l: return l
+        except (OSError, ValueError, AttributeError, TypeError): pass
+    return []
+
 def scan():
-    items = []
-    for src, root in roots():
+    items = []; here = roots()
+    for src, root in here:
         for k in KINDS:
             for d, ds, files in os.walk(kdir(root, k)):
                 ds[:] = [x for x in ds if not x.startswith('.')]   # (never .trash or other hidden folders)
@@ -60,6 +81,7 @@ def scan():
                     except OSError: continue
                     items.append({'id': hashlib.sha1(p.encode()).hexdigest()[:12], 'title': os.path.splitext(f)[0], 'path': p,
                                   'kind': k, 'size': st.st_size, 'mtime': int(st.st_mtime), 'source': src, 'credit': str(cr.get(f, ''))})
+    if ('card', CARD) not in here or not card_here(): items = [i for i in items if i['source'] != 'card'] + known()   # (away, or it left while it was read)
     items.sort(key=lambda i: (i['kind'], i['title'].lower()))
     os.makedirs(OUT, exist_ok=True)
     with open(OUT + '/index.json.tmp', 'w') as fh: json.dump(items, fh)
@@ -79,8 +101,9 @@ TRASH = '.trash'; SUBS = ('.srt', '.ass', '.vtt')
 
 def refresh():
     global index
-    items = scan()
-    with lock: index = items
+    with looking:
+        items = scan()
+        with lock: index = items
 
 def media_root(p, must_exist=True):
     """the drive root when p is a file inside one of its media folders (real paths, no links out), else None"""
@@ -123,6 +146,11 @@ def restore(token):
         shutil.rmtree(td, ignore_errors=True); refresh(); return 200, {'ok': True, 'path': files[0][1]}
     return 404, {'ok': False, 'error': 'gone'}
 
+def gone(token):   # (26 Dec 2026) Undo is over: what that one Remove took off goes out of the bin now, so that its room is free at once and not at the next start
+    if not isinstance(token, str) or not re.fullmatch(r'[0-9a-f]{16}', token): return 400, {'ok': False, 'error': 'bad token'}
+    for _, root in roots(): shutil.rmtree(os.path.join(root, TRASH, token), ignore_errors=True)
+    return 200, {'ok': True}
+
 def purge():   # the next boot: what was removed is gone for good. Once for each start of the console (the mark is in /run), never when this program comes back: Undo must still work
     os.makedirs(OUT, exist_ok=True)
     try: os.close(os.open(OUT + '/tidied', os.O_CREAT | os.O_EXCL))
@@ -134,15 +162,19 @@ def external():
         with open(STATE) as fh: return json.load(fh)
     except (OSError, ValueError): return {'mounted': ext_mounted(), 'label': '', 'free': 0}
 
-def watch():
-    global index; last = None
-    while True:
+def look():  # read again only when something changed (a few stat calls)
+    global index, last
+    with looking:
         s = signature()
-        if s != last:
-            items = scan()
-            with lock: index = items
-            last = s
-        scanned.set()
+        if s == last: return
+        items = scan()
+        with lock: index = items
+        last = s
+
+def watch():
+    while True:
+        try: look()
+        except OSError: pass
         time.sleep(5)
 
 class H(BaseHTTPRequestHandler):
@@ -158,18 +190,18 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path); k = parse_qs(u.query).get('kind', [None])[0]
         if u.path == '/library':
-            scanned.wait(20)
+            look()
             with lock: items = list(index)
             self.send(200, [i for i in items if not k or i['kind'] == k])
         elif u.path == '/external': self.send(200, external())
         else: self.send(404, {'error': 'not found'})
     def do_POST(self):
         u = urlparse(self.path).path
-        if u in ('/remove', '/restore'):
+        if u in ('/remove', '/restore', '/gone'):
             try: n = int(self.headers.get('Content-Length') or 0); j = json.loads(self.rfile.read(n) if 0 < n <= 65536 else b'{}')
             except ValueError: j = {}
             if not isinstance(j, dict): j = {}
-            return self.send(*(soft_remove(j.get('path')) if u == '/remove' else restore(j.get('token'))))
+            return self.send(*(soft_remove(j.get('path')) if u == '/remove' else (gone if u == '/gone' else restore)(j.get('token'))))
         if u != '/eject': return self.send(404, {'error': 'not found'})
         r = subprocess.run([os.environ.get('R36_EJECT', '/usr/local/bin/r36-eject')], capture_output=True, text=True)
         self.send(200 if r.returncode == 0 else 409, {'ok': r.returncode == 0, 'message': r.stdout.strip(), **external()})

@@ -1,0 +1,49 @@
+# FILES OUR PROGRAMS NAME THAT WE DO NOT BRING IN THE PACK, and where each comes from. Read by needs-gate.py; a line nobody needs any more is an error, so this list stays true. 29 Dec 2026
+#   made PATH WHO     made on the console (or by the build), by the program named
+#   card PATH WHAT    part of every card's base, never changed by an update
+#   maybe PATH WHY    looked for first; without it the program goes on another way
+#   other PATH WHO    another part of our pack brings it: only the look at the runtime alone (--runtime) passes it
+# A path that ends in / stands for what is under it too; * is any letters.
+
+# brought, but not by the runtime
+other /opt/r36/splash                 the console's own overlay, devices/<console>/overlay
+
+# made on the console
+made /opt/r36/state/                  setup.sh and the runtime: saves, settings, account; never in an update
+made /opt/r36/state-trash             ultra_settings.mjs, at a reset; after-reset.py empties it
+made /opt/r36/state-backups           ultra_settings.mjs
+made /opt/r36/exports                 ultra_settings.mjs
+made /opt/r36/log.txt                 home.sh and the launcher
+made /opt/r36/log.txt.1               the launcher, when it turns the log over
+made /etc/r36/headphones-two-sides    ultra_settings.mjs, the player's choice
+made /opt/r36/demo-mode.json          settings/demo.mjs, on a shop's console only
+
+# part of every card
+card /opt/r36/node/                   Node itself
+card /opt/r36/node_modules/@napi-rs   the picture library
+card /opt/r36/out/                    the native part (NATIVE=, patch-image.sh)
+card /opt/r36/fonts                   the base's fonts
+
+# looked for first
+maybe /etc/r36/test-key.pub           test cards only; a card for everyone must not have it
+maybe /etc/r36/sshd_test              test cards only
+maybe /usr/local/sbin/r36-kernel      test cards with a measuring kernel
+maybe /usr/local/sbin/r36-trial       test cards with hardware trials
+maybe /opt/r36/games/_home/attract.mp4 a shop's film; without it the card shows
+maybe /opt/r36/pack/state/settings.json an older place of the settings, asked last
+maybe /opt/r36/native/audio-replay.mjs only with ULTRA_AUDIO_TRACE, on a computer
+maybe /usr/local/bin/mpv              another system's player
+maybe /usr/local/bin/gst-launch-1.0   /usr/bin has it on ours
+maybe /usr/local/bin/python3          /usr/bin has it on ours
+maybe /opt/VERSION                    another system's version file
+maybe /ultra-release/INSTALLED.json   another system's version file
+maybe /opt/site                       a computer's games folder; the console says --site
+maybe /opt/r36/kit/ultra-game.json    ultra-load.mjs reads the one beside the game that carries it
+
+# parts a game carries: they are copied into the game's own folder and name files beside them there; no console program loads them from here
+maybe /opt/r36/kit/base/              the base of a game, laid out as a game's folder
+maybe /opt/r36/kit/controls/kit/controls/hand.mjs   a line of advice, not an import
+maybe /opt/r36/brand                  menu-game.mjs, a tool: its HERE is its own folder
+maybe /opt/r36/play-one.mjs           kit/rules/run.mjs, a tool: its HERE is its own folder
+maybe /opt/references/                kit/controls/table.mjs, a tool: it writes the table into our notes
+maybe /opt/r36/ultra_uqa_bridge.mjs   only for a game started with uqa=1: a test recorder of ours that is not in this repo. Without it the player says so in its log and goes on

@@ -5,7 +5,7 @@
 // The snapshot builder's require gives built-ins only, so the bundle is evaluated over its own text as a CommonJS function (its one
 // optional require, "canvas", fails as in a browser and it takes its shim). Its single Intl.NumberFormat holds an ICU handle that a
 // snapshot cannot keep, so while it loads Intl.NumberFormat makes the real one at first use instead.
-// an arm64 computer (Cortex-A76): linkedom ready in 41 ms from the blob against 101 ms by require.
+// a Raspberry Pi 5 (Cortex-A76): linkedom ready in 41 ms from the blob against 101 ms by require.
 const fs = require('node:fs'), path = require('node:path');
 const file = [path.join(__dirname, 'linkedom.cjs'), '/opt/r36/vendor/linkedom.cjs'].find(f => fs.existsSync(f));
 const src = fs.readFileSync(file, 'utf8'), NF = Intl.NumberFormat;

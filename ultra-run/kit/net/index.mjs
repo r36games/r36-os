@@ -183,8 +183,12 @@ export function connectRoom(url, o) {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'welcome') {
         api = {seat: m.seat, token: m.token, room: m.room, ping: 0, _ws: ws,
-          send(to, bytes) { const b = new Uint8Array(bytes.length + 1); b[0] = to; b.set(bytes, 1); if ((ws.bufferedAmount || 0) < 8192) ws.send(b); },
-          broadcast(bytes) { api.send(255, bytes); }, text(obj) { ws.send(JSON.stringify(obj)); },
+          send(to, bytes) {
+            if ((ws.bufferedAmount || 0) >= 8192 || (ws.readyState != null && ws.readyState !== 1)) return false;
+            const b = new Uint8Array(bytes.length + 1); b[0] = to; b.set(bytes, 1);
+            try { ws.send(b); return true; } catch { return false; }
+          },
+          broadcast(bytes) { return api.send(255, bytes); }, text(obj) { ws.send(JSON.stringify(obj)); },
           ready(v = true) { ws.send(JSON.stringify({t: 'ready', v})); }, launch(game, query = '') { ws.send(JSON.stringify({t: 'launch', game, query})); },
           open(v = true) { ws.send(JSON.stringify({t: 'open', v})); },
           on(k, f) { (ev[k] = ev[k] || []).push(f); if (early[k]) { const a = early[k]; early[k] = null; queueMicrotask(() => f(...a)); } return api; }, close() { clearInterval(pingT); try { ws.send(JSON.stringify({t: 'leave'})); } catch {} ws.close(); }};
@@ -231,8 +235,27 @@ export async function openSession(o = {}) {
   return sessionFromRelay(o);
 }
 function events() {
-  const ev = {}, early = {}; return {fire(k, ...a) { if (k === 'launch' && !(ev[k] || []).length) { early[k] = a; return; } for (const f of ev[k] || []) { try { f(...a); } catch (e) { console.error('ultra-net handler', e); } } },
-    on(k, f) { (ev[k] = ev[k] || []).push(f); if (early[k]) { const a = early[k]; early[k] = null; queueMicrotask(() => f(...a)); } return () => { ev[k] = ev[k].filter(g => g !== f); }; }};
+  const ev = {}, early = {};
+  let pending = [];
+  function fire(k, ...a) {
+    if (k === 'launch' && !ev[k]?.length) { early[k] = a; return; }
+    // Older peers can send their setup before our game starts. Hold at most 8 game packets, never car snapshots.
+    if (k === 'message' && !ev.message) {
+      const [from, bytes] = a;
+      if (bytes[0] > 0 && bytes[0] < 0x80 && bytes.length <= 1024 && pending.length < 8) pending.push([from, bytes.slice()]);
+      return;
+    }
+    if (k === 'leave' && pending.length) pending = pending.filter(([seat]) => seat !== a[0].seat);
+    if (k === 'close') pending.length = 0;
+    for (const f of ev[k] || []) { try { f(...a); } catch (e) { console.error('ultra-net handler', e); } }
+  }
+  return {fire, on(k, f) {
+    // Let both the car and game handlers subscribe before replaying the first setups.
+    if (k === 'message' && !ev.message && pending.length) queueMicrotask(() => { for (const a of pending.splice(0)) fire('message', ...a); });
+    (ev[k] = ev[k] || []).push(f);
+    if (early[k]) { const a = early[k]; early[k] = null; queueMicrotask(() => f(...a)); }
+    return () => { ev[k] = ev[k].filter(g => g !== f); };
+  }};
 }
 function route(b, from, bytes) {
   if (bytes[0] === KIND.EMOTE) { if (bytes[1] < EMOTES.length) b.fire('emote', from, EMOTES[bytes[1]]); return; }
@@ -244,12 +267,14 @@ async function sessionFromConsole(un) {
   for (const k of ['join', 'leave', 'room']) un.on(k, x => b.fire(k, x));
   un.on('launch', m => b.fire('launch', m)); un.on('lost', () => b.fire('lost')); un.on('connected', () => b.fire('back'));
   un.on('error', why => b.fire(why === 'gone' || why === 'host-left' ? 'gone' : 'error', why));
-  return {via: 'console', get room() { return un.room; }, get seat() { return un.seat; }, get isHost() { return un.isHost; }, get players() { return un.players; },
+  return {via: 'console', get room() { return un.room; }, get seat() { return un.seat; }, get hostSeat() { return un.room?.host ?? 0; }, get isHost() { return un.isHost; }, get players() { return un.players; },
     get code() { return un.room && un.room.code; }, get ping() { return un.ping; }, get connected() { return un.inRoom; }, now: () => un.now(),
     send: (to, bytes, opt) => un.send(to, bytes, opt), broadcast: (bytes, opt) => un.broadcast(bytes, opt),
     emote(i) { un.broadcast(new Uint8Array([KIND.EMOTE, i & 255])); }, ready: v => un.ready(v), launch: (g, q) => un.launch(g, q), open: (v = true) => un.open && un.open(v), on: b.on,
     close() { un.leave(); b.fire('close'); }, stats: () => un.stats()};
 }
+/** the console's own room (window.ultraNet, already hosted or joined through it) as a session: the pit's local play, 21 Dec 2026 */
+export const consoleSession = un => sessionFromConsole(un);
 async function sessionFromRelay(o) {
   const url = o.url || relayDefault(), b = events(), WS = o.WebSocket;
   let c = null, token = '', code = o.code || '', seat = -1, room = null, closed = false, lostAt = 0, clockOff = 0, best = 1e9;
@@ -271,9 +296,14 @@ async function sessionFromRelay(o) {
   const rejoin = async () => {
     for (let tries = 0; !closed && (!tries || Date.now() - lostAt < hold); tries++) {
       await pauseFor(Math.min(2000, 300 + tries * 200));
-      try { attach(await connectRoom(url, {op: 'join', code, game: o.game, ver: o.ver, name: o.name, token, WebSocket: WS})); b.fire('back'); return; }
+      if (closed) return;
+      try {
+        const api = await connectRoom(url, {op: 'join', code, game: o.game, ver: o.ver, name: o.name, token, WebSocket: WS});
+        if (closed) { api.close(); return; }
+        attach(api); if (!closed) b.fire('back'); return;
+      }
       catch (e) { if (/update|game|full|friends|host-left|gone/.test(e.message)) break; } }
-    if (!closed) { b.fire('gone', 'gone'); b.fire('close'); }
+    if (!closed) { b.fire('gone', 'gone'); s.close(); }
   };
   // The first connection tries again while nothing answers: on the Ultra one lost name lookup, made while the game was still
   // loading, ended the only try and the game said there was no internet (15 Dec 2026). What the relay itself says is final.
@@ -287,7 +317,8 @@ async function sessionFromRelay(o) {
     get code() { return code; }, get ping() { return c ? Math.round(c.ping) : 0; }, get connected() { return !!c; },
     now: () => Date.now() + clockOff, stats: () => ({...stats}),
     send(to, bytes, {reliable = true} = {}) { if (!c) { stats.dropped++; return false; } if (bytes.length > 1024) throw new Error('ultra-net: 1 KB a message at most');
-      if (!reliable && (c._ws.bufferedAmount || 0) > 4096) { stats.dropped++; return false; } c.send(to, bytes); stats.up += bytes.length + 1; stats.upMsgs++; return true; },
+      if ((!reliable && (c._ws.bufferedAmount || 0) > 4096) || !c.send(to, bytes)) { stats.dropped++; return false; }
+      stats.up += bytes.length + 1; stats.upMsgs++; return true; },
     broadcast(bytes, opt) { return s.send(255, bytes, opt); },
     emote(i) { s.broadcast(new Uint8Array([KIND.EMOTE, i & 255])); },
     report(seat) { if (c) c.text({t: 'report', seat}); },   // (an open session: the relay counts reports from different addresses)
@@ -330,6 +361,28 @@ export function turns(s, {state, legal = () => true, apply}) {
   s.on('back', ask);
   return {get state() { return st; }, get count() { return log.length; }, stop: off,
     move(mv) { if (s.isHost) return hostGot(0, mv); const p = new Uint8Array(2 + mv.length); p[0] = KIND.TURN; p[1] = 0; p.set(mv, 2); return s.send(0, p); }};
+}
+
+// ---- one plan for everybody (a race's number of cars, who drives which, the seed of a round) ----
+// Consoles differ: one can race 16 cars, another 8. Before a round each says what it can do and what its player chose; one
+// seat makes the plan from that and sends it, so everybody plays the same round. It is fixed for that round: whoever comes
+// later gets the plan as it is and counts from the next one. Somebody on an older version says nothing and is not waited for
+// longer than `wait`. When the seat that makes it leaves, the next one goes on with the plan there is.
+//   const P = onePlan(net, {mine: () => ({size: 8, car: 3}), make: said => ({size: Math.min(...[...said.values()].map(m => m.size)), ...}), onPlan: (plan, round) => {}});
+//   every frame P.tick(); a new round P.next()            said: Map of seat -> what mine() gave there; everything goes as JSON, together under 1000 bytes
+KIND.PLAN = 0xA4;
+export function onePlan(s, {mine = () => ({}), make, wait = 4000, onPlan = () => {}} = {}) {
+  let want = 1, round = 0, plan = null, since = null, asked = -1e9; const said = new Map(), run = () => botSeat(s), on = () => (s.players || []).filter(p => p.on !== false).map(p => p.seat);
+  const pack = o => { const j = new TextEncoder().encode(JSON.stringify(o)); if (j.length > 1000) throw new Error('onePlan: over 1000 bytes'); const b = new Uint8Array(1 + j.length); b[0] = KIND.PLAN; b.set(j, 1); return b; };
+  const got = (r, p) => { round = r; want = Math.max(want, r); plan = p; onPlan(p, r); };
+  const off = s.on('message', (from, b) => { if (b[0] !== KIND.PLAN) return; let m; try { m = JSON.parse(new TextDecoder().decode(b.subarray(1))); } catch (e) { return; } if (!m || typeof m !== 'object' || !Number.isInteger(m.r) || m.r < 1) return;
+    if ('p' in m) { if (from === run() && from !== s.seat && m.r >= want && (m.r > round || !plan)) got(m.r, m.p); return; }
+    said.set(from, {r: m.r, m: m.m ?? {}}); if (plan && run() === s.seat && m.r <= round) s.send(from, pack({r: round, p: plan}), {reliable: true}); });
+  return {get plan() { return plan; }, get round() { return round; }, stop: off,
+    next() { want = round + 1; plan = null; since = null; asked = -1e9; },
+    tick(t = Date.now()) { if (plan) return plan; if (run() !== s.seat) { since = null; if (t - asked >= 1000) { asked = t; s.send(run(), pack({r: want, m: mine()}), {reliable: true}); } return null; }
+      since ??= t; const here = on().filter(k => k !== s.seat); if (t - since < wait && !here.every(k => said.has(k) && said.get(k).r >= want)) return null;
+      const all = new Map([[s.seat, mine()]]); for (const k of here) if (said.has(k)) all.set(k, said.get(k).m); const p = make(new Map([...all].sort((a, b) => a[0] - b[0]))), b = pack({r: want, p}); got(want, p); s.broadcast(b, {reliable: true}); return plan; }};
 }
 
 // ======================================================================================================================
@@ -425,7 +478,7 @@ export function peerStates(s, {rate = 15, size, write, read}) {
     tick(dtMs, ids) { acc += dtMs; if (acc < 1000 / rate) return false; acc = Math.min(acc - 1000 / rate, 1000 / rate);
       const n = Math.min(ids.length, 9); dv.setUint8(0, KIND.PEER); dv.setFloat64(1, s.now(), true); dv.setUint8(9, n);
       let o = 10; for (let k = 0; k < n; k++) { dv.setUint8(o, ids[k]); write(dv, o + 1, ids[k]); o += 1 + size; }
-      s.broadcast(u8.subarray(0, o), {reliable: false}); sent++; return true; }};
+      if (s.broadcast(u8.subarray(0, o), {reliable: false}) !== false) sent++; return true; }};
 }
 
 // ---- a remote car, drawn where it is NOW (interpolation, lag compensation, no pops) ----

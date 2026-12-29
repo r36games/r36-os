@@ -10,6 +10,9 @@ log.txt*
 /build/r36s-image/overlay/usr/local/bin/r36-landing
 /build/r36s-image/overlay/usr/local/bin/ultra-splash
 /build/r36s-image/overlay/usr/local/lib/r36/r36-memguard
+# built from source for the Raspberry Pi 4 (devices/rpi4/README.md)
+/devices/rpi4/overlay/usr/local/bin/r36-landing
+/devices/rpi4/overlay/usr/local/lib/r36/r36-bt-pair
 # built from source by build/build-rk915.sh
 *.ko
 # yours to add for your own console, never ours to hand out (build/rk915-firmware.sh)

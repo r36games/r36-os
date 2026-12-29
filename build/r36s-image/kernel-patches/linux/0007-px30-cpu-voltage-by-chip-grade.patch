@@ -5,8 +5,8 @@ Checked-against: 6.12.79 drivers/cpufreq/cpufreq-dt-platdev.c (registers cpufreq
 1008 MHz. The rows are in the board file (cpu-grade-dtb.sh). No row, no sensor or an odd reading: the plain voltage, as before. A chip under 5 C, or a start slower than 408 MHz, stays plain too. Kernel command line px30_cpu_grade.off=1 turns it off.
 
 diff -urN a/drivers/cpufreq/cpufreq-dt-platdev.c b/drivers/cpufreq/cpufreq-dt-platdev.c
---- a/drivers/cpufreq/cpufreq-dt-platdev.c	2026-12-23 14:01:27.252288285 +1030
-+++ b/drivers/cpufreq/cpufreq-dt-platdev.c	2026-12-23 14:01:27.252976890 +1030
+--- a/drivers/cpufreq/cpufreq-dt-platdev.c
++++ b/drivers/cpufreq/cpufreq-dt-platdev.c
 @@ -104,6 +104,10 @@
   * platforms using "operating-points-v2" property.
   */
@@ -19,8 +19,8 @@ diff -urN a/drivers/cpufreq/cpufreq-dt-platdev.c b/drivers/cpufreq/cpufreq-dt-pl
  	{ .compatible = "allwinner,sun50i-h616", },
  	{ .compatible = "allwinner,sun50i-h618", },
 diff -urN a/drivers/cpufreq/Makefile b/drivers/cpufreq/Makefile
---- a/drivers/cpufreq/Makefile	2026-12-23 14:01:27.252261626 +1030
-+++ b/drivers/cpufreq/Makefile	2026-12-23 14:01:27.252952540 +1030
+--- a/drivers/cpufreq/Makefile
++++ b/drivers/cpufreq/Makefile
 @@ -15,7 +15,7 @@
  obj-$(CONFIG_CPU_FREQ_GOV_ATTR_SET)	+= cpufreq_governor_attr_set.o
  

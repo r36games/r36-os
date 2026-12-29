@@ -6,6 +6,9 @@ ConditionPathExists=!/boot/firmware/r36-panel-ok
 Type=simple
 # (BOOT SPEED, 17 Dec 2026: on a first start the screen reader takes about 8 s and 392 MB; it waits for the menu to draw, /run/r36-menu-up,
 # like the library and Wi-Fi, and then runs at idle CPU and disk priority, so it never slows the menu or the splash sound's route)
+# (28 Dec 2026) the wait for the menu below is 30 s and so is the system's own limit for a unit to start (assemble.sh, DefaultTimeoutStartSec): on a console
+# whose menu never draws, the very one this check is for, a wait that begins half a second late would lose to the limit and panel.py never run
+TimeoutStartSec=60
 ExecStartPre=-/usr/bin/timeout 30 /bin/sh -c "until [ -e /run/r36-menu-up ]; do sleep 0.2; done"
 Nice=19
 IOSchedulingClass=idle

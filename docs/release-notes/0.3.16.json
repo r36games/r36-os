@@ -1,0 +1,24 @@
+{
+ "version": "0.3.16",
+ "important": false,
+ "en": [
+  "Downloads has its own page. A ring on the game shows how far it is.",
+  "One update is one restart. It counts down from ten, and Later puts it off.",
+  "While an update goes on, a number shows how far it is. The screen can stay dark for up to 2 minutes: leave it on.",
+  "What you asked for waits for Wi-Fi or for room and goes on by itself, also after a power cut.",
+  "A game on its way stands near the front of My games. A game that is not on this console yet shows a cloud.",
+  "A game you made stands once in My games, with one save.",
+  "Fixed: a save going to your account could stop the picture for a moment while you played.",
+  "Fixed: some cards named the wrong button for Yes and No."
+ ],
+ "es": [
+  "Downloads has its own page. A ring on the game shows how far it is.",
+  "One update is one restart. It counts down from ten, and Later puts it off.",
+  "While an update goes on, a number shows how far it is. The screen can stay dark for up to 2 minutes: leave it on.",
+  "What you asked for waits for Wi-Fi or for room and goes on by itself, also after a power cut.",
+  "A game on its way stands near the front of My games. A game that is not on this console yet shows a cloud.",
+  "A game you made stands once in My games, with one save.",
+  "Fixed: a save going to your account could stop the picture for a moment while you played.",
+  "Fixed: some cards named the wrong button for Yes and No."
+ ]
+}

@@ -172,7 +172,7 @@ def snapshot():
 
 # ---- the battery and the charger, as the kernel sees them
 def plugged():
-    return any(rd(p) == '1' for p in glob.glob(R + '/sys/class/power_supply/*/online'))
+    return any(rd(p) == '1' and rd(p[:-6] + 'scope') != 'Device' for p in glob.glob(R + '/sys/class/power_supply/*/online'))   # (27 Dec 2026) a pad's own battery is a device's, not the console's
 
 
 def write_run(reg, data):
@@ -192,7 +192,7 @@ def write_run(reg, data):
 def current():
     """microamps, into the battery positive (the driver's sign), or None"""
     for p in sorted(glob.glob(R + '/sys/class/power_supply/*')):
-        if rd(p + '/type') == 'Battery':
+        if rd(p + '/type') == 'Battery' and rd(p + '/scope') != 'Device':
             v = rd(p + '/current_avg'); return int(v) if v.lstrip('-').isdigit() else None
     return None
 
@@ -200,7 +200,7 @@ def current():
 def charge():
     """microamp-hours the chip counts in the battery (charge_now), or None"""
     for p in sorted(glob.glob(R + '/sys/class/power_supply/*')):
-        if rd(p + '/type') == 'Battery':
+        if rd(p + '/type') == 'Battery' and rd(p + '/scope') != 'Device':
             v = rd(p + '/charge_now'); return int(v) if v.isdigit() else None
     return None
 
@@ -208,7 +208,7 @@ def charge():
 def battery():
     """(millivolts or None, percent or None, status): voltage_avg (the rk817 battery has no voltage_now), else voltage_now"""
     for p in sorted(glob.glob(R + '/sys/class/power_supply/*')):
-        if rd(p + '/type') != 'Battery': continue
+        if rd(p + '/type') != 'Battery' or rd(p + '/scope') == 'Device': continue
         v = rd(p + '/voltage_avg') or rd(p + '/voltage_now'); c = rd(p + '/capacity')
         mv = int(v) // 1000 if v.isdigit() and int(v) > 0 else None
         return mv, (max(0, min(100, int(c))) if c.isdigit() else None), rd(p + '/status')

@@ -3,7 +3,7 @@ Description=R36 Games: the menu and games
 # (15 Dec 2026: the menu starts as early as it can: after the card, the board setup and udev only, not after basic.target
 # sockets, timers and paths; Wi-Fi, the USB drive and the start report wait for the menu instead)
 DefaultDependencies=no
-Wants=r36-setup.service
+Wants=r36-setup.service r36-bring.service
 # (16 Dec 2026, FAST START: no longer after r36-setup, which takes 2 to 3 s at power-on (clocks, zram, heat points); the menu's node
 # starts beside it. home.sh makes /run/user/0 itself, and the power plans read the boot ceiling from cpuinfo, not from what setup wrote)
 # (19 Dec 2026: games.mount by name. /games is nofail in fstab, and systemd does not hold local-fs.target for such a mount, so this could start first: the menu's saves and

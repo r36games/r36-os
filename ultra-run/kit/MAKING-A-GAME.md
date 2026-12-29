@@ -87,8 +87,8 @@ The home menu shows every game folder by itself. These keys make its tile, hero 
 | `order` | place on the shelf, lowest first (games played in the last two weeks come first, most recent first) | after the numbered games, by name |
 | `color` | the game's colour (any CSS colour): the menu's accent, the PLAY button, the launch flood and the "starting" page | a colour made from the folder name |
 | `genre` | small word above the name, e.g. `"RACING"` | `GAME` |
-| `description` | two or three sentences on the info sheet (Y) | the tagline |
-| `controls` | `[["A", "Jump"], ["L1", "Clutch"]]`, listed on the info sheet | A chooses, Hold START: home |
+| `description` | two or three sentences on the info sheet (the top button) | the tagline |
+| `controls` | `[["A", "Jump"], ["L1", "Clutch"]]`, listed on the info sheet. `A` is the job name of the bottom button (`B` right, `X` left, `Y` top): the menu shows what is on that button of the pad in the hand | the bottom button chooses, Hold START: home |
 | `art` | `{"cover": "art/cover.jpg", "background": "art/bg.jpg", "logo": "art/logo.png"}`, paths inside the game folder | see below |
 | `liveCount` | an address whose answer holds the number of players online now (the first whole number in it); the top bar adds it up | no online count |
 
@@ -124,6 +124,26 @@ reloading it ends the game and returns to the console menu.
 
 ## The pad
 
+**The four face buttons go by their place** (28 Dec 2026), the same in every game and menu:
+
+| Place | What it does | Job name in code | Printed on an R36S and an R36 Ultra | PlayStation pad | Xbox pad |
+|---|---|---|---|---|---|
+| bottom | chooses, the main action | `A`, `buttons[0]` | B | cross | A |
+| right | goes back | `B`, `buttons[1]` | A | circle | B |
+| left | the second action | `X`, `buttons[2]` | Y | square | X |
+| top | the third action | `Y`, `buttons[3]` | X | triangle | Y |
+
+`A`, `B`, `X` and `Y` in your code are job names, never what is printed, so **never type a letter into the game's words or pictures.** Ask what is on the button of the pad in the hand:
+
+```js
+import {faceWords, drawButton, handSig} from './kit/controls/hand.mjs';   // a game with only the shell: './shell/hand.mjs'
+faceWords('{bottom} Jump   {right} Back')   // B Jump   A Back on an R36; the cross and the circle on a PlayStation pad; Enter and Space at a keyboard
+drawButton(ctx, 'bottom', x, y, r)          // the round button with its colour and its letter or sign
+handSig()                                   // changes when another pad is picked up: draw again what you kept
+```
+
+On a console with the older system the same calls name the button that does the job there, so a game is right on both.
+
 New games: `"layout": {"type": "gun"}` in ultra-game.json and `kit/controls` (one layout per game type, both sticks, every button apart;
 `kit/controls/index.mjs` opens with the API). What follows is the old pad, kept for games without a `layout`.
 
@@ -132,11 +152,11 @@ listen on `window` (a listener on `document` hears nothing; seen on 11 Dec 2026)
 
 | On the handheld | Key |
 |---|---|
-| A | `Enter` |
-| B, and three of the back buttons | `' '` (space) |
+| bottom button | `Enter` |
+| right button, and three of the back buttons | `' '` (space) |
 | far left back button | `x` |
-| X | `s` |
-| Y, left stick click | `r` |
+| left button | `s` |
+| top button, left stick click | `r` |
 | SELECT | `c` |
 | START | `Escape`, sent when START is let go (a tap: down, then up 60 ms later); the full pad lights button 9 for 100 ms then |
 | D-pad left, right | `ArrowLeft`, `ArrowRight` |
@@ -145,7 +165,9 @@ listen on `window` (a listener on `document` hears nothing; seen on 11 Dec 2026)
 | SELECT + START held a second | the same, the old way, kept as the fallback for 0.3.6; START then reaches the game at once, as before |
 | SELECT + L1 | the runtime's Settings over the game (the game sees the SELECT press only) |
 
-These are the standard keys. The player may change them in Settings (another button, swapped A/B or X/Y, turbo,
+While the home card, Settings or a dark screen is up the game stands still, whichever way it draws (0.3.14): no pictures, no sound, and `performance.now()`, `setTimeout` and `setInterval` stop and go on from where they were, so nothing jumps. A game needs to do nothing for it. `Date` stays the real time. A game that must go on says so with `window.ultraGoesOn = true`, or a function that answers; a game with an open line to other players keeps its clock and timers by itself.
+
+These are the standard keys. The player may change them in Settings (another button, two buttons swapped, turbo,
 hold); the runtime then sends your game the keys of the buttons they chose, so read keys, not buttons.
 
 The sticks: `navigator.getGamepads()[0]` when the console offers it: `axes[0]` is the left stick, -1 left to 1
@@ -197,6 +219,30 @@ yellow while charging, green when full, otherwise a slow breathe.
 ## Sound
 
 Play sound through Web Audio buffers using **real recorded 24 kHz mono 16-bit PCM WAV files** loaded with `fetch` and `decodeAudioData`. Never synthesise gunshots, engines, or foley, and never recycle a single recording across distinct weapon classes. Fill each buffer once and never call `getChannelData` on it again: each call makes the runtime copy the buffer to its mixer again at the next play, and the mixer holds 256. Create the AudioContext from the first key press (a browser requires that). Send a pitch or volume change only when the value has moved.
+
+A sound has a place: `createPlaced` in `shell/placed.mjs` (the kit's `audio/placed.mjs`) works out how loud it is and which side it is on from the camera every few frames; through the console's speaker that is the fade only. The title never waits for a sound: `loadInSlices` in `shell/sound-slices.mjs` brings them in behind it, in the order they are heard, a little at a time. An ambience in a place (a pond, a crowd) gets `bus: 'amb'`, so it follows the player's Ambience row. With a camera that stands far off, set `ref` to about its distance from the play.
+
+## The loading card moves
+
+The card can only draw while your loading lets go. Between two pieces of work (a car built, a texture painted, a town laid out) write `await turn()`, from `shell/turns.mjs` (`shell.turn()`, on the base `g.turn()`); for a loop `await inTurns(function* () { ...; yield; ... })`. It draws a picture only when the last one is older than 150 ms. No piece longer than about 15 ms on a PC: a console is ten times slower, and one block of 1 s here stood still for 13 s there, at 0 %.
+
+A title is shown when its scene is there: `createShell({scene: promise})`, or a function that says true. Until then the card stays. A game of the kids type starts by itself when its title was left alone for 8 s (`selfStart: seconds`, 0 turns it off).
+
+## What the menu can be told
+
+- A pause row says for itself whether it leads back to the title: `wayOut: true`, or `wayOut: false` for one like "End the turn". Without it the menu goes by its words.
+- A title row may turn and act: `{label, right, turn, act}`. Left and right turn it, A does it.
+- `createShell({volumes: ['sfx', 'amb']})`: only the volumes the game has. `newOver: false`: a game with one endless save, which says Continue and offers no new start.
+- `createControls({sticks: {look: 'Found words', camera: false}})`: the right stick does something other than look, so no rows for looking.
+
+## For small hands
+
+Three pieces every game shares, so that none invents its own. Each is one file with no imports, copied by `kit/shell/install.sh`.
+
+- **Easy** (`shell/easy.mjs`, the kit's `easy/`): `createShell({easy: true})` gives `shell.easy` and one row on the title, Easy, On or Off. The player can choose it once for every game on their page in Settings; else it is on for a new save and in a game made for small children, off for an old save; the row, once turned, always wins. An Easy run is sent to no board and shows no score. `shell.easy.on` is the one flag: when it is true nobody loses, no clock runs out and no way is locked. `shell.easy.steer(mine, pilot, dt)` mixes the game's own test pilot with the player's input by one number (`help`); `shell.easy.hold(name, down, dt)` makes a tap count where the game wants a hold. It is never read from the Kids switch or from which console it is.
+  A button that is held goes through `easy.steer()` or `easy.hold()`; a button that is struck (a menu, a leap, a goal square) through `easy.press(name, down, wants, dt)`: true on one step for each press, and one press is made for a child who waits. For a thing with its own moment give `{timed: true}`: his early press waits for the moment. In Easy a button kept down through a card is a hold again when play goes on, never a new press.
+- **The one-button test** (`qa/one-button.mjs`): plays the game with one button pressed at random times and says whether its good thing happened within ten seconds and whether it ever stood still. A game for a small child passes it.
+- **The button hint** (`shell/hint.mjs`, the kit's `hint/`): `drawHint(ctx, {b: 'A', cx, cy, size, t})` draws one pulsing picture of the button to press on the game's own HUD canvas, in place of a sentence. `b` is the job name (`'A'`: the bottom button); the picture shows what is on that button of the pad in the hand. No words. `createHints().want('A', wanted, pressed, dt)` says when: gone once the button was pressed. `hintAt(W, H, size, [boxes])` finds a corner that covers nobody who is being driven.
 
 ## The player's settings (`window.ultraSettings`)
 
@@ -277,6 +323,8 @@ The runtime gives every game the facts of the console it is on, read once at sta
   - `gpu.has('EXT_color_buffer_float')` checks for an extension.
   - `gpu.limits` holds `maxTexture`, `maxCubeTexture`, `maxRenderbuffer`, `maxTextureUnits`, `maxVertexAttribs`, the uniform and varying vector counts, `maxSamples`, `maxDrawBuffers`, `max3dTexture`, `maxArrayLayers`, `maxUniformBlockSize` and `highpFragment`. These are read from the game's own WebGL2 context the first time they are asked for, and are null before the game has one.
 - `online`: true only with a network address and not ULTRA_NOWIFI. `clockTrusted`: false on a console with no clock battery and no network (the R36S).
+
+Never work out who is playing from these: an R36S is not a child. Whether Kids is on is `shell.player.kid`, asked of the console's own switch, and a game uses it only to leave things out (a store, a link, playing with people online). Easier play is Easy, above, a choice on the title.
 
 Pick the quality tier from these, and never from the device name alone. `--device` prints the object, which is useful in tests. To test the R36S profile on the build computer, use `ULTRA_NOWIFI=1 node ultra-run.mjs <game> --offscreen --size=640x480 --hz=59 --device`. The measured differences are in `compat/R36S-VS-ULTRA.md`.
 

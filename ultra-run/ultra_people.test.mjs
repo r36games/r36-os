@@ -1,6 +1,6 @@
 // Checked-against: ultra_people.mjs (makePeople: hello, list, playWith, sendHosted, invites, join), ultra-run.mjs (_netstart.json,
 // _hosted.json). Two consoles on 127.0.0.1 with their own ports; temp folders only. 18 Dec 2026.   node --test ultra-run/ultra_people.test.mjs
-import test from 'node:test';
+import './own_tmp.mjs'; import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import {makePeople, shownName} from './ultra_people.mjs';
@@ -12,7 +12,7 @@ test('Play with: nearby people show first; pressing one hosts; the invite reache
   const A = makePeople({state: sa, device: () => 'dev-a', name: () => 'Sam Ultra', port: p1, peerPort: p2, every: 100, addrs: () => ['127.0.0.1']}).start();
   const B = makePeople({state: sb, device: () => 'dev-b', name: () => 'Sam R36S', port: p2, peerPort: p1, every: 100, addrs: () => ['127.0.0.1']}).start();
   fs.writeFileSync(path.join(sa, '_people.json'), JSON.stringify({people: [{device: 'dev-c', name: 'Kit (online)', at: 1}]}));
-  await sleep(400);
+  await sleep(400); assert.equal(A.list().filter(p => p.nearby).length, 0, 'nobody calls out by itself'); await A.look(); assert.equal(B.list().filter(p => p.nearby).length, 1, 'the one who is asked knows who asked');
   assert.deepEqual(A.list().map(p => [p.name, p.nearby]), [['Sam R36S', true], ['Kit (online)', false]], 'nearby first, then remembered');
   const r = A.playWith('blackline', 'dev-b'); assert.deepEqual(r, {ok: true, host: true, where: 'lan', direct: false});
   const ns = JSON.parse(fs.readFileSync(path.join(sa, '_netstart.json'), 'utf8')); assert.equal(ns.role, 'host'); assert.equal(ns.to, 'dev-b');
@@ -43,25 +43,31 @@ test('on the cable: Play with hosts the direct room; Share tells the other conso
   const iv = B.invites()[0]; assert.deepEqual([iv.kind, iv.game, iv.addr, iv.name], ['share', 'blackline', '127.0.0.1', 'Sam Ultra']);
   fs.unlinkSync(fa); assert.equal(A.share('blackline').ok, false, 'no cable, no share'); A.stop(); B.stop(); });
 
-test('a kid profile: Play with is nearby only, no online invite; Settings > People lists who was played with and Remove forgets one', async () => {
+test('Kids is on: Play with is the console at the end of the cable and nobody else, near or online; People lists who was played with and Remove forgets one', async () => {
   const s = tmp(), posts = []; let kid = true; fs.writeFileSync(path.join(s, '_people.json'), JSON.stringify({people: [{device: 'dev-c', name: 'Kit', at: 1}, {device: 'dev-d', name: 'Sam', at: 2}]}));
-  const A = makePeople({state: s, device: () => 'dev-a', name: () => 'Jo', nearbyOnly: () => kid, site: async (p, i) => { posts.push(p); return {status: 200}; }});
+  const A = makePeople({state: s, device: () => 'dev-a', name: () => 'Jo', cableOnly: () => kid, site: async (p, i) => { posts.push(p); return {status: 200}; }});
   assert.deepEqual(A.playable(), [], 'nobody nearby: nobody to play with online');
-  assert.deepEqual(A.playWith('blackline', 'dev-c'), {ok: false, error: 'nearby only'});
+  assert.deepEqual(A.playWith('blackline', 'dev-c'), {ok: false, error: 'kid', why: 'kid'});
   fs.writeFileSync(path.join(s, '_hosted.json'), JSON.stringify({code: 'Z9', game: 'blackline', to: 'dev-c', at: Date.now()})); await A.sendHosted(); assert.deepEqual(posts, [], 'no invite through the account');
   assert.deepEqual(A.played().map(p => p.name), ['Kit', 'Sam']);
   assert.equal(A.forget('dev-c'), true); assert.deepEqual(A.played().map(p => p.name), ['Sam']);
   kid = false; assert.equal(A.playable().length, 1, 'a grown-up sees the remembered people'); assert.equal(A.playWith('blackline', 'dev-d').where, 'online'); });
 
-test('Settings > People: the list with Remove on each, nothing to add; a kid profile is told a parent can see it', async () => {
+test('Settings > People: the list with Remove on each, nothing to add', async () => {
   const here = tmp(), st = path.join(here, 'state'); fs.mkdirSync(st); process.env.ULTRA_PROFILES = path.join(st, 'profiles.json');
   fs.writeFileSync(path.join(st, '_people.json'), JSON.stringify({people: [{device: 'dev-c', name: 'Kit', at: 1}]}));
   const toasts = [], k = {HERE: here, info: (l, v) => ({info: l}), action: (l, fn) => ({act: l, fn}), sub: (l, page, val) => ({sub: l, val: val()}), toast: x => toasts.push(x), draw: () => {}};
-  const {sections} = await import('./settings/account.mjs'), P = await import('./settings/profiles.mjs');
+  const {sections} = await import('./settings/account.mjs');
   const people = sections(k).find(x => x.id === 'people'); assert.equal(people.row().val, '1');
   let rows = people.page().rows(); assert.deepEqual(rows.map(r => r.act || r.info), ['Remove Kit'], 'a grown-up: the list, no parent line, no Add');
-  P.fromLink(st, {profile: 'kid', kid: 'kid-1'}, path.join(st, '_account.json'));
-  rows = people.page().rows(); assert.deepEqual(rows.map(r => r.act || r.info), ['A parent can see this list', 'Remove Kit']);
-  rows[1].fn(); assert.deepEqual(toasts, ['Removed']); assert.deepEqual(people.page().rows().map(r => r.act || r.info), ['A parent can see this list', 'Nobody yet. People you play with show here']);
+  rows[0].fn(); assert.deepEqual(toasts, ['Removed']); assert.deepEqual(people.page().rows().map(r => r.act || r.info), ['Nobody yet. People you play with show here']);
   delete process.env.ULTRA_PROFILES; });
+test('Kids is on, two consoles: with no cable neither hears the other, and an ask from the Wi-Fi does not show; with the cable in they play', async () => {
+  const sa = tmp(), sb = tmp(), fa = path.join(tmp(), 'cable'), p1 = 48620, mk = (s, id, a, b) => makePeople({state: s, device: () => id, name: () => id, port: a, peerPort: b, every: 60, addrs: () => ['127.0.0.1'], cableOnly: () => true, cableFlag: fa}).start(), A = mk(sa, 'dev-a', p1, p1 + 1), B = mk(sb, 'dev-b', p1 + 1, p1); await sleep(300);
+  assert.deepEqual([A.playable(), B.playable()], [[], []]); assert.equal(A.playWith('g', 'dev-b').why, 'kid'); fs.writeFileSync(path.join(sb, '_invites.json'), JSON.stringify({invites: [{id: '1', game: 'g', code: 'ABCD', name: 'X', addr: '192.168.50.9', at: Date.now()}, {id: '2', kind: 'share', kids: true, game: 'g', name: 'X', addr: '127.0.0.1', at: Date.now()}]})); assert.deepEqual(B.invites(), []);
+  fs.writeFileSync(fa, 'up'); await sleep(300); await A.look(); assert.deepEqual(A.playable().map(p => p.device), ['dev-b']); const r = A.playWith('g', 'dev-b'); assert.equal(r.ok, true); assert.equal(r.where, 'lan'); assert.deepEqual(B.invites().map(x => x.kind || x.game), ['share'], 'a game shared over the cable, not the Wi-Fi\'s ask'); A.stop(); B.stop(); });
+test('Kids is on: a game shared over the cable is offered when the console that shares it says it is for children, and not otherwise', async () => { const p1 = 48660, sa = tmp(), sb = tmp(), fa = path.join(tmp(), 'cable'); fs.writeFileSync(fa, 'host'); let kid = true;
+  const A = makePeople({state: sa, device: () => 'dev-a', name: () => 'A', port: p1, peerPort: p1 + 1, every: 100, addrs: () => ['127.0.0.1'], cableFlag: fa, cableAddrs: () => ['127.0.0.1', '127.0.0.1'], forKids: g => { if (g === 'broken') throw new Error('no file'); return g === 'farm'; }}).start(), B = makePeople({state: sb, device: () => 'dev-b', name: () => 'B', port: p1 + 1, peerPort: p1, every: 100, addrs: () => ['127.0.0.1'], cableFlag: fa, cableOnly: () => kid}).start(); await sleep(200);
+  for (const g of ['farm', 'club', 'broken']) A.share(g); await sleep(250); assert.deepEqual(B.invites().map(x => [x.game, x.kids]), [['farm', true]]); kid = false; assert.deepEqual(B.invites().map(x => x.game).sort(), ['broken', 'club', 'farm'], 'without Kids all of them'); kid = true;
+  fs.writeFileSync(path.join(sb, '_invites.json'), JSON.stringify({invites: [{kind: 'share', game: 'old', name: 'A', addr: '127.0.0.1', at: Date.now()}, {kind: 'share', game: 'odd', kids: 'yes', name: 'A', addr: '127.0.0.1', at: Date.now()}]})); assert.deepEqual(B.invites(), [], 'a console from before does not say: not shown'); A.stop(); B.stop(); });
 test('two consoles nobody named can be told apart', () => { assert.equal(shownName('R36 Ultra', 'r36games-3f9a'), 'R36 Ultra 3F9A'); assert.equal(shownName('R36 Ultra', 'r36games-0b1c'), 'R36 Ultra 0B1C'); assert.equal(shownName('', 'r36games'), 'R36 console'); assert.equal(shownName('R36 Ultra', 'kitchen'), 'R36 Ultra'); });

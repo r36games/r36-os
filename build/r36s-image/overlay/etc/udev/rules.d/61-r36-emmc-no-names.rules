@@ -1,0 +1,4 @@
+# Checked-against: 60-persistent-storage.rules (gives every drive its names under /dev/disk), 10-r36-emmc-readonly.rules, fstab, slot.sh, saves-join.sh, firstboot.sh (all of them find a drive by PARTUUID 52365301-0N), udev(7): SYMLINK= with "=" takes the names given so far away. 25 Dec 2026, 0.3.14
+# THE BUILT-IN STORAGE HAS NO NAME ANYBODY COULD FIND IT BY. With our own system in it, it carries the very numbers of the card. An Ultra started from a card (25 Dec): the first start asked for the games drive by its number, most
+# likely got the built-in one, found no room behind it and noted "done", so the card's games drive stayed at 1 GB. Its device itself stays: only panel_match.py reads it, by /dev/mmcblkN
+SUBSYSTEM=="block", KERNEL=="mmcblk*", ATTRS{type}=="MMC", ACTION=="add|change", SYMLINK="", OPTIONS+="link_priority=-1000"

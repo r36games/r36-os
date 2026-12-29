@@ -12,9 +12,11 @@
 //   ultraNet.ready(v)  ultraNet.launch(game, query) (host: every console starts the game)  ultraNet.leave()
 // "Unreliable" messages are dropped, not queued, when the link is backed up (more than 2 KB waiting): the newest state wins.
 // Everything travels over one TCP WebSocket with no delay on small writes, so nothing arrives out of order.
+import {setTimeout, clearTimeout, setInterval, setImmediate} from './ultra_realtime.mjs';
 import {oneTile, notes} from './ultra_onetile.mjs';
 import {title} from './kit/shell/names.mjs';
-import {roomsShut, askGrownup} from './ultra_kidnet.mjs';
+import {roomsShut, askGrownup, guardRooms, roomFor, kidsHere, cableIn, cableIp} from './ultra_kidnet.mjs';
+import {forKids} from './settings/profiles.mjs';
 import net from 'node:net';
 import http from 'node:http';
 import https from 'node:https';
@@ -50,14 +52,14 @@ function connectWs(url, {timeout = 4000} = {}) {
     sock.on('data', d => { buf = buf.length ? Buffer.concat([buf, d]) : d;
       if (!up) { const i = buf.indexOf('\r\n\r\n'); if (i < 0) return; const head = buf.subarray(0, i).toString();
         if (!/^HTTP\/1\.1 101/.test(head)) { clearTimeout(to); sock.destroy(); reject(new Error('refused')); return; }
-        up = true; ws.open = true; buf = buf.subarray(i + 4); clearTimeout(to); resolve(ws); setImmediate(pump); return; }   // (frames that came with the answer wait until the caller has its handler on)
+        up = true; ws.open = true; ws.line = globalThis.__ultraNetLine ? globalThis.__ultraNetLine.open(url) : null; buf = buf.subarray(i + 4); clearTimeout(to); resolve(ws); setImmediate(pump); return; }   // (frames that came with the answer wait until the caller has its handler on)
       pump(); });
     const pump = () => { while (buf.length >= 2) { const op = buf[0] & 15; let n = buf[1] & 127, o = 2;
         if (n === 126) { if (buf.length < 4) return; n = buf.readUInt16BE(2); o = 4; } else if (n === 127) { sock.destroy(); return; }
         if (buf.length < o + n) return; const data = Buffer.from(buf.subarray(o, o + n)); buf = buf.subarray(o + n);
         if (op === 8) { ws.close(); return; } if (op === 9) { ws.send(10, data); continue; }
         if ((op === 1 || op === 2) && ws.onmessage) ws.onmessage(data, op === 1); } };
-    let gone = false; const end = () => { if (gone) return; gone = true; clearTimeout(to); ws.open = false; if (!up) reject(new Error('could not connect')); else if (ws.onclose) ws.onclose(); };
+    let gone = false; const end = () => { if (gone) return; gone = true; clearTimeout(to); ws.open = false; if (ws.line) ws.line(); if (!up) reject(new Error('could not connect')); else if (ws.onclose) ws.onclose(); };
     sock.on('close', end); sock.on('error', end);
   });
 }
@@ -74,16 +76,22 @@ export function releaseVersion(here) {
 }
 const lanIp = () => { for (const [n, list] of Object.entries(networkInterfaces())) for (const a of list) if (a.family === 'IPv4' && !a.internal && !/^(docker|br-|tailscale|veth)/.test(n)) return a.address; return ''; };
 
+// THE ONE SWITCH for playing nearby with no router (29 Dec 2026). Off until the run between two real consoles has passed (open, find, join, play, leave, the home Wi-Fi back): then this word becomes true and nothing else changes. Even then it is offered only
+// where the radio itself says it can make a network (nearby.sh able). Off, no word of it is on any screen and nothing here touches the Wi-Fi. For that run: /run/r36-nearby-try, gone with the next start; ULTRA_NEARBY_PLAY=1 in tests.
+// The play cable and games on the same Wi-Fi do not use it
+const NEARBY_PLAY = false, nearbyWanted = () => NEARBY_PLAY || process.env.ULTRA_NEARBY_PLAY === '1' || existsSync('/run/r36-nearby-try');
 // Nearby play (net/nearby.sh): a console that starts a nearby game is 192.168.77.1 on its own small Wi-Fi network and runs the
 // room server; on that network every console, the starter too, finds rooms and the relay there, so games need no change.
 const NEARBY = '192.168.77.1', NEARBY_SH = process.env.ULTRA_NEARBY_SH || new URL('./net/nearby.sh', import.meta.url).pathname;   // (tests: a stand-in script)
 const onNearby = () => process.env.ULTRA_NEARBY === '1' || lanIp().startsWith('192.168.77.');   // (ULTRA_NEARBY=1 stands in for the network in tests, as ULTRA_CABLE_IP does for the cable)
-const sh = (...a) => new Promise((res, rej) => execFile(NEARBY_SH, a, {timeout: 30000}, (e, out) => e ? rej(new Error('nearby')) : res(String(out).trim())));
+// (through sh: the files of a card are not marked to be run. What went wrong is one line of the log, a script that is not there too)
+const sh = (...a) => new Promise((res, rej) => execFile('sh', [NEARBY_SH, ...a], {timeout: 30000}, (e, out, err) => { if (!e) return res(String(out).trim()); console.log('[ultra-net] nearby ' + a[0] + ': ' + (String(err || '').trim().split('\n').pop() || e.message).slice(0, 160)); rej(new Error('nearby')); }));
+let ABLE = false, asked = null; const nearbyCan = () => !nearbyWanted() ? Promise.resolve(false) : (asked ||= sh('able').then(() => (ABLE = true), () => false)), nearbyAble = () => { nearbyCan(); return ABLE && nearbyWanted(); };   // (the radio is asked once)
 // Cable play (usb-drive.sh in the image): two consoles joined by a USB-C cable are 10.77.0.1 (the one where the player chose Play
 // over cable; it runs the room server) and 10.77.0.2. On the cable both find rooms and the relay at 10.77.0.1, as nearby play does
 // on its own Wi-Fi, so games need no change. It works on a console with no Wi-Fi too (the R36S). ULTRA_CABLE_IP stands in for the link.
-export const CABLE = '10.77.0.1';
-export const cableIp = () => { if (process.env.ULTRA_CABLE_IP) return process.env.ULTRA_CABLE_IP; for (const l of Object.values(networkInterfaces())) for (const a of l || []) if (a.family === 'IPv4' && a.address.startsWith('10.77.0.')) return a.address; return ''; };
+export const CABLE = process.env.ULTRA_CABLE_HOST || '10.77.0.1';   // (the end that serves the rooms; ULTRA_CABLE_HOST stands in for it in tests)
+export {cableIp};
 
 export function mountNet(host) {
   const {G, log} = host, HERE = host.HERE, STATE = process.env.ULTRA_STATE_ROOT || path.join(HERE, 'state'), SESSION = path.join(STATE, 'net-session.json');
@@ -109,9 +117,9 @@ export function mountNet(host) {
     for (const p of r.players) { const b = before.get(p.seat); if (!b || (!b.on && p.on)) { if (p.seat !== seat) emit('join', p); } before.delete(p.seat); }
     for (const p of before.values()) emit('leave', p);
     emit('room', r); };
-  const ask = () => askGrownup(host, G);   // (kid mode with no parent's yes: no room is opened or joined, by any way below)
-  const open = async (u, q) => { ask();
-    const s = await connectWs(u + (u.endsWith('/') ? '' : '/') + 'ws?' + new URLSearchParams(q));
+  const ask = (cable = false) => askGrownup(host, G, cable);   // (Kids on: no room is opened or joined by any way below, but at the cable: ultra_kidnet.mjs)
+  const open = async (u, q) => { const to = roomFor(host, u + (u.endsWith('/') ? '' : '/') + 'ws?' + new URLSearchParams(q)); if (!to) ask();
+    const s = await connectWs(to);
     return new Promise((res, rej) => { let done = false;
       s.onmessage = (d, isText) => { if (isText) { let m; try { m = JSON.parse(d.toString('utf8')); } catch { return; }
           if (!done && (m.t === 'welcome' || m.t === 'error')) { done = true; if (m.t === 'error') { rej(new Error(m.why)); s.close(); return; } ws = s; url = u; onText(m); res(); return; }
@@ -127,11 +135,13 @@ export function mountNet(host) {
   pingT = setInterval(() => { if (ws) ws.text(JSON.stringify({t: 'ping', c: Date.now(), rtt: Math.round(pingMs)})); }, 1000); pingT.unref();
 
   const startLan = async restore => {
-    if (!lanServer) { lanServer = startRoomServer({port: LAN_PORT, bind: ['0.0.0.0'], lan: true, log: (...a) => V(...a), restore}); await lanServer.ready; }
+    // (with a console at the end of the cable the rooms here are the cable's alone: a child may be at either end, and nobody on a Wi-Fi may come in. A server from before the cable went in, with nobody in a room, is made again)
+    const cable = cableIn(); if (lanServer && lanServer.cable !== cable && !(room && ws)) { lanServer.close(); lanServer = null; await new Promise(r => setTimeout(r, 50)); }
+    if (!lanServer) { lanServer = startRoomServer({port: LAN_PORT, bind: cable ? ['127.0.0.1', cableIp()].filter((a, i, l) => l.indexOf(a) === i) : ['0.0.0.0'], cable, lan: true, log: (...a) => V(...a), restore}); await lanServer.ready; }
     // a phone on the nearby Wi-Fi or a cable has no internet: this console serves the games that play together, the same web
     // games, at http://<this console>:8080/<game>/ while the room server runs here (ultra_net_server.mjs serveFiles; tests may
     // listen elsewhere with ULTRA_NET_WEB_PORT behind a stand-in network, the address shown stays :8080)
-    if ((onNearby() || cableIp() === CABLE) && !lanServer.files) await lanServer.serveFiles({port: +process.env.ULTRA_NET_WEB_PORT || WEB_PORT, list: () => api.games(), dirOf: id => gameDir(id)}).catch(e => log('net: files', e.message)); };
+    if ((onNearby() || cableIp() === CABLE) && !lanServer.files && !kidsHere(host)) await lanServer.serveFiles({port: +process.env.ULTRA_NET_WEB_PORT || WEB_PORT, list: () => api.games(), dirOf: id => gameDir(id)}).catch(e => log('net: files', e.message)); };
   const gameDir = id => { const g = api.games().find(x => x.id === id); if (!g) return null;
     for (const d of [path.join(host.SITE, id), path.join(HERE, 'games', id)]) if (existsSync(path.join(d, 'index.html'))) return d; return null; };
   // what a phone needs, drawn by the lobby: the network, its password and the page, each as a QR code (WIFI: joins the network)
@@ -140,7 +150,7 @@ export function mountNet(host) {
 
   const api = {
     get version() { return VERSION; }, get available() { return available(); }, get name() { return myName(); },
-    get inRoom() { return !!room && !!ws; }, get shut() { return roomsShut(host); }, get room() { return room; }, get seat() { return seat; }, get isHost() { return seat === 0; },
+    get inRoom() { return !!room && !!ws; }, get shut() { return roomsShut(host); }, /** Kids is on: only the console at the other end of the cable */ get kids() { return kidsHere(host); }, get room() { return room; }, get seat() { return seat; }, get isHost() { return seat === 0; },
     get players() { return room ? room.players : []; }, get ping() { return Math.round(pingMs); }, get where() { return where; },
     now: () => Date.now() + clockOff,
     stats: () => { const s = (Date.now() - stats.t0) / 1000; return {...stats, secs: s, upBps: Math.round(stats.up / s), downBps: Math.round(stats.down / s)}; },
@@ -148,8 +158,8 @@ export function mountNet(host) {
     on(ev, fn) { (subs[ev] = subs[ev] || []).push(fn); return () => { subs[ev] = subs[ev].filter(f => f !== fn); }; },
     async list({timeout = 1200} = {}) { if (roomsShut(host)) return [];
       if (cableIp() === CABLE) await startLan(null);   // (the cable's host console is the room server for both)
-      const out = [], seen = new Set(), one = onNearby() || !!cableIp();   // (nearby and cable: the lan and relay doors are the same room server, list a room once)
-      const add = (r, w, u) => { const k = (one ? '' : w) + r.code; if (seen.has(k)) return; seen.add(k); out.push({...r, where: w, url: u, ok: r.ver === VERSION, why: r.ver === VERSION ? '' : 'update', players: r.players.length, who: r.players.filter(p => p.on !== false).map(p => p.name)}); };
+      const kids = kidsHere(host), out = [], seen = new Set(), one = onNearby() || !!cableIp();   // (nearby and cable: the lan and relay doors are the same room server, list a room once)
+      const add = (r, w, u) => { if (kids && !(r.cable && /^ws:\/\/10\.77\.0\.|^ws:\/\/127\./.test(u))) return; const k = (one ? '' : w) + r.code; if (seen.has(k)) return; seen.add(k); out.push({...r, where: w, url: u, ok: r.ver === VERSION, why: r.ver === VERSION ? '' : 'update', players: r.players.length, who: r.players.filter(p => p.on !== false).map(p => p.name)}); };
       const lan = new Promise(res => { let s; try { s = dgram.createSocket({type: 'udp4', reuseAddr: true}); } catch { return res(); }
         s.on('message', (b, from) => { try { const r = JSON.parse(b.toString()); if (r.u === 'ultra-net') add(r, 'lan', 'ws://' + from.address + ':' + r.port); } catch {} });
         s.on('error', () => { try { s.close(); } catch {} res(); }); s.bind(LAN_BEACON_PORT, () => setTimeout(() => { try { s.close(); } catch {} res(); }, timeout)); });
@@ -164,29 +174,30 @@ export function mountNet(host) {
       for (const g of names) { if (/[^\w.-]/.test(g)) continue;
         for (const d of [path.join(host.SITE, g), path.join(HERE, 'games', g)]) { let c; try { c = JSON.parse(readFileSync(path.join(d, 'ultra-game.json'), 'utf8')); } catch { continue; }
           if (c.multiplayer && c.menu !== false) out.push({id: g, name: c.name || g.toUpperCase(), color: c.color || '', tagline: c.tagline || '', multiplayer: c.multiplayer}); break; } }
-      const state = process.env.ULTRA_STATE_ROOT || path.join(HERE, 'state'); return oneTile(out, cfgOf, notes(state)).map(g => ({...g, room: g.builtin || g.id, name: title(g.name)})).sort((a, b) => a.name < b.name ? -1 : 1); },
+      const state = process.env.ULTRA_STATE_ROOT || path.join(HERE, 'state'); if (kidsHere(host)) out = out.filter(g => forKids(cfgOf(g.id), path.join(host.SITE, g.id)));   // (the games the menu shows)
+      return oneTile(out, cfgOf, notes(state)).map(g => ({...g, room: g.builtin || g.id, name: title(g.name)})).sort((a, b) => a.name < b.name ? -1 : 1); },
     /** a game that has servers of its own: it starts and goes onto the one the query names */
     play(game, query = '') { ask(); if (ws) api.leave(); log('net: starting', game, query); host.launchGame(game, query); },
     // nearby play: start() makes this console the network others join (returns {name, code}); scan() lists R36-* networks;
     // join(name, code) joins one; stop() goes back to normal Wi-Fi. On the network, list/host/join work as on any Wi-Fi.
     nearby: {
-      get on() { return onNearby(); },
-      async start() { ask(); const [name, code, pass] = (await sh('start')).split(' '); await startLan(null);
+      get on() { return onNearby(); }, /** may it be offered here: the switch, and what the radio says */ get able() { return nearbyAble(); },
+      async start() { ask(); if (!await nearbyCan()) throw new Error('nearby'); const [name, code, pass] = (await sh('start')).split(' '); await startLan(null);
         return {name, code, pass, wifiQr: qr('WIFI:T:WPA;S:' + name + ';P:' + pass + ';;'), ...phone()}; },
       async stop() { api.leave(); if (lanServer) lanServer.stopFiles(); await sh('stop'); },
       // the page and its QR for one game while this console runs the room server on a nearby network or a cable (else null)
       phone(game) { return lanServer && lanServer.files ? phone(game) : null; },
-      async scan() { return (await sh('scan')).split('\n').filter(n => /^R36-[A-Z]+$/.test(n)); },
-      async join(name, code) { ask(); if (!/^R36-[A-Z]+$/.test(name) || !/^\d{4}$/.test(String(code))) throw new Error('bad'); await sh('join', name, String(code));
-        for (let i = 0; i < 40 && !onNearby(); i++) await new Promise(r => setTimeout(r, 250)); if (!onNearby()) throw new Error('nearby'); } },
+      async scan() { if (!await nearbyCan()) return []; return (await sh('scan')).split('\n').filter(n => /^R36-[A-Z]+$/.test(n)); },
+      async join(name, code) { ask(); if (!await nearbyCan()) throw new Error('nearby'); if (!/^R36-[A-Z]+$/.test(name) || !/^\d{4}$/.test(String(code))) throw new Error('bad'); await sh('join', name, String(code));
+        for (let i = 0; i < 40 && !onNearby(); i++) await new Promise(r => setTimeout(r, 250)); if (!onNearby()) { await sh('stop').catch(() => {}); throw new Error('nearby'); } } },   // (no address: back to the home Wi-Fi, never left between two)
     async relayUp() { for (const u of relays()) { const j = await getJson(u.replace(/^ws/, 'http').replace(/\/$/, '') + '/health', 1500); if (j && j.ok) return u; } return ''; },
-    async host({game, maxPlayers = 4, name, mode = '', where: w = 'lan'} = {}) { ask();
+    async host({game, maxPlayers = 4, name, mode = '', where: w = 'lan'} = {}) { ask(true); if (kidsHere(host)) w = cableIp() === CABLE ? 'lan' : 'online';   /* (both are the cable: this console's own server, or the one at the other end) */
       if (ws) api.leave(); wanted = true; where = w; if (cableIp() === CABLE) await startLan(null);
       const q = {op: 'host', game: (api.games().find(g => g.id === game) || {}).room || game, ver: VERSION, name: name || myName(), max: maxPlayers, mode};
       if (w === 'online') { const u = await api.relayUp(); if (!u) throw new Error('relay'); await open(u, q); }
       else { await startLan(null); await open('ws://127.0.0.1:' + LAN_PORT, q); }
       return room; },
-    async join(target) { ask();
+    async join(target) { ask(true);
       if (ws) api.leave(); wanted = true;
       let e = typeof target === 'object' ? target : null;
       if (!e) { const code = String(target).toUpperCase(); e = (await api.list()).find(r => r.code === code);

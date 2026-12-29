@@ -12,9 +12,13 @@ import {execFile} from 'node:child_process';
 import {networkInterfaces} from './ultra_netcards.mjs';
 const PROGRESS = /^(AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE|COMPLETED)$/;
 export const barsOf = q => q >= 75 ? 4 : q >= 50 ? 3 : q >= 25 ? 2 : 1;
+// WHICH RADIO (27 Dec 2026): a console can have two, its own and a Wi-Fi stick, and the first one in the list said "No Wi-Fi" while the stick was connected. Any radio that is up counts: up with an address, else up, else the first. '' when there is none
+export function pickRadio({net = '/sys/class/net', ipOf = n => (networkInterfaces()[n] || []).some(a => a.family === 'IPv4' && !a.internal)} = {}) {
+  let l = []; try { l = readdirSync(net).filter(d => existsSync(net + '/' + d + '/wireless')); } catch {} if (l.length < 2) return l[0] || '';
+  const up = l.filter(n => { try { return readFileSync(net + '/' + n + '/operstate', 'utf8').trim() === 'up'; } catch { return false; } }); return up.find(ipOf) || up[0] || l[0]; }
 // one look at the radio: {radio: false} | {radio, off, up, ip, q, wpa} (wpa: the wpa_state, '' when wpa_cli has no answer)
 export function readWifi({net = '/sys/class/net', wireless = '/proc/net/wireless', wpaCli = 'wpa_cli', ipOf = n => (networkInterfaces()[n] || []).some(a => a.family === 'IPv4' && !a.internal)} = {}, done) {
-  let n; try { n = readdirSync(net).find(d => existsSync(net + '/' + d + '/wireless')); } catch {} if (!n) return done({radio: false});
+  const n = pickRadio({net, ipOf}); if (!n) return done({radio: false});
   const rd = f => { try { return readFileSync(f, 'utf8').trim(); } catch { return ''; } };
   let off = false; try { const p = net + '/' + n + '/phy80211'; for (const d of readdirSync(p)) if (d.startsWith('rfkill') && rd(p + '/' + d + '/soft') === '1') off = true; } catch {}
   const up = rd(net + '/' + n + '/operstate') === 'up', ip = up && ipOf(n), m = new RegExp('^\\s*' + n + ':\\s+\\S+\\s+(\\d+)', 'm').exec(rd(wireless)), q = m ? Math.min(100, Math.round(+m[1] * 100 / 70)) : 0;

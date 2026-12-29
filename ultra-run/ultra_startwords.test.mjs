@@ -1,0 +1,4 @@
+// Checked-against: ultra_startwords.mjs. 26 Dec 2026.   node --test ultra_startwords.test.mjs
+import {test} from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import {startWords} from './ultra_startwords.mjs';
+test('the game\'s own start words stay when a test asks for others; the same word asked for wins', () => { assert.equal(startWords('fps=30&res=1', 'qa&uqa=1&bot=pilot'), 'fps=30&res=1&qa&uqa=1&bot=pilot'); assert.equal(startWords('fps=30&res=1', 'fps=60&cam=4'), 'res=1&fps=60&cam=4'); assert.equal(startWords('res=1', undefined), 'res=1'); assert.equal(startWords('', '?a=1'), 'a=1'); assert.equal(startWords(null, null), ''); assert.equal(startWords('res=1', 'result=2'), 'res=1&result=2'); });
+test('the runtime starts a game with them', () => assert.match(fs.readFileSync(path.join(import.meta.dirname, 'ultra-run.mjs'), 'utf8'), /const QUERY = '\?' \+ startWords\(cfg\.query, ARG\.query\)/));

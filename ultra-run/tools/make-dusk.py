@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Checked-against: kit/shell/one-look.mjs SKY (dusk.webp for a square screen, dusk-wide.webp for 4:3; the side menu covers the left part). 25 Dec 2026.
+# Checked-against: kit/shell/one-look.mjs SKY (dusk.webp for a square screen, dusk-wide.webp for 4:3, dusk-16x9.webp for a television; the side menu covers the left part). 25 Dec 2026.
 # DRAWS THE MENU'S SUNSET from nothing: a striped sun, clouds, hills, a town by a lake and pines. No picture is read, so it is ours whole.
 #   python3 tools/make-dusk.py [OUT_DIR]      needs Pillow and numpy. The same picture every time
 import os, sys, numpy as np
@@ -52,4 +52,4 @@ def draw(W, H, side, name):
     for fx, tall in ((.945, .37), (.865, .27), (.995, .30), (.80, .16), (.755, .11), (.70, .07), (.03, .10), (.075, .07), (.22, .05)): i = min(w - 1, int(fx * w)); pine(i, e[i] + 3 * S, tall * h)
     b = np.asarray(im.resize((W, H), Image.LANCZOS)).astype(float); y = np.arange(H) / H; g = np.clip((y - .74) / .2, 0, 1)[:, None, None]; b = b * (1 - g) + rgb('1a0f38') * g
     b *= (.68 * (1 - .5 * np.clip((.21 - y) / .13, 0, 1)))[:, None, None]; Image.fromarray(b.clip(0, 255).astype('uint8')).save(os.path.join(OUT, name), 'WEBP', quality=88, method=6); print(name, W, H)
-draw(720, 720, 207, 'dusk.webp'); draw(640, 480, 190, 'dusk-wide.webp')
+draw(720, 720, 207, 'dusk.webp'); draw(640, 480, 190, 'dusk-wide.webp'); draw(1920, 1080, 310, 'dusk-16x9.webp')

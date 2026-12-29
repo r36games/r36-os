@@ -114,7 +114,7 @@ export function createUI({canvas, width, height, font = '"DejaVu Sans", Verdana,
         x.font = px(sizeMm, 500); const words = lines[at].slice(0, Math.floor(shown)).split(' '); let line = '', ly = ry + pad + sizeMm * mm * 1.9
         for (const w of words) { const tryL = line ? line + ' ' + w : w; if (x.measureText(tryL).width > rw - 2 * pad && line) { text(line, rx + pad, ly, sizeMm, '#f3f1ec'); ly += sizeMm * mm * 1.35; line = w } else line = tryL }
         if (line) text(line, rx + pad, ly, sizeMm, '#f3f1ec')
-        if (shown >= lines[at].length) text('A  >', rx + rw - pad, ry + rh - pad, UI_BUDGET.minTextMm + 0.2, '#c9d2e0', 'right')
+        if (shown >= lines[at].length) text(((globalThis.__r36hand || {}).face || String)('A') + '  >', rx + rw - pad, ry + rh - pad, UI_BUDGET.minTextMm + 0.2, '#c9d2e0', 'right')
       })
       wd.area = [3, -3, 0, 30]; wd.dlg = true
       return {

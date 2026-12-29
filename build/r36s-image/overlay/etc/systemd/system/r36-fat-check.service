@@ -1,0 +1,12 @@
+# Checked-against: fat-check.sh, assemble.sh (fstab), r36-setup.service and r36-bring.service (both After=local-fs.target). 25 Dec 2026.
+# Pulled in by the two mounts themselves (boot-firmware.mount.d, games.mount.d), so it needs no enabling. It never fails, and its own limit is 60 s; this one is for a card that answers nothing at all
+[Unit]
+Description=R36: BOOT and the games drive are checked when they were not closed
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=boot-firmware.mount games.mount
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=75
+ExecStart=/bin/bash /usr/local/lib/r36/fat-check.sh start

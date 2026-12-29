@@ -3,14 +3,14 @@
 //   node --test home_fast_start.test.mjs
 // A launcher that never answers /menu (stalled): the home with a kept list is up anyway, and asks /menu all the same; with no kept
 // list (?nocache=1, a new card) the home waits for /menu, as it always has. A launcher that answers fills the kept list first.
-import {test} from 'node:test';
+import './own_tmp.mjs'; import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {mkdtempSync, writeFileSync, readFileSync, existsSync} from 'node:fs';
 import path from 'node:path'; import os from 'node:os'; import http from 'node:http';
 import {spawn} from 'node:child_process';
 const HERE = import.meta.dirname;
-const LIST = {games: [{id: 'duskwing', name: 'DUSKWING', tagline: 'Fly', order: 1}, {id: 'strike', name: 'STRIKE', tagline: 'Bowl', order: 2}], wifi: null, browser: false};
+const LIST = {games: [{id: 'duskwing', name: 'Paper Wing', tagline: 'Fly', order: 1}, {id: 'bumper-park', name: 'Bumper Park', tagline: 'Bump', order: 2}], wifi: null, browser: false};
 // a fake launcher on a free port: answer (the list) or stall (every request held open, never answered); it records what was asked
 function launcher(mode) { const asked = [], held = [];
   const s = http.createServer((q, r) => { asked.push(q.url); if (mode === 'stall') { held.push(r); return; } r.writeHead(200, {'content-type': 'application/json'}); r.end(q.url.startsWith('/menu') ? JSON.stringify(LIST) : '{}'); });
@@ -49,9 +49,8 @@ test('Home tells a drive given to a computer from a missing one, and never takes
   // off a console (no /etc/r36/version) and in a browser (no file system) nothing changes; ?welcome=0 never asks; unreadable mounts count as missing
   assert.equal(build(null).first, true); assert.equal(build({existsSync: () => false, readFileSync() { throw Error('no'); }}).first, true);
   assert.equal(build(fsMod, 'welcome=0').first, false);
-  // a console already in Kid mode is asked nothing, as always; only a card with the mark for a child is, and never while its saves are hidden
-  const marked = {...fsMod, existsSync: p => p === '/etc/r36/first-start-kids' || fsMod.existsSync(p)}, kid = {KID: true, process: {env: {}}};
-  assert.equal(build(fsMod, '', kid).first, false); assert.equal(build(marked, '', kid).first, true); usb = true; assert.equal(build(marked, '', kid).first, true); mounts = 'root / ext4 rw 0 0'; assert.equal(build(marked, '', kid).first, false); usb = false;
+  // Kids on changes nothing here
+  const kid = {KID: true, process: {env: {}}}; assert.equal(build(fsMod, '', kid).first, build(fsMod).first);
   mounts = ''; const n = cards.length; await menu.retryDrive(); assert.equal(cards.at(-1), 'drive'); assert.equal(cards.length, n + 1);
 });
 test('a kept list paints the menu before /menu answers (a stalled launcher); no kept list waits for /menu', {timeout: 120e3}, async () => {
@@ -60,7 +59,8 @@ test('a kept list paints the menu before /menu answers (a stalled launcher); no 
   const a = await launcher('answer'), l1 = await home(st, a.port, 7); a.close();
   const r1 = readyOf(l1); assert.ok(r1, 'first start: ready from /menu\n' + l1.slice(-1500)); assert.doesNotMatch(l1, /the last list/, 'nothing kept yet: the /menu path');
   const ls = JSON.parse(readFileSync(path.join(st, 'home', 'localStorage.json'), 'utf8')), kept = JSON.parse(ls['ultra.menu'] || 'null');
-  assert.deepEqual(kept && kept.games.map(g => g.id), ['duskwing', 'strike'], 'the good /menu answer is kept');
+  assert.deepEqual(kept && kept.games.map(g => g.id), ['duskwing', 'bumper-park'], 'the good /menu answer is kept');
+  kept.games.push({id: 'taken-off', name: 'TAKEN OFF', order: 3}); writeFileSync(path.join(st, 'home', 'localStorage.json'), JSON.stringify({...ls, 'ultra.menu': JSON.stringify(kept)}));   // (a game that was taken off the card since: it is not in the first picture)
   // 2. a launcher that never answers: the menu is up from the kept list, the same games, and it did ask /menu
   const b = await launcher('stall'), l2 = await home(st, b.port, 7); b.close();
   const r2 = readyOf(l2); assert.ok(r2, 'kept list: ready while /menu never answered\n' + l2.slice(-1500)); assert.match(l2, /the last list; asked again now/);

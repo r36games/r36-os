@@ -3,7 +3,7 @@
 // Self-updating games, store-client side, with a local fake store and temp folders (nothing outside os.tmpdir() is touched):
 // the after-quit queue survives a restart; after quit the newer version goes on and the game is relaunched; a bad sha in one
 // file leaves the old version live and it is still relaunched.   node --test ultra-run/ultra_store_client.test.mjs
-import test from 'node:test';
+import './own_tmp.mjs'; import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -4,7 +4,7 @@
 // the tiles and BLACKLINE flickered). Whatever plan runs and whatever setup.sh left, the memory sits at its top on performance, and a
 // later writer that puts dmc_ondemand back is drift, so the plan is written again.
 //   node --test settings/power_dmc.test.mjs
-import test from 'node:test'; import assert from 'node:assert/strict';
+import '../own_tmp.mjs'; import test from 'node:test'; import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, writeFileSync, readFileSync} from 'node:fs'; import {tmpdir} from 'node:os'; import path from 'node:path';
 const F = mkdtempSync(path.join(tmpdir(), 'dmc-')), sys = F + '/sys', P = sys + '/devices/system/cpu/cpufreq/policy0', G = sys + '/class/devfreq/ff400000.gpu', D = sys + '/class/devfreq/dmc';
 for (const d of [P, G, D]) mkdirSync(d, {recursive: true});

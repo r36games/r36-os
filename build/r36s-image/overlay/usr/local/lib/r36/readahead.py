@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Checked-against: readahead.sh (plays the list at power-on), home.sh (runs this once the menu is up), r36-readahead.service.
 # THE MENU'S FILES IN MEMORY BEFORE IT ASKS (18 Dec 2026, boot speed: the menu within 3 s of the loading screen). A cold start of the
-# home menu reads about 65 MB from the card (54 MB of node, 10 MB of skia, linkedom, the runtime): on an arm64 computer (a Pi 5, SD card) home.mjs
+# home menu reads about 65 MB from the card (54 MB of node, 10 MB of skia, linkedom, the runtime): on a Pi 5 (SD card) home.mjs
 # is ready 2.1 s after node starts from a cold page cache and 0.4 s from a warm one. Once the menu is up this records which parts
 # of those files the start read (mincore: the pages in memory) as "path first-page pages" lines; readahead.sh reads exactly those
 # at the next power-on, beside udev and the film, so node finds them in memory. The systemd-readahead method, for our files only.

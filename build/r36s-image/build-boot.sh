@@ -4,12 +4,14 @@
 #
 # build-boot.sh: the R36S card's kernel, device trees, modules and bootloader, from source, in a Debian container.
 #   host (any Linux with docker):  bash build-boot.sh                  everything stays in $HOME/r36s-card-build
+#   CPUS (4), JOBS (4) and MEM_GB (3): the most it may use. Docker refuses more processors than there are, so ../jobs.sh keeps the first two to what this computer has
 # Output: out/Image out/dtb/*.dtb out/modules/ out/uboot.bin out/uboot.bin.uart5 out/mkimage out/SOURCES.txt
 set -euo pipefail
 B=${B:-$HOME/r36s-card-build}; mkdir -p "$B"
 if [ ! -f /.dockerenv ]; then
-  exec docker run --rm --name r36s-card-boot --cpus 4 --cpu-shares 128 --memory 3g --memory-swap 4g -v "$B":/b -v "$(cd "$(dirname "$0")" && pwd)":/t:ro \
-    -e OWNER="$(id -u):$(id -g)" -e JOBS="${JOBS:-4}" -e GPU_OPP="${GPU_OPP:-}" -e HELD="${HELD:-0}" debian:bookworm nice -n 19 bash /t/build-boot.sh
+  H=$(cd "$(dirname "$0")/.." && pwd); CPUS=$(bash "$H/jobs.sh" "${CPUS:-4}"); JOBS=$(bash "$H/jobs.sh" "${JOBS:-4}"); MEM_GB=${MEM_GB:-3}
+  exec docker run --rm --name r36s-card-boot --cpus "$CPUS" --cpu-shares 128 --memory "${MEM_GB}g" --memory-swap "$((MEM_GB + 1))g" -v "$B":/b -v "$(cd "$(dirname "$0")" && pwd)":/t:ro \
+    -e OWNER="$(id -u):$(id -g)" -e JOBS="$JOBS" -e GPU_OPP="${GPU_OPP:-}" -e HELD="${HELD:-0}" debian:bookworm nice -n 19 bash /t/build-boot.sh
 fi
 B=/b; S=$B/src; A=$S/avf/projects/ROCKNIX; D=$A/devices/RK3326; O=$B/out; J=${JOBS:-4}
 trap 'chown -R "$OWNER" $B/out $B/build $B/dl 2>/dev/null || true' EXIT
@@ -59,8 +61,10 @@ c --set-str INITRAMFS_SOURCE "" --set-str DEFAULT_HOSTNAME r36games --set-str LO
   --enable RTL8XXXU_UNTESTED --module RTW88 --module RTW88_USB --module RTW88_8821CU --module RTW88_8822BU --module RTW88_8723DU --module RTW88_8822CU \
   --module MT7601U --module MT76x0U --module MT76x2U --enable SWAP --enable ZRAM --enable EXT4_FS --enable VFAT_FS --enable EXFAT_FS \
   --enable DEVTMPFS_MOUNT --enable IKCONFIG --enable IKCONFIG_PROC --enable PSTORE --enable PSTORE_RAM --enable TMPFS_POSIX_ACL \
-  --disable THERMAL_DEFAULT_GOV_STEP_WISE --enable THERMAL_DEFAULT_GOV_POWER_ALLOCATOR --enable SND_SOC_SIMPLE_AMPLIFIER --enable SND_SIMPLE_CARD --disable DEBUG_INFO --enable DEBUG_INFO_NONE --disable DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT --disable DEBUG_INFO_BTF \
+  --enable SND_SOC_SIMPLE_AMPLIFIER --enable SND_SIMPLE_CARD --disable DEBUG_INFO --enable DEBUG_INFO_NONE --disable DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT --disable DEBUG_INFO_BTF \
   --disable BTRFS_FS --disable XFS_FS --disable NFS_FS --disable CIFS --disable MEDIA_DIGITAL_TV_SUPPORT --disable MEDIA_ANALOG_TV_SUPPORT
+# the other cooling rule belongs to the GPU's heat budget (patch 0001): it goes in with that patch, or not at all
+held linux/0001-px30-gpu-energy-model.patch || c --disable THERMAL_DEFAULT_GOV_STEP_WISE --enable THERMAL_DEFAULT_GOV_POWER_ALLOCATOR
 # (0.3.10) a crash leaves its words behind (crash-dtb.sh, crash-save.py): a processor that stands still in the kernel is found and written down. What to do then is set in /etc/sysctl.d/61-r36-crash.conf
 c --enable DEBUG_KERNEL --enable SOFTLOCKUP_DETECTOR --enable HARDLOCKUP_DETECTOR --enable DETECT_HUNG_TASK --enable PSTORE_CONSOLE
 # the emulator's parts, so the very kernel that ships can be started with no device (../qemu-boot.sh)

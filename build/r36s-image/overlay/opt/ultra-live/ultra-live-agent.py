@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
 # Checked-against: ultra-power.sh sample (battery = first power_supply with capacity, temp = hottest thermal zone, gpu = devfreq
-# *gpu*), ultra-run.mjs 5 s report (now also written to /run/ultra-live.json), state/privacy.json crashes (the opt-in
-# switch on customer consoles), factory/uf_live.py /ingest. 15 Dec 2026.
-"""R36 Games OS live telemetry agent. Every 10 s one sample: heat, CPU/GPU clocks and load, memory, battery % and current,
-charger, foreground game with its fps and frame time (from the runtime's RAM file), top processes, wakeups, crash events.
-Nothing is written to the SD card: samples live in a RAM ring (/run/ultra-live/ring.jsonl, last hour) and go out as one
-POST batch a minute. A test console (/etc/ultra-live.conf mode=test) always streams with its name to its own collector (url= in the conf); a customer
-console streams only with the crash-report switch on, to https://r36sgames.com/api/crash/, anonymous (a hashed id), totals only."""
-import hashlib, json, os, re, socket, time, urllib.request
+# *gpu*), ultra-run.mjs 5 s report (now also written to /run/ultra-live.json), ultra_play.mjs devMode (state/developer.json). 25 Dec 2026.
+"""R36 Games OS measuring agent, for a console in developer mode only (Settings > About). Every 10 s one sample: heat, CPU/GPU clocks
+and load, memory, battery % and current, charger, foreground game with its fps and frame time (from the runtime's RAM file), top
+processes, wakeups, crash events. It sends nothing to anybody and writes nothing to the SD card: the samples of the last hour lie in
+memory (/run/ultra-live/ring.jsonl), where a paired computer reads them over the link. Developer mode off: no samples, no file."""
+import json, os, re, time
 
-S = os.environ.get('ULTRA_SYS', '/sys'); RUN = '/run/ultra-live'; RING = RUN + '/ring.jsonl'; EVERY, SEND, KEEP = 10, 60, 360
+S = os.environ.get('ULTRA_SYS', '/sys'); RUN = '/run/ultra-live'; RING = RUN + '/ring.jsonl'; EVERY, KEEP = 10, 360
 LIVE = '/run/ultra-live.json'
-# the crash-report switch (Settings > About > Send crash reports): privacy.json "crashes" in the runtime's state folder, the one key
-# ultra_play.mjs and ultra_store_client.mjs read too. /opt/r36 on the R36 Games OS card, /opt/ultra-run on the Ultra.
-PRIVACY = [os.environ.get('ULTRA_STATE_ROOT', '') + '/privacy.json', '/opt/r36/state/privacy.json', '/opt/ultra-run/state/privacy.json']
+# developer mode (Settings > About), the one key ultra_play.mjs keeps in the runtime's state folder. /opt/r36 on the R36 Games OS card, /opt/ultra-run on the Ultra.
+DEV = [os.environ.get('ULTRA_STATE_ROOT', '') + '/developer.json', '/opt/r36/state/developer.json', '/opt/ultra-run/state/developer.json']
 
 
 def rd(p, d=None):
@@ -28,28 +25,15 @@ def num(p, d=None):
     except (TypeError, ValueError): return d
 
 
-# where samples go: a customer image (no /etc/ultra-live.conf, or any mode but test) posts only to the public intake, and only
-# with the crash-report switch on; a test card's collector is only the url= its /etc/ultra-live.conf names (overlay-test), never a literal here
-INTAKE = os.environ.get('ULTRA_CRASH_URL', 'https://r36sgames.com/api/crash/')
-
-
-def conf():
-    c = {}
-    for line in (rd('/etc/ultra-live.conf', '') or '').splitlines():
-        if '=' in line and not line.lstrip().startswith('#'): k, v = line.split('=', 1); c[k.strip()] = v.strip()
-    test = c.get('mode') == 'test'
-    return {'mode': 'test' if test else 'customer', 'name': c.get('name'), 'url': (c.get('url') or INTAKE) if test else INTAKE}
-
-
-def opted_in():
-    for f in PRIVACY:
-        try: return json.load(open(f)).get('crashes') is True
+def developer():
+    for f in DEV:
+        try: return json.load(open(f)).get('on') is True
         except Exception: continue
     return False
 
 
 def battery():
-    try: ds = sorted(os.listdir(S + '/class/power_supply'))
+    try: ds = [d for d in sorted(os.listdir(S + '/class/power_supply')) if rd(S + '/class/power_supply/%s/scope' % d) != 'Device']   # (a pad's own battery is a device's)
     except OSError: ds = []
     b = next((S + '/class/power_supply/' + d for d in ds if os.path.exists(S + '/class/power_supply/%s/capacity' % d)), None)
     ac = any(rd(S + '/class/power_supply/%s/online' % d) == '1' for d in ds if rd(S + '/class/power_supply/%s/type' % d) in ('Mains', 'USB'))
@@ -148,40 +132,20 @@ class Sampler:
         return s
 
 
-def anonymise(s):
-    """customer consoles: totals only. No process names, no kernel text, no game fault text."""
-    s = dict(s); s.pop('top', None); s.pop('temps', None)
-    if 'events' in s: s['events'] = [{'kind': e['kind'], 'game': e.get('game')} for e in s['events']]
-    return s
-
-
 def main():
-    os.makedirs(RUN, exist_ok=True); sm = Sampler(); last_send = last_ring = 0; pending = []; hist = []
-    mid = rd('/etc/machine-id', socket.gethostname()); node = rd('/proc/device-tree/compatible', '') or ''
-    dev = 'ultra' if 'r36ultra' in node else 'r36s' if 'r36s' in node or 'gameconsole' in node else 'other'
+    sm = None; hist = []
     while True:
-        c = conf(); test = c.get('mode') == 'test'
-        s = sm.sample()
-        if not test: s = anonymise(s)
-        pending.append(s); pending = pending[-KEEP:]; hist.append(s); hist[:] = hist[-KEEP:]
-        if time.time() - last_ring >= SEND:
-          last_ring = time.time()
-          try:   # the RAM ring (tmpfs): the collector can also read it over ssh when the network push cannot get through
+        if not developer():
+            if sm:
+                sm = None; hist = []
+                try: os.remove(RING)
+                except OSError: pass
+            time.sleep(30); continue
+        if not sm: os.makedirs(RUN, exist_ok=True); sm = Sampler()
+        hist.append(sm.sample()); hist[:] = hist[-KEEP:]
+        try:   # in memory (tmpfs), the whole last hour
             open(RING + '.tmp', 'w').write(''.join(json.dumps(x) + '\n' for x in hist)); os.replace(RING + '.tmp', RING)
-          except OSError: pass
-        if time.time() - last_send >= SEND or s.get('events'):
-            if test or opted_in():
-                who = c.get('name') or socket.gethostname() if test else 'anon-' + hashlib.sha256(mid.encode()).hexdigest()[:12]
-                ev = [e for x in pending for e in x.get('events', [])]
-                # (the public intake wants a game or a message: the newest fault's game, and what the batch is)
-                body = json.dumps({'console': who, 'device': dev, 'test': test, 'kind': 'telemetry', 'game': next((e.get('game') for e in reversed(ev) if e.get('game')), None) or pending[-1].get('app') or 'system',
-                                   'message': '%d crash events' % len(ev) if ev else 'telemetry', 'samples': pending}).encode()
-                try:
-                    urllib.request.urlopen(urllib.request.Request(c['url'], body, {'Content-Type': 'application/json'}), timeout=5).read()
-                    pending = []
-                except Exception: pass
-            else: pending = []
-            last_send = time.time()
+        except OSError: pass
         time.sleep(EVERY)
 
 

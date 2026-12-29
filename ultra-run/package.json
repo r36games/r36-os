@@ -1,6 +1,6 @@
 {
  "name": "r36-games-os",
- "version": "0.3.12",
+ "version": "0.3.16.1",
  "private": true,
  "description": "Play web games (WebGL2) on small Linux handhelds with no browser",
  "type": "module",

@@ -2,7 +2,7 @@
 // prekeys start when they resolve; 2D canvases marked data-ultra-layer are drawn over the WebGL2 canvas only once a GL
 // context exists; `playing` = the ultra-game.json selector is visible, logged as "playing", which the console gate times
 // as load_s), kit/shell/ultra-shell.mjs (minTextPx floor, player.text scale, shell.loading(p): its own loading screen is
-// now this one), kit/player (kid rules: no store, no links), r36sgames-site public/assets (style.css colours, pad.svg,
+// now this one), kit/player (kid rules: no store, no links), the website's public/assets (style.css colours, pad.svg,
 // Space Grotesk 700, OFL), 13 Dec 2026.
 //
 // THE LOADER (standard v5, item loader): the one load screen every ultra-run game shows, from the first frame to play.
@@ -35,6 +35,23 @@ import {drawCard, BRAND, drawShellStill, showRoadLayer, roadStep, letGo, drawBar
 import {pick as pickNews} from './loading-news.mjs';
 import {t as tr} from './strings.mjs';
 
+// THE CARD GETS ITS TURN: the words and the reasons stand in turns.mjs, and this is that function letter for letter (load-turns.test.mjs holds them together). It is not imported: on a console this file is the
+// system's, read under the game's own address, so an import of a new file is looked for in the game's folder, and every game made before it would stop at the start (seen, 26 Dec 2026)
+export function cardTurns(G = globalThis, {every = 150} = {}) {
+  const over = () => { const L = G.ultraLoader; return !L || !L.S || !!L.S.done; }, now = () => G.performance.now(), soon = () => new Promise(ok => G.setTimeout(ok, 0));
+  if (G.__cardTurns || over() || typeof G.fetch !== 'function' || typeof G.requestAnimationFrame !== 'function') return false;
+  let pic = now(), busy = false; const line = [], T = G.__cardTurns = {files: 0, pictures: 0, longest: 0};
+  // the card's own layers last, so that they are on top of whatever the game made meanwhile
+  const top = () => { const D = G.document, L = G.ultraLoader; if (!D || !D.querySelectorAll || L.S.see) return; const all = [...D.querySelectorAll('canvas[data-ultra-layer]')], mine = all.filter(c => /^ultra-loader(-|$)/.test(c.id)); if (mine.length && !all.slice(-mine.length).every(c => mine.includes(c))) for (const c of mine) D.body.appendChild(c); };
+  const beat = () => { const t = now(); T.longest = Math.max(T.longest, t - pic); pic = t; if (over()) return; try { top(); } catch (e) {} G.requestAnimationFrame(beat); }; G.requestAnimationFrame(beat);
+  // a picture, and a moment for it to reach the screen. A page nobody looks at gets no pictures: after 250 ms it goes on without
+  const picture = () => { T.pictures++; const L = G.ultraLoader; if (L && L.S) L.S.steps = (L.S.steps || 0) + 1; if (L && L.tick) L.tick(); return Promise.race([new Promise(ok => G.requestAnimationFrame(() => G.setTimeout(ok, 0))), new Promise(ok => G.setTimeout(ok, 250))]); };
+  T.turn = async () => { if (!over() && now() - pic >= every) await picture(); };
+  const pump = async () => { if (busy) return; busy = true; while (line.length) { await T.turn(); line.shift()(); if (!over()) await soon(); } busy = false; };   // (soon: what the game does with this file is done before the next is handed over)
+  const read = G.fetch; G.fetch = function (...a) { const p = read.apply(this, a); return over() ? p : p.then(r => over() ? r : new Promise(ok => { T.files++; line.push(() => ok(r)); pump(); })); };
+  return true;
+}
+
 /** A stage's words. Never a bare id (20 Dec 2026: a game whose strings.mjs had no loadTrack showed "44% · loadTrack"): with no words for it, the plain loading line, and with no words for that either, the percent alone. */
 export const stageWords = id => { if (!id) return ''; const bare = (k, s) => s === k && /^[a-z][\w.-]*$/.test(k), s = tr(id); if (!bare(id, s)) return s; const p = tr('loading'); return bare('loading', p) ? '' : p; };
 
@@ -53,7 +70,9 @@ export function createLoader(o = {}) {
   try { player = readPlayer({}); } catch (e) {}
   const S = {title: o.title || (doc && doc.title) || '', color: o.color || BRAND.gold, tip: '', pic: null, code: 0, track: [0, 0], mgr: [0, 0], shaders: 0, shellP: 0, shown: 0, done: false, fade: 1, later: []};
   const L = {S, metrics: M, version: LOADER_VERSION};
-  if (o.news !== false) try { S.news = pickNews({kid: player.kid !== false}); } catch (e) { S.news = null; }   // (a small file read; nothing fetched)
+  // (27 Dec 2026, one card from the press to play: the console's card stands already, painted by the menu or by the system. This one goes on with its words, its pills and its road, so nothing on the screen changes)
+  const on = ULTRA && G.ultraCardOn || null; if (on && on.words) { S.title = on.words.title || S.title; S.tip = on.words.tip || ''; S.news = on.words.news || null; S.shown = S.from = +on.shown || 0; } else S.title = String(S.title).split(' • ')[0];
+  if (!on && o.news !== false) try { S.news = pickNews({kid: player.kid !== false}); } catch (e) { S.news = null; }   // (a small file read; nothing fetched)
 
   // ---- the layer over the game canvas; in ultra-run a GL context must exist before any layer is shown ----
   const cv = doc.createElement('canvas'); cv.id = 'ultra-loader'; cv.setAttribute('data-ultra-layer', 'ultra-loader');
@@ -89,11 +108,11 @@ export function createLoader(o = {}) {
   const zeno = d => .97 * d / (d + 8);   // (an open stage: 1 event a ninth of its part, 8 events half, 24 three quarters; never at its end)
   const fill = n => { const d = ST.ev[n] || 0, e = ST.exp[n]; if (e) return Math.min(.97, d / e); return zeno(d); };
   const assetsFill = () => { let r = S.shellP; const a = S.track[1] + S.mgr[1], ad = S.track[0] + S.mgr[0];
-    if (a) r = Math.max(r, ad / a); if (ST.files[1]) r = Math.max(r, ST.files[0] / (ST.files[1] + 1)); return Math.min(.97, r); };
+    if (a) r = Math.max(r, ad / a); if (ST.files[1]) r = Math.max(r, ST.files[0] / (ST.files[1] + 1)); return Math.min(.97, .6 * r + .37 * (S.steps || 0) / ((S.steps || 0) + 5)); };   // (steps: a game that builds, when its files are long in, still moves the bar with every turn it gives the card. turns.mjs)
   const frac = () => {
     if (ST.ends && ST.list && ST.ends[cur()]) return ST.base + Math.max(0, ST.ends[cur()] - ST.base) * fill(cur());
     if (!ST.list && S.codeEnd) return S.codeEnd * zeno(ST.ev.code || 0);   // (the game's settings file says how much of its load the code is: ultra-game.json "load": {"code": 0..1})
-    if (!ST.list) return ((S.code ? 1 : 0) + (S.code ? assetsFill() : 0) + S.shaders) / 3;   // no stages named: a third each, each moved by its own events
+    if (!ST.list) return ((S.code ? 1 : zeno(S.reads || 0)) + (S.code ? assetsFill() : 0) + S.shaders) / 3;   // no stages named: a third each, each moved by its own events
     const left = ST.list.length - ST.i; return ST.base + (1 - ST.base) / Math.max(1, left) * fill(cur()); };
   const event = (n, k = 1) => { if (S.done) return; ST.ev[n] = (ST.ev[n] || 0) + k; if (G.__ultraLoadEv) G.__ultraLoadEv(n, ST.ev[n], ST.exp[n] || 0); };
   // the asset files: every file fetched while the card is up is an event (ultra-run reads a file whole, then answers with its length)
@@ -104,9 +123,9 @@ export function createLoader(o = {}) {
   const shownNow = p => { const t = now(), k = Math.min(1, (t - smAt) / 150); smAt = t; return S.shown + Math.max(0, p - S.shown) * k; };
 
   // (17 Dec: the card is the connecting picture's look, the splash's ink, purple light and rolling road; no game picture under it)
-  const t0 = now();
+  const t0 = on && on.t0 || now(); S.up = true;
   function draw() {
-    const p = S.final ? 1 : Math.min(.99, frac());   // (never back; 100 only with the game's first frame)
+    const p = S.final ? 1 : Math.min(.99, S.from ? S.from + (1 - S.from) * frac() : frac());   // (never back; 100 only with the game's first frame)
     const v = S.final ? 1 : shownNow(p); if (v > S.shown) S.shown = v;
     const label = S.final ? '' : ST.labels[cur()] || '';
     if (G.__ultraLoadLog) { const k = Math.round(p * 1000) + '|' + Math.round(S.shown * 1000); if (k !== S.logged) { S.logged = k; G.__ultraLoadLog(p, S.shown); } }
@@ -132,12 +151,13 @@ export function createLoader(o = {}) {
     if (S.done && !S.final) { S.final = true; last = ''; draw(); M.frameMs = Math.round(now());
       M.stageEvents = Object.assign({}, ST.ev); M.bytes = ST.bytes;   // (what this load did, for tests; nothing is kept for the next one)
       G.requestAnimationFrame(loop); return; }   // (100 % in the frame the game draws its first picture in, then away)
-    if (S.done) { S.fade -= player.motion === false || G.ULTRA ? 1 : 0.25;   /* (on the console the card closes in one frame: each step of its fade sent the whole screen-sized layer again, 110 to 240 ms a step on a slow chip, BLACKLINE 16 Dec 2026) */ if (S.fade <= 0) { cv.hidden = true; if (split) { roadCv.hidden = barsCv.hidden = true; letGo(under); } looping = false; try { cv.remove(); if (split) { roadCv.remove(); barsCv.remove(); } } catch (e) {} return; } }
+    if (G.ULTRA && S.done && !S.drew && !S.see && (S.waits = (S.waits || 0) + 1) < 8) { G.requestAnimationFrame(loop); return; }   // (27 Dec 2026: the card goes when the game has drawn under it, which the system says; Paper Wing had one black picture between the two. Eight pictures at the most, for a page that drew once and stands still)
+    if (S.done) { S.fade -= player.motion === false || G.ULTRA ? 1 : 0.25;   /* (on the console the card closes in one frame: each step of its fade sent the whole screen-sized layer again, 110 to 240 ms a step on a slow chip, BLACKLINE 16 Dec 2026) */ if (S.fade <= 0) { S.up = false; cv.hidden = true; if (split) { roadCv.hidden = barsCv.hidden = true; letGo(under); } looping = false; try { cv.remove(); if (split) { roadCv.remove(); barsCv.remove(); } } catch (e) {} return; } }
     G.requestAnimationFrame(loop);
   }
 
   // ---- the game's side ----
-  L.setInfo = i => { if (i.title) S.title = i.title; if (i.color) S.color = i.color; if (i.tips && i.tips.length) S.tip = i.tips[Math.floor(Math.random() * i.tips.length)]; };
+  L.setInfo = i => { if (i.title && !on) S.title = i.title; if (i.color) S.color = i.color; if (!on && i.tips && i.tips.length) S.tip = i.tips[Math.floor(Math.random() * i.tips.length)]; };
   L.track = p => { S.track[1]++; return Promise.resolve(p).finally(() => { S.track[0]++; event(cur()); }); };
   L.three = THREE => {
     const m = THREE && THREE.DefaultLoadingManager; if (!m || m.__ultra) return; m.__ultra = true;
@@ -168,6 +188,8 @@ export function createLoader(o = {}) {
     if (on && M.playMs == null) { M.playMs = Math.round(now()); const q = S.later; S.later = [];
       const go = () => { const f = q.shift(); if (f) { try { f(); } catch (e) { console.error(e); } setTimeout(go, 0); } }; setTimeout(go, 50); }
   };
+  /** the system has read one more of the game's code files (ultra-run.mjs). While they are read nothing else gets a turn, so the card draws here when a picture is due: true, and the system shows it (27 Dec 2026) */
+  L.read = () => { if (S.done || S.code) return false; S.reads = (S.reads || 0) + 1; if (now() - drawnAt < 150) return false; drawnAt = now(); draw(); return true; };
   L.codeLoaded = () => { if (S.code) return; S.code = 1; M.codeMs = Math.round(now()); };
   // the stages (see PROGRESS): def names them in load order, an array or the keys of an object (an object's values are not used: nothing
   // is timed); labels maps a stage to the strings.mjs id of its words ("Loading cars"), shown beside the percent
@@ -190,16 +212,23 @@ export function createLoader(o = {}) {
   //   returns true is called again (it has more to do); one that throws is logged and left. left(): how many are still to do.
   // finish(name): play was asked for. Nothing left: at once. Else the card comes back (again) with its bar filled by the steps still to do, all of them are done, and the card stays
   //   up until done(), which the shell calls as play starts.
-  const BH = {q: [], on: false, wait: null};
-  const bhStep = () => { const f = BH.q[0]; let more = false; try { more = f() === true; } catch (e) { console.error('[ultra-load] behind', e); } if (!more) BH.q.shift(); return !more; };
+  //   A step that returns 'wait' stands for something still on its way (a file; Kohatu, 29 Dec 2026). It is asked once a turn, never over and over inside one, which would hold up the very thing it waits for. It keeps its
+  //   place for BH_HOLD ms, as the steps after it may need what it brings; then it steps aside and they go on, and it is asked again after them. Play waits for it behind the card, but when nothing else is left and nothing
+  //   has moved for BH_MOST ms it is given up, with a line in the log, and play starts: a file that never comes stops neither the menu, the other steps nor play. A game whose play needs the file waits for it in its own start.
+  const BH = {q: [], on: false, wait: null, moved: 0}, BH_HOLD = 4000, BH_MOST = 20000;
+  const bhTurn = (budget, did) => { const t = now(), asked = new Set(); while (BH.q.length && !asked.has(BH.q[0]) && now() - t < budget) { const s = BH.q[0]; let r; try { r = s.f(); } catch (e) { console.error('[ultra-load] behind', e); }
+    if (r === 'wait') { asked.add(s); if (s.since == null) s.since = now(); if (now() - s.since < BH_HOLD) return; BH.q.push(BH.q.shift()); continue; }
+    s.since = null; BH.moved = now(); if (r !== true) { BH.q.shift(); if (did) did(); } } };
   const bhSoon = f => G.setTimeout(f, 0);
-  const bhRun = budget => { if (BH.on) return; BH.on = true; const turn = () => { if (BH.wait) { BH.on = false; return; } const t = now(); while (BH.q.length && now() - t < budget) bhStep();
+  const bhRun = budget => { if (BH.on) return; BH.on = true; const turn = () => { if (BH.wait) { BH.on = false; return; } bhTurn(budget);
     if (BH.q.length) G.requestAnimationFrame(() => bhSoon(turn)); else { BH.on = false; M.behindMs = Math.round(now()); console.log('[ultra-load] behind the menu: done at ' + M.behindMs + ' ms'); } }; G.requestAnimationFrame(() => bhSoon(turn)); };
-  L.behind = (steps, {budget = 8} = {}) => { BH.q.push(...steps.filter(f => typeof f === 'function')); if (BH.q.length) bhRun(budget); return L; };
+  L.behind = (steps, {budget = 8} = {}) => { BH.q.push(...steps.filter(f => typeof f === 'function').map(f => ({f, since: null}))); if (BH.q.length) bhRun(budget); return L; };
   L.left = () => BH.q.length;
   L.finish = (name = 'loading') => { if (!BH.q.length) return Promise.resolve(false); if (BH.wait) return BH.wait;
-    L.again(name, BH.q.length);
-    return BH.wait = new Promise(res => { const turn = () => { const t = now(); while (BH.q.length && now() - t < 60) if (bhStep()) L.tick(); if (BH.q.length) return G.requestAnimationFrame(() => bhSoon(turn)); BH.wait = null; M.behindMs = Math.round(now()); res(true); };
+    L.again(name, BH.q.length); BH.moved = now();
+    return BH.wait = new Promise(res => { const turn = () => { bhTurn(60, () => L.tick());
+      if (BH.q.length && BH.q.every(s => s.since != null) && now() - BH.moved >= BH_MOST) { console.error('[ultra-load] behind: ' + BH.q.length + ' waited ' + Math.round((now() - BH.moved) / 1000) + ' s for something that did not come; play starts without'); BH.q.length = 0; }
+      if (BH.q.length) return G.requestAnimationFrame(() => bhSoon(turn)); BH.wait = null; M.behindMs = Math.round(now()); res(true); };
       G.requestAnimationFrame(() => bhSoon(turn)); }); };   // (a picture first: the card is seen before the work begins)
   L.labels = labels => { Object.assign(ST.labels, labels || {}); return L; };
   /** see(on): the card stands aside and the game's own picture shows behind the bar, its percent and the stage's words (22 Dec 2026: a game
@@ -208,7 +237,7 @@ export function createLoader(o = {}) {
   L.see = on => { on = !!on && !S.done; if (!split || S.see === on) return L; S.see = on; cv.hidden = on; roadCv.hidden = on; if (!on) { roadWas = ''; } last = ''; return L; };
   /** again(name, n): the card is needed once more after the game was ready (23 Dec 2026, BLACKLINE: the menu is up while the last of the load goes on behind it, and
    *  Drive was pressed before that was done): the same card, its bar filled by the n events still to come (tick). done() closes it. */
-  L.again = (name, n) => { if (!S.done || S.err) return L; S.done = S.final = S.see = false; S.fade = 1; S.shown = 0; ST.list = [name]; ST.i = 0; ST.base = 0; ST.ev = {}; ST.ends = null; ST.exp = {[name]: Math.max(1, n)}; stillWas = roadWas = barsWas = last = ''; smAt = now();
+  L.again = (name, n) => { if (!S.done || S.err) return L; S.done = S.final = S.see = false; S.up = true; S.drew = false; S.waits = S.from = 0; S.fade = 1; S.shown = 0; ST.list = [name]; ST.i = 0; ST.base = 0; ST.ev = {}; ST.ends = null; ST.exp = {[name]: Math.max(1, n)}; stillWas = roadWas = barsWas = last = ''; smAt = now();
     for (const c of split ? [cv, roadCv, barsCv] : [cv]) { doc.body.appendChild(c); c.hidden = false; } draw(); if (!looping) { looping = true; G.requestAnimationFrame(loop); } return L; };
   L.progress = () => ({work: frac(), shown: S.shown, stage: cur(), list: ST.list, base: ST.base});   // (tests)
 
@@ -222,9 +251,12 @@ if (D && D.body && !G.ultraLoader) {
   const me = D.querySelector && D.querySelector('script[data-main]');
   const L = G.ultraLoader = createLoader({});
   // the game's card (name, colour, tips) from its own settings file in its folder
-  try { fetch(new URL('../ultra-game.json', import.meta.url).href).then(r => r.ok ? r.json() : null).then(c => { if (c) { L.setInfo({title: c.name, color: c.color, tips: c.tips}); if (G.ULTRA && c.load && c.load.code > 0) L.codeEnd(c.load.code); } }).catch(() => {}); } catch (e) {}
+  let named = null; try { named = fetch(new URL('../ultra-game.json', import.meta.url).href).then(r => r.ok ? r.json() : null).then(c => { if (c) { L.setInfo({title: c.name, color: c.color, tips: c.tips}); if (G.ULTRA && c.load && c.load.code > 0) L.codeEnd(c.load.code); } }).catch(() => {}); } catch (e) {}
   const main = (me && me.getAttribute('data-main')) || 'main.mjs';
   await new Promise(r => G.requestAnimationFrame(() => r()));   // the first frame is on screen before any game code is read
+  // and the second one has the name on it: a game whose code runs for seconds kept its own name from being read (26 Dec 2026, Drift Hills). A name that does not come in 250 ms is not waited for
+  if (named) await Promise.race([named.then(() => new Promise(r => G.requestAnimationFrame(() => r()))), new Promise(r => G.setTimeout(r, 250))]);
+  cardTurns(G);
   if (G.ULTRA) { await import(new URL('../' + main, import.meta.url).href); L.codeLoaded(); }   // (on the console the runtime itself must hear of a game that throws: its crash card, its counts)
   else {
     const onErr = e => L.fail((e && (e.reason || e.error || e).message) || (e && e.message) || String(e && e.reason || 'an error'));

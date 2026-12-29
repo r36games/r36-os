@@ -40,7 +40,7 @@ private() { local n=$1 lv=$W/lv$n out=$W/files$n; : > $out; printf 'ls -p %s\n' 
   while [ -s $lv ]; do debugfs -f $lv $W/p$n 2>/dev/null | awk -F/ -v out=$out '/^debugfs: ls -p /{d=substr($0,16); next}
       NF>=7 && $6!="." && $6!=".." { p=(d=="/"?"":d) "/" $6
         if ($3 ~ /^0?40/) print "ls -p " p; else if ($3 ~ /^0?100/ && $7<4000000 && p !~ ENVIRON["SKIPEXT"]) print "cat " p >> out }' > $lv.next; mv $lv.next $lv; done
-  debugfs -f $out $W/p$n 2>/dev/null | LC_ALL=C awk -v re="$PRIVATE" '/^debugfs: cat /{f=substr($0,14); next} f ~ /^\/etc\// && f !~ ENVIRON["ETCKEEP"] && /^[ \t]*#/ {next} $0 ~ re {c++; if (c<=40) print f ": " substr($0,1,160); h[f]=1}
+  debugfs -f $out $W/p$n 2>/dev/null | LC_ALL=C awk -v re="$PRIVATE" '/^debugfs: cat /{f=substr($0,14); s=FNR; next} f ~ /^\/etc\// && f !~ ENVIRON["ETCKEEP"] && /^[ \t]*#/ {next} $0 ~ re {c++; if (c<=40) print f ": line " FNR - s; h[f]=1}
       END{for (k in h) nf++; if (c) {print c " lines in " nf " files" > "/dev/stderr"; exit 1}}' > $W/priv$n.txt 2> $W/privn$n.txt \
     && echo "p$n: no private strings in /opt /etc /home /usr/local ($(wc -l < $out) text files read)" \
     || { distro $n; if [ -s $W/priv$n.txt ]; then cat $W/priv$n.txt; no "private string in p$n: $(wc -l < $W/priv$n.txt) lines in $(cut -d: -f1 $W/priv$n.txt | sort -u | wc -l) files"; else echo "p$n: no private strings of ours in /opt /etc /home /usr/local"; fi; }
@@ -61,7 +61,8 @@ command -v gcc >/dev/null && python3 -c "import PIL, numpy" 2>/dev/null || { apt
 for t in e2fsck fsck.fat sfdisk blkid zstd xz mcopy strings debugfs md5sum; do command -v $t >/dev/null || { echo "GATE TOOLS MISSING: $t (apt install failed?): the card was not checked"; exit 2; }; done
 command -v gcc >/dev/null && python3 -c "import PIL, numpy" 2>/dev/null || { echo "GATE TOOLS MISSING: gcc, python3-pil or python3-numpy (the splash renders): the card was not checked"; exit 2; }
 part() { sfdisk -d "$I" | awk -F'[=,]' -v n="$1 :" 'index($0, n){gsub(/ /,"");print $2, $4}'; }
-fs() { local n=$1 S N; read S N < <(part $n) || return 1; [ -n "$S" ] || return 1; dd if="$I" of=$W/p$n bs=512 skip=$S count=$N status=none; blkid -p -o value -s TYPE $W/p$n 2>/dev/null || true; }
+# (29 Dec 2026: zeros take no room, conv=sparse into a new file: 2 GB of the build box for one card, not 8.3)
+fs() { local n=$1 S N; read S N < <(part $n) || return 1; [ -n "$S" ] || return 1; dd if="$I" of=$W/p$n bs=512 skip=$S count=$N conv=sparse status=none; blkid -p -o value -s TYPE $W/p$n 2>/dev/null || true; }
 check() { local n=$1 t=$2; case "$t" in
   ext2|ext3|ext4) e2fsck -fn $W/p$n > $W/fsck$n.txt 2>&1 && echo "p$n $t clean: $(tail -1 $W/fsck$n.txt)" || { tail -5 $W/fsck$n.txt; no "p$n ($t) is not clean"; } ;;
   vfat) fsck.fat -n $W/p$n > $W/fsck$n.txt 2>&1 && echo "p$n vfat clean" || { tail -5 $W/fsck$n.txt; no "p$n (vfat) is not clean"; } ;;
@@ -103,6 +104,7 @@ if [ -f $W/p2 ]; then debugfs -R "dump /usr/local/bin/ultra-splash $W/us" $W/p2 
   if [ ! -s $W/us ]; then no "no /usr/local/bin/ultra-splash on the card"
   elif [ "$(sha256sum < $W/us | cut -d' ' -f1)" != "$(sha256sum < "$(dirname "$0")/r36s-image/overlay/usr/local/bin/ultra-splash" | cut -d' ' -f1)" ]; then no "the card's ultra-splash is not the repo's (the one whose pill loader frame is checked)"
   elif ! grep -qa "r36-menu-up" $W/us || ! grep -qa "r36-stage" $W/us || ! grep -qa "pill loader ended" $W/us; then no "the card's ultra-splash has no pill loader"
+  elif ! grep -qa "ultra-splash made from $(sha256sum < "$(dirname "$0")/r36s-image/ultra-splash.c" | cut -c1-64)" $W/us; then no "the card's ultra-splash is older than ultra-splash.c: run build/r36s-image/build-splash.sh (28 Dec 2026: else the gold bar stays)"
   elif ! grep -qE "^Environment=.*R36_LOADER=1" <<< "$SU"; then no "r36-splash.service does not run the pill loader (R36_LOADER=1)"
   else echo "pill loader: the card's ultra-splash is the checked one and r36-splash.service runs it with R36_LOADER=1"; fi; rm -f $W/us; fi
 # THE ENTRY FILM, RENDERED (18 Dec 2026: the card's own power-on film, played picture by picture, has no gold line in the pill row;
@@ -237,11 +239,9 @@ if [ -f $W/p2 ]; then OFF=""; LG=""; if [ -n "${LOCK:-}" ]; then OFF=$(bash "$(d
     MF=$(debugfs -R "stat /opt/r36/games/$f/ultra-game.json" $W/p2 2>/dev/null < /dev/null); IX=$(debugfs -R "stat /opt/r36/games/$f/index.html" $W/p2 2>/dev/null < /dev/null)
     grep -q "^Inode" <<< "$MF" && ! grep -q "^Inode" <<< "$IX" && no "game $f is a stub (ultra-game.json, no index.html)"
     [ "${PUBLIC:-0}" = 1 ] && [ "$f" = demo ] && no "the demo game is on a public card"; done
-  # A CHILD NEVER STARTS A GAME THAT IS NOT FOR IT (19 Dec 2026): the launcher on the card is the tested one (build/test-kid-start.sh runs in the OS suite,
-  # build/kid-gate.sh on the finished card), its one start door asks first, and everything else that starts a game goes through that door
+  # ONE START DOOR (19 Dec 2026): the launcher on the card is the tested one, and everything else that starts a game goes through it. Kids only hides (25 Dec 2026): build/kid-gate.sh and build/doors-gate.sh on the finished card
   printf '%s\n' "$dl" > $W/launcher.mjs; cmp -s $W/launcher.mjs "$(dirname "$0")/r36s-image/overlay/opt/r36/pack/launcher.mjs" || no "the launcher on the card is not this repo's tested one"
-  grep -A1 "u.pathname === '/start'" $W/launcher.mjs | grep -q 'await shutForKid(id)' || no "the launcher starts a game without asking whether a child may play it"
-  for f in usr/local/lib/r36/link.mjs usr/local/lib/r36/devkit-link.mjs opt/r36/ultra_store_client.mjs; do debugfs -R "cat /$f" $W/p2 2>/dev/null < /dev/null > $W/door; grep -q '/start?game=' $W/door || no "$f no longer starts games through the launcher"; grep -qE "spawn[^;]{0,80}ultra-run\.mjs" $W/door && no "$f starts a game itself, past the launcher's age check"; done
+  for f in usr/local/lib/r36/link.mjs usr/local/lib/r36/devkit-link.mjs opt/r36/ultra_store_client.mjs; do debugfs -R "cat /$f" $W/p2 2>/dev/null < /dev/null > $W/door; grep -q '/start?game=' $W/door || no "$f no longer starts games through the launcher"; grep -qE "spawn[^;]{0,80}ultra-run\.mjs" $W/door && no "$f starts a game itself, past the launcher"; done
   shown=""; for g in $MG; do
     why=$(debugfs -R "cat /opt/r36/games/$g/ultra-game.json" $W/p2 2>/dev/null < /dev/null | python3 -I -c 'import json,sys
 try: c=json.load(sys.stdin)
@@ -393,12 +393,14 @@ if [ -f $W/p2 ]; then DJ=$(debugfs -R "cat /etc/r36/device.json" $W/p2 2>/dev/nu
   else echo "splash sound: device.json has no \"sound\" (not checked)"; fi; fi
 if T4=$(fs 4); then if [ -z "$T4" ] && cmp -s -n $((64*1024*1024)) $W/p4 /dev/zero; then echo "p4: system B empty (zeros), written by the first update"; else check 4 "$T4"; fi; fi
 if [ "${PUBLIC:-0}" = 1 ]; then for n in 2 4; do [ -f $W/p$n ] || continue; case "$(blkid -p -o value -s TYPE $W/p$n 2>/dev/null)" in ext2|ext3|ext4) private $n ;; esac; done; fi
+# (29 Dec 2026) NO PRIVATE KEY, TOKEN OR PASSWORD, on any card, in any part of it: named by file only (build/secret-gate.py; what a person has looked at: secret-known.txt)
+for n in 1 2 3 4; do [ -f $W/p$n ] || continue; case "$(blkid -p -o value -s TYPE $W/p$n 2>/dev/null)" in ext2|ext3|ext4) k=--ext4;; vfat) k=--fat;; *) continue;; esac; python3 -I "$(dirname "$0")/secret-gate.py" $k $W/p$n | sed "s/^/p$n: /"; [ ${PIPESTATUS[0]} = 0 ] || no "p$n holds a key, a token or a password, or could not be read"; done
 # PUBLIC=1: OUR MESA (/usr/lib/ultra-mesa) is compiled on our build computers, so its libraries can carry build paths and machine
 # names (__FILE__, debug info) that the text scan above never opens: every file there is read in place with strings -a against PRIVATE
 if [ "${PUBLIC:-0}" = 1 ]; then for n in 2 4; do [ -f $W/p$n ] || continue; debugfs -R "stat /usr/lib/ultra-mesa" $W/p$n 2>/dev/null < /dev/null | grep -q Inode || continue
   printf 'ls -p %s\n' /usr/lib/ultra-mesa > $W/mv; : > $W/mf
   while [ -s $W/mv ]; do debugfs -f $W/mv $W/p$n 2>/dev/null < /dev/null | awk -F/ -v out=$W/mf '/^debugfs: ls -p /{d=substr($0,16); next} NF>=7 && $6!="." && $6!=".." { p=d "/" $6; if ($3 ~ /^0?40/) print "ls -p " p; else if ($3 ~ /^0?100/) print p >> out }' > $W/mv.n; mv $W/mv.n $W/mv; done
-  c=0; h=0; while IFS= read -r f; do c=$((c+1)); m=$(debugfs -R "cat $f" $W/p$n 2>/dev/null < /dev/null | strings -a | LC_ALL=C grep -m1 -E "$PRIVATE"); [ -n "$m" ] && { echo "$f: $(printf '%s' "$m" | cut -c1-120)"; h=1; }; done < $W/mf
+  c=0; h=0; while IFS= read -r f; do c=$((c+1)); m=$(debugfs -R "cat $f" $W/p$n 2>/dev/null < /dev/null | strings -a | LC_ALL=C grep -m1 -E "$PRIVATE"); [ -n "$m" ] && { echo "$f"; h=1; }; done < $W/mf
   [ $h = 0 ] && echo "p$n: our Mesa, $c files read with strings: no private strings" || no "private string in our Mesa (p$n /usr/lib/ultra-mesa)"; rm -f $W/mv $W/mv.n $W/mf; done; fi
 # PUBLIC=1: no private title (build/private-titles.txt) is a game folder on the card
 if [ "${PUBLIC:-0}" = 1 ]; then PT="$(dirname "$0")/private-titles.txt"; for n in 2 4; do [ -f $W/p$n ] || continue
@@ -470,6 +472,9 @@ if [ -f $W/p2 ] && [ -f $W/p1 ]; then TC=0; for t in best mem gpu; do mdir -b -i
   else tn=0; mkdir -p $W/tr/w; TF=$(mdir -b -i $W/p1 ::/trial-best 2>/dev/null | tr -d '\r' | sed 's#.*/##' | grep 'dtb$'); for f in $TF; do mcopy -n -o -i $W/p1 ::/dtb/$f $W/tr/$f && bash "$(dirname "$0")/trial/trial-dtb.sh" $W/tr/$f $W/tr/w > /dev/null || { no "trial board files cannot be made again from $f"; continue; }
       for t in best mem gpu; do mtype -i $W/p1 ::/trial-$t/$f 2>/dev/null | cmp -s - $W/tr/w/trial-$t/$f && tn=$((tn + 1)) || no "trial-$t/$f is not the plain board file with its named changes"; rm -f $W/tr/w/trial-$t/$f; done; rm -f $W/tr/$f; done
     if [ $tn = 0 ]; then no "no trial board file could be read"; elif [ $tn = $(( $(wc -w <<< "$TF") * 3 )) ]; then echo "test card: hardware trials, the plain start is the usual one, $tn board files, each the plain one with its named changes"; fi; rmdir $W/tr/w/trial-* $W/tr/w $W/tr; fi; fi
+# AUTOMATIC UPDATES (25 Dec 2026): off only on a card that was asked for that way (UPDATES=off), on either system, and then really off: never by accident, and never on when somebody counts on off
+if [ -f $W/p2 ]; then UO=0; for n in 2 4; do [ -f $W/p$n ] && debugfs -R "stat /etc/r36/updates-off" $W/p$n 2>/dev/null < /dev/null | grep -q '^Inode' && UO=$((UO + n)); done
+  if [ "${UPDATES:-}" = off ]; then [ $((UO & 2)) = 2 ] && echo "automatic updates: off, as asked" || no "UPDATES=off was asked for and the card does not say so"; elif [ $UO != 0 ]; then no "automatic updates are off on this card and nobody asked for that (UPDATES=off)"; else echo "automatic updates: on"; fi; fi
 if [ -f $W/p2 ]; then TK=$(debugfs -R "cat /etc/r36/test-key.pub" $W/p2 2>/dev/null < /dev/null | tr -d '\n'); TV=$(debugfs -R "cat /etc/r36/version" $W/p2 2>/dev/null < /dev/null | tr -d '\n')
   TW=$(tr -d '[:space:]' < "$(dirname "$0")/test-ed25519.pub"); TS=0; for n in 2 4; do [ -f $W/p$n ] && debugfs -R "stat /etc/r36/test-key.pub" $W/p$n 2>/dev/null < /dev/null | grep -q '^Inode' && TS=1; done
   # (23 Dec 2026: TEST3 went out without the key, this line only said so, and the console answered 404 to every test runtime. A test card without it is no test card.)

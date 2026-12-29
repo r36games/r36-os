@@ -2,7 +2,7 @@
 // A square wave at 2.5x full scale (a far louder bang than any game makes) plays through the real mixer for 1 s, with
 // ULTRA_AUDIO_DUMP capturing the output as played; the peak limiter (ceiling -1 dBFS) and soft knee must hold it.
 //   node --test native/audio-peak.test.mjs
-import {test} from 'node:test'; import assert from 'node:assert/strict';
+import '../own_tmp.mjs'; import {test} from 'node:test'; import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process'; import {readFileSync, rmSync, existsSync, writeFileSync} from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 const HERE = path.dirname(path.dirname(new URL(import.meta.url).pathname));
 test('a 2.5x full-scale signal comes out under -0.5 dBFS with no clipped sample', {timeout: 60000}, () => {

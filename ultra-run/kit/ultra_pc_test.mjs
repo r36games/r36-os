@@ -26,7 +26,7 @@
 //      slower this game's slow frames are than its usual ones, and the cost of showing the picture is added. The
 //      fastest rate whose frame fits its time is the prediction; the ratio's low and high ends give the range.
 import {spawnSync} from 'node:child_process';
-import {readFileSync, writeFileSync, existsSync, mkdirSync} from 'node:fs';
+import {readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {calibrate} from './ultra_calib.mjs';
@@ -65,6 +65,7 @@ function play(fps, tag) {
   const prekeys = ARG.prekeys ?? T.prekeys, keys = ARG.keys ?? T.keys, auto = ARG.autostart ?? T.autostart, seconds = ARG.seconds ?? T.seconds ?? (keys ? '' : 30);
   if (prekeys) args.push('--prekeys=' + prekeys); if (keys) args.push('--keys=' + keys); if (auto) args.push('--autostart=' + auto); if (seconds) args.push('--seconds=' + seconds);
   if (tag === 'a') args.push('--shot=' + path.join(OUT, 'picture.png') + '@' + Math.max(2, Math.min(10, (+seconds || 20) / 2)));
+  for (const f of [report, path.join(OUT, 'log-' + tag + '.txt'), ...(tag === 'a' ? [path.join(OUT, 'picture.png')] : [])]) try { unlinkSync(f); } catch {}   // (26 Dec 2026: the runtime was not there, and the report of nine hours before was read as this run's: "ran with 0 faults")
   const r = spawnSync(process.execPath, args, {encoding: 'utf8', env: {...process.env, ULTRA_LIGHTS_PORT: process.env.ULTRA_LIGHTS_PORT || '18083'}, timeout: 600000, maxBuffer: 64 << 20});
   const log = (r.stdout || '') + (r.stderr || ''); writeFileSync(path.join(OUT, 'log-' + tag + '.txt'), log);
   let rep = null; try { rep = JSON.parse(readFileSync(report, 'utf8')); } catch {}

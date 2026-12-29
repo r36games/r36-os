@@ -1,6 +1,6 @@
 // Checked-against: ultra_later.mjs, ultra_saves.test.mjs (a stand-in disk with every step counted), ultra_devkit.mjs (how a picture's file writes are counted). 22 Dec 2026.
 // node --test ultra_later.test.mjs : the runtime's own files leave the game's thread, and the code for the next start is never written in a drive.
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; import os from 'node:os'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
+import './own_tmp.mjs'; import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; import os from 'node:os'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 import {makeLater, keepCode} from './ultra_later.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'later-'));
 // every write the game's thread would wait for, counted as the devkit counts them (and renames too)
@@ -48,7 +48,7 @@ test('ultra-run.mjs: no write on the game\'s thread in the frame loop or the rep
   const s = fs.readFileSync(path.join(HERE, 'ultra-run.mjs'), 'utf8'), SYNC = /\b(writeFileSync|appendFileSync|writeSync|renameSync|fsyncSync|flushCompileCache)\(/;
   const tick = s.slice(s.indexOf('function tick('), s.indexOf('// the report every 5 seconds')); assert.ok(tick.length > 2000 && tick.length < 40000, 'the frame loop was found');
   const savePng = /savePng\(/.test(tick); assert.equal(SYNC.test(tick), false, 'the frame loop writes no file'); assert.ok(savePng, 'still the frame loop (its step pictures are another function)');
-  const a = s.indexOf('const closeWindow = cut => {'), report = s.slice(a, s.indexOf('gcs.max = 0; };', a)); assert.ok(a > 0 && report.length > 1500, 'the report was found');
-  assert.equal(SYNC.test(report), false, 'the report writes no file itself'); assert.match(report, /LATER\.put\(LIVEF, /);
+  const a = s.indexOf('const REPORT = makeReporter('), b = s.indexOf('const closeWindow = cut => {'), report = s.slice(a, s.indexOf('gcs.max = 0; dueAt', b)), take = report.slice(b - a); assert.ok(a > 0 && b > a && take.length > 1500, 'the report was found');
+  assert.equal(SYNC.test(report), false, 'the report writes no file itself'); assert.match(report, /LATER\.put\(LIVEF, /); assert.equal(/JSON\.stringify|LATER\.|SOUNDS|LIMITS\.window|\blog\(/.test(take), false, 'in the picture where a window ends only the numbers are taken (ultra_report.mjs does the rest)'); assert.match(take, /if \(ARG\.verbose\) ufetch\('\/beacon/, 'a player\'s console asks nobody');
   assert.equal(/setTimeout\(\(\) => \{ try \{ process\.getBuiltinModule\('node:module'\)\.flushCompileCache\(\)/.test(s), false, 'not on a clock');
   assert.equal((s.match(/flushCompileCache\(/g) || []).length, 1); assert.match(s, /keepCode\(\{playing, parked: \(\) => !!host\.parked, played: /); assert.match(s, /process\.on\('exit', \(\) => LATER\.atExit\(\)\)/); });

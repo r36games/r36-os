@@ -1,0 +1,16 @@
+{
+ "version": "0.3.13",
+ "important": false,
+ "en": [
+  "Updates come by themselves over Wi-Fi. You choose when: now, tonight or later.",
+  "Games update by themselves at the menu. On a phone's hotspot you are asked first.",
+  "New games get their own shelf in the Store.",
+  "If an update doesn't start, your console goes back by itself and tells you."
+ ],
+ "es": [
+  "Las actualizaciones llegan solas por Wi-Fi. Tú eliges cuándo: ahora, esta noche o más tarde.",
+  "Los juegos se actualizan solos en el menú. Con el móvil como Wi-Fi, te pregunta antes.",
+  "Los juegos nuevos tienen su propio estante en la tienda.",
+  "Si una actualización no arranca, tu consola vuelve sola a la anterior y te lo dice."
+ ]
+}

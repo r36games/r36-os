@@ -7,7 +7,9 @@
 // is read, never repeated: tick() hands that record in as the 4th argument of frame() once both branches are merged. 18 Dec 2026.
 // THE DEVKIT RUN (OS 0.3.8): only when the console's link started this program for a paired computer (--devrun). Nothing here runs
 // for a player. One line per frame to <run>/frames.ndjson, written off the game's thread (fs/promises), twice a second:
-//   {f, t, dt, js, draw, present, gpu, bound, draws, tris, budget, rt, c: {sh, tex, gc, fsw, parse}, j, in}
+//   {f, t, dt, js, draw, present, gpu, bound, draws, tris, budget, rt, c: {sh, tex, gc, fsw, parse}, j, in, own}; the first row also says kind: 2
+//   OWN AND DT (29 Dec 2026): own is this picture's time, from its start to the start of the next: what made it long stands in the same row. dt is the time since the picture BEFORE began, so its cause stands in the row before;
+//   read beside its own row's js it shows late pictures "without any work" that are not there. A row is therefore written when the next picture starts; the last one is written at the end, without own.
 //   draws and tris: the frame's draw calls and triangles, counted from the WebGL calls (triangles, strips, fans; instanced x count)
 //   f frame number; t ms since start; dt ms since the last frame; js ms in the game's frame callbacks; draw and present ms and gpu
 //   {fragment, tiler, memory} from the counter lane (null when absent: qemu, an older runtime); budget the frame's slot in ms;
@@ -28,6 +30,7 @@
 // --devnet=host | join:CODE  two-target multiplayer: host a LAN room or join one, the room code in <run>/net.json
 // params: <run>/params-in.json {seq, set: {"module.key": value}} sets live values on every registered instance (window.__params
 // {module: [instance, ...]}); the answer, with every registered value, in params-out.json {seq, applied, unknown, values}.
+import {performance, setTimeout, setInterval} from './ultra_realtime.mjs';
 import fs, {readFileSync, writeFileSync, statSync} from 'node:fs';
 import {appendFile, writeFile, rename} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
@@ -41,12 +44,12 @@ export function mulberry32(a) { a >>>= 0; return function () { a = a + 0x6D2B79F
  *  the player's own button layout; reach: how far a full push goes, as a share of the pad's range (a tape's full push is 0.78) */
 const SERVICE = {0x131: ['A', 'Enter'], 0x130: ['B', ' '], 0x133: ['X', 's'], 0x134: ['Y', 'r'], 0x136: ['L1', 'x'], 0x137: ['R1', ' '], 0x138: ['L2', ' '], 0x139: ['R2', ' '], 0x13a: ['SELECT', 'c'], 0x13b: ['START', 'Escape'], 0x13d: ['L3', 'r'], 0x220: ['UP', 'PageUp'], 0x221: ['DOWN', 'PageDown'], 0x222: ['LEFT', 'ArrowLeft'], 0x223: ['RIGHT', 'ArrowRight']};   // i18n-ok
 const KEYOFBTN = Object.fromEntries(Object.values(SERVICE));
-export function padService({send, line = null, stickKeys = false, target = b => b, reach = .78, span = 1800}) {
+export function padService({send, own = null, line = null, stickKeys = false, target = b => b, reach = .78, span = 1800}) {
   const by = new Map(), down = new Map(), full = reach >= .5 ? Math.min(.92, .9 * reach) : .92, clamp = v => Math.max(0, Math.min(1, v)), off = v => Math.abs(v); let lx = 0, ry = 0, told = '0 0 0', rs = 0, ls = 0;
   const press = (key, src, on) => { const s = by.get(key) || by.set(key, new Set()).get(key), was = s.size > 0; on ? s.add(src) : s.delete(src); if (s.size > 0 !== was) send(s.size > 0, key); };   /* (several buttons share a key: it comes up with the last of them) */
   const tell = () => { const st = clamp((off(lx) - .08) / (full - .08)), v = [+clamp((-ry - .12) / (full - .12)).toFixed(2), +clamp((ry - .12) / (full - .12)).toFixed(2), +(lx > 0 ? st : -st).toFixed(3) || 0], k = v.join(' '); if (k !== told) { told = k; line(...v); } };
   return (type, code, v) => {
-    if (type === 1 && SERVICE[code]) { if (v) { if (down.has(code)) return; const t = target(SERVICE[code][0]), k = t === 'NONE' ? null : KEYOFBTN[t] || SERVICE[code][1]; down.set(code, k); if (k) press(k, code, true); } else { const k = down.get(code); down.delete(code); if (k) press(k, code, false); } return; }
+    if (type === 1 && SERVICE[code]) { if (v) { if (down.has(code)) return; const t = target(SERVICE[code][0]), k = t === 'NONE' ? null : (own || {})[t] || KEYOFBTN[t] || SERVICE[code][1]; down.set(code, k); if (k) press(k, code, true); } else { const k = down.get(code); down.delete(code); if (k) press(k, code, false); } return; }
     if (type !== 3 || (code !== 0 && code !== 4)) return; if (code === 0) lx = v / span; else ry = v / span;
     if (line) return tell(); if (!stickKeys) return;
     if (code === 4) { rs = ry < -.4 ? -1 : ry > .4 ? 1 : off(ry) < .25 ? 0 : rs; press('w', 'rstick', rs < 0); press('s', 'rstick', rs > 0); }
@@ -67,7 +70,7 @@ export function mountDevkit(host, {glNow}) {
   // the causes, counted between two frames
   const c = {sh: 0, tex: 0, gc: 0, fsw: 0, parse: 0}, dc = {draws: 0, tris: 0};
   const triOf = (mode, n, inst = 1) => (mode === 4 ? Math.floor(n / 3) : mode === 5 || mode === 6 ? Math.max(0, n - 2) : 0) * Math.max(1, inst | 0);
-  try { new PerformanceObserver(l => { for (const e of l.getEntries()) c.gc += e.duration; }).observe({entryTypes: ['gc']}); } catch {}
+  const gcs = []; try { new PerformanceObserver(l => { for (const e of l.getEntries()) gcs.push([e.startTime, e.duration]); }).observe({entryTypes: ['gc']}); } catch {}   /* (kept with their time: a pause between two pictures belongs to the one that was waiting, not to the next) */
   for (const k of ['writeFileSync', 'appendFileSync', 'writeSync']) { const f = fs[k]; fs[k] = function (...a) { c.fsw++; return f.apply(this, a); }; }
   syncBuiltinESMExports();
   const jp = JSON.parse; JSON.parse = function (t, r) { const a = performance.now(); try { return jp.call(this, t, r); } finally { const d = performance.now() - a; if (d > .05) c.parse += d; } };
@@ -90,17 +93,18 @@ export function mountDevkit(host, {glNow}) {
   /* (host.keyPad is there only for a game with no pad layout: what ultra-run.mjs gives it to be reached by) */
   let service = null; const asService = (type, code, v) => { const K = host.keyPad; if (!K) return; if (!service) { if (K.line) K.line.mine = true; service = padService({send: (d, k) => host.sendKey(d, k), line: K.line, stickKeys: K.stickKeys, reach: +replay.reach || .78, target: b => { try { return K.target ? K.target(b) : b; } catch { return b; } }}); log('devkit: the replay goes as the pad service sends it:', K.line ? 'keys and the stick line' : 'keys'); } service(type, code, v); };
   // the frame record
-  let t0 = 0, lastT = 0, out = [], j0 = juice(); const FR = path.join(DIR, 'frames.ndjson');
+  let t0 = 0, lastT = 0, out = [], j0 = juice(), row = null; const FR = path.join(DIR, 'frames.ndjson');
+  const close = t => { if (!row) return; let gc = 0; while (gcs.length && (t == null || gcs[0][0] < t)) gc += gcs.shift()[1]; if (gc) row.c = {...row.c, gc: +gc.toFixed(2)}; if (t != null) row.own = +(t - lastT).toFixed(2); out.push(JSON.stringify(row) + '\n'); row = null; };   /* (t: the start of the next picture; none at the end of the run) */
   setInterval(() => { if (!out.length) return; const b = out.join(''); out = []; appendFile(FR, b).catch(() => {}); }, 500).unref();
-  process.on('exit', () => { if (out.length) try { fs.appendFileSync(FR, out.join('')); } catch {} });
-  const frame = (t, js, cost = null, lim = null) => { if (!t0) t0 = lastT = t; f++; if (listed) { dc.draws += listed.draws - ld; dc.tris += listed.tris - lt; ld = listed.draws; lt = listed.tris; } wrapGl(glNow());
+  process.on('exit', () => { close(); if (out.length) try { fs.appendFileSync(FR, out.join('')); } catch {} });
+  const frame = (t, js, cost = null, lim = null) => { if (!t0) t0 = lastT = t; close(t); f++; if (listed) { dc.draws += listed.draws - ld; dc.tris += listed.tris - lt; ld = listed.draws; lt = listed.tris; } wrapGl(glNow());
     const k = lim || null, jn = juice(), slot = host.pace && host.pace.slot ? host.pace.slot() : null;
     const r = {f, t: +(t - t0).toFixed(2), dt: +(t - lastT).toFixed(2), js: +js.toFixed(2), draw: k && k.drawMs != null ? k.drawMs : null, present: k && k.swapMs != null ? k.swapMs : cost ? +cost.present.toFixed(3) : null,
       gpu: k && k.fragmentMs != null ? {fragment: k.fragmentMs, tiler: k.vertexMs, memory: k.memoryMs, gpuPct: k.gpuPct, fragPct: k.fragPct, tilerPct: k.tilerPct, memPct: k.memPct, memMB: k.memMB, tris: k.tris, quads: k.quads, mhz: k.mhz} : null,
       bound: k ? k.bound ?? null : null, draws: dc.draws, tris: dc.tris, budget: slot ? +slot.toFixed(2) : null};
     if (cost) r.rt = {present: +cost.present.toFixed(3), loop: +cost.loop.toFixed(3), input: +cost.input.toFixed(3), audio: +cost.audio.toFixed(3)};
     const cc = {}; for (const [x, v] of Object.entries(c)) if (v) cc[x] = x === 'gc' || x === 'parse' ? +v.toFixed(2) : v; if (Object.keys(cc).length) r.c = cc;
-    if (jn !== j0) r.j = jn - j0; if (inN) r.in = inN; out.push(JSON.stringify(r) + '\n');
+    if (jn !== j0) r.j = jn - j0; if (inN) r.in = inN; if (f === 1) r.kind = 2; row = r;
     for (const x of Object.keys(c)) c[x] = 0; dc.draws = dc.tris = 0; inN = 0; j0 = jn; lastT = t;
     if (playF === null && inPlay()) { playF = f; if (base === null) { base = f; log('devkit: replay begins with play, at frame', f); } }
     if (replay && base !== null) { feeding = true; while (ri < replay.events.length && replay.events[ri][0] + base <= f + 1) { const [, type, code, v] = replay.events[ri++]; host.pad.feed(type, code, v); asService(type, code, v); } feeding = false;

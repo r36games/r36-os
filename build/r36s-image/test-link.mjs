@@ -1,7 +1,7 @@
 // Test of overlay/usr/local/lib/r36/link.mjs, THE APP LINK: hello, the trust question (yes, no, busy), signed calls (good, bad,
 // stale, replay, not paired), a game sent while the console has the drive (installed: a tile) and while a computer has it (queued,
 // then placed when the drive comes back), and the start report.   node build/r36s-image/test-link.mjs
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync, readdirSync} from 'node:fs';
+import {statSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync, readdirSync} from 'node:fs';
 import {spawn, execFileSync} from 'node:child_process';
 import crypto from 'node:crypto'; import path from 'node:path'; import os from 'node:os'; import assert from 'node:assert/strict';
 const HERE = import.meta.dirname, ROOT = mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'link-'));
@@ -23,7 +23,7 @@ writeFileSync(path.join(STATE, '_plays.json'), JSON.stringify({blackline: {last:
 writeFileSync(path.join(STATE, '_updates.json'), JSON.stringify({ids: ['blackline']})); writeFileSync(path.join(STATE, '_wanted.json'), JSON.stringify({games: [{id: 'dustline', name: 'DUSTLINE', at: 1}]}));
 writeFileSync(path.join(SHOTS, 'blackline-1.png'), 'png!'); writeFileSync(path.join(CLIPS, 'drift.mp4'), 'mp4 bytes'); writeFileSync(path.join(SHOTS, 'notes.txt'), 'no');
 const LAUNCH = {running: false, game: '_home', started: []}, LPORT = 20000 + Math.floor(Math.random() * 20000);
-const launcher = (await import('node:http')).createServer((q, r) => { const u = new URL(q.url, 'http://x'); if (u.pathname === '/start') { LAUNCH.started.push(u.searchParams.get('game')); r.end(LAUNCH.kid ? '{"ok":false,"why":"kid"}' : '{"ok":true}'); } else r.end(JSON.stringify(LAUNCH)); });
+const launcher = (await import('node:http')).createServer((q, r) => { const u = new URL(q.url, 'http://x'); if (u.pathname === '/start') { LAUNCH.started.push(u.searchParams.get('game')); r.end(LAUNCH.no ? '{"ok":false,"why":"off"}' : '{"ok":true}'); } else r.end(JSON.stringify(LAUNCH)); });
 await new Promise(r => launcher.listen(LPORT, '127.0.0.1', r)); launcher.unref();
 const SYSCTL = path.join(ROOT, 'systemctl.sh'), SYSCTL_OUT = path.join(ROOT, 'systemctl.out');
 writeFileSync(SYSCTL, '#!/bin/sh\necho "$1" > ' + SYSCTL_OUT + '\n', {mode: 0o755});
@@ -31,8 +31,8 @@ writeFileSync(SYSCTL, '#!/bin/sh\necho "$1" > ' + SYSCTL_OUT + '\n', {mode: 0o75
 const PYS = path.join(ROOT, 'python.sh'), PY_OUT = path.join(ROOT, 'timeset.out');
 writeFileSync(PYS, '#!/bin/sh\nshift; echo "$*" > ' + PY_OUT + '\necho "timeset: stand-in"\n', {mode: 0o755});
 const HOSTF = path.join(ROOT, 'hostname'), HOSTSH = path.join(ROOT, 'sethost'); writeFileSync(HOSTF, 'r36games\n'); writeFileSync(HOSTSH, '#!/bin/sh\necho "$1" >> ' + ROOT + '/hostset\n', {mode: 0o755});
-const env = {...process.env, R36_HOSTNAME_FILE: HOSTF, R36_HOSTNAME: HOSTSH, R36_DEVMODE_FILE: path.join(ROOT, 'devmode.json'), R36_LINK_CABLE77: '127.0.0.3', R36_STATE_DIR: STATE, R36_POWER_SUPPLY: PSU, R36_WIRELESS: WLESS, R36_MEDIA_DIRS: SHOTS + ':' + CLIPS, R36_LAUNCHER_URL: 'http://127.0.0.1:' + LPORT, R36_PYTHON: PYS, R36_SYSTEMCTL: SYSCTL, R36_LINK_POWER_GAP: '600000',R36_LINK_ADDR: '127.0.0.1', R36_LINK_PORT: '0', R36_LINK_DIR: DIR, R36_LINK_RUN: RUN, R36_DRIVE: DRIVE, R36_SITE: SITE, R36_BOOT: BOOT, R36_ETC: ETC, R36_HW_STATE: HW,
-  R36_USB_DRIVE_FLAG: GIVEN, R36_LINK_READY: READY, R36_LINK_ASK_MS: '3000', R36_LINK_WIFI_FILE: WIFI, R36_MDNS_PORT: String(MPORT), R36_LINK_SEEN_MS: '1500', R36_LINK_PAIR_MAX: '20', R36_NAME_FILE: path.join(ROOT, 'none'), R36_INCOMING_FILE: path.join(ROOT, 'incoming.json'), R36_RUNTIME: D('runtime'), R36_MENU_UP: path.join(ROOT, 'menu-up'), R36_GAMES_CHANGED: path.join(ROOT, 'games-changed'), R36_JOURNALCTL: '/bin/echo', R36_LOGFILES: path.join(ROOT, 'menu-log.txt'), R36_IMPORT: path.join(HERE, 'overlay/usr/local/lib/r36/import-games.mjs')};
+const WMARK = path.join(ROOT, 'writing-now'); const env = {...process.env, ULTRA_DOWNLOAD_MARK: WMARK, R36_RUN: path.join(ROOT, 'check-run'), R36_HOSTNAME_FILE: HOSTF, R36_HOSTNAME: HOSTSH, R36_DEVMODE_FILE: path.join(ROOT, 'devmode.json'), R36_LINK_CABLE77: '127.0.0.3', R36_STATE_DIR: STATE, R36_POWER_SUPPLY: PSU, R36_WIRELESS: WLESS, R36_MEDIA_DIRS: SHOTS + ':' + CLIPS, R36_LAUNCHER_URL: 'http://127.0.0.1:' + LPORT, R36_PYTHON: PYS, R36_SYSTEMCTL: SYSCTL, R36_LINK_POWER_GAP: '600000',R36_LINK_ADDR: '127.0.0.1', R36_LINK_PORT: '0', R36_LINK_DIR: DIR, R36_LINK_RUN: RUN, R36_DRIVE: DRIVE, R36_SITE: SITE, R36_BOOT: BOOT, R36_ETC: ETC, R36_HW_STATE: HW,
+  R36_USB_DRIVE_FLAG: GIVEN, R36_LINK_READY: READY, R36_LINK_ASK_MS: '3000', R36_LINK_WIFI_FILE: WIFI, R36_MDNS_PORT: String(MPORT), R36_LINK_SEEN_MS: '1500', R36_LINK_PAIR_MAX: '30', R36_NAME_FILE: path.join(ROOT, 'none'), R36_INCOMING_FILE: path.join(ROOT, 'incoming.json'), R36_RUNTIME: D('runtime'), R36_MENU_UP: path.join(ROOT, 'menu-up'), R36_GAMES_CHANGED: path.join(ROOT, 'games-changed'), R36_JOURNALCTL: '/bin/echo', R36_LOGFILES: path.join(ROOT, 'menu-log.txt'), R36_IMPORT: path.join(HERE, 'overlay/usr/local/lib/r36/import-games.mjs')};
 const start = () => { const s = spawn(process.execPath, [path.join(HERE, 'overlay/usr/local/lib/r36/link.mjs')], {env, stdio: ['ignore', 'pipe', 'inherit']}); s.stdout.on('data', d => out += d); return s; };
 let out = '', srv = start();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -54,10 +54,8 @@ try {
   const h = await (await fetch(B + '/v1/hello', {headers: {'X-R36-Key': PUB}})).json(); assert.equal(h.proto, 1); assert.equal(h.trusted, false); assert.match(h.device_id, /^[0-9a-f]{16}$/);
   let r = await signed('GET', '/v1/games'); assert.equal(r.status, 401); assert.equal((await r.json()).error, 'not paired');
   // No on the console: refused, and nothing stored
-  // (20 Dec) a child pressed A: 403 with its own word
-  { const p0 = pair(); for (let i = 0; i < 60 && !existsSync(path.join(RUN, 'ask.json')); i++) await sleep(50); writeFileSync(path.join(RUN, 'answer.json'), JSON.stringify({id: JSON.parse(readFileSync(path.join(RUN, 'ask.json'), 'utf8')).id, yes: false, why: 'ask_grown_up'})); const q = await p0; assert.equal(q.status, 403); assert.equal((await q.json()).error, 'ask_grown_up'); for (let i = 0; i < 60 && existsSync(path.join(RUN, 'ask.json')); i++) await sleep(50); }
   let p = pair(); let a = await answer(false); assert.equal(a.app_name, 'Test PC'); assert.match(a.code, /^[0-9A-F]{6}$/);
-  assert.equal(a.code, crypto.createHash('sha256').update(Buffer.from(PUB, 'base64url')).digest('hex').slice(0, 6).toUpperCase()); assert.equal((await p).status, 403);
+  assert.equal(a.code, crypto.createHash('sha256').update(Buffer.from(PUB, 'base64url')).digest('hex').slice(0, 6).toUpperCase()); r = await p; assert.equal(r.status, 403); assert.deepEqual(await r.json(), {error: 'refused', why: 'no'});
   // ONE CARD PER COMPUTER (0.3.6): a second program on the same computer (its own key, the same cable) joins the card that is up: one
   // card, both codes; another computer (the Wi-Fi) asking meanwhile is busy (409), its own card comes after; B refuses the whole group
   const newKey = () => crypto.generateKeyPairSync('ed25519').publicKey.export({format: 'der', type: 'spki'}).subarray(12).toString('base64url');
@@ -65,6 +63,12 @@ try {
   const pairAs = (pub, name, base = B) => fetch(base + '/v1/pair', {method: 'POST', body: JSON.stringify({app_pub: pub, app_name: name})});
   const askNow = () => { try { return JSON.parse(readFileSync(path.join(RUN, 'ask.json'), 'utf8')); } catch { return null; } };
   const WB = 'http://127.0.0.2:' + readFileSync(READY, 'utf8'), PUB3 = newKey(), PUB4 = newKey();
+  // (26 Dec) a film has the screen: the runtime says busy, the computer hears 409, and it counts as no refusal however often (three refusals lock the question for a minute)
+  for (let i = 0; i < 3; i++) { p = pairAs(newKey(), 'Film PC', WB); await sleep(300); writeFileSync(path.join(RUN, 'answer.json'), JSON.stringify({id: askNow().id, yes: false, why: 'busy'})); r = await p; assert.equal(r.status, 409); assert.equal((await r.json()).error, 'busy'); assert.ok(!askNow()); }
+  // (27 Dec 2026) NOBODY ANSWERED IS NOT A NO: said as such, by the runtime or by the clock, and however often it happens the next question is asked, never "wait"
+  const PN = newKey(); for (const how of ['clock', 'runtime', 'clock', 'runtime']) { p = pairAs(PN, 'Slow PC', WB); await sleep(300); assert.ok(askNow(), 'asked again after nobody answered'); if (how === 'runtime') writeFileSync(path.join(RUN, 'answer.json'), JSON.stringify({id: askNow().id, yes: false, why: 'none'})); r = await p; assert.equal(r.status, 403); assert.deepEqual(await r.json(), {error: 'refused', why: 'none'}); assert.ok(!askNow()); }
+  // a program that asks again and again while its card is up is on that card once, and none of it counts against the person
+  { const all = []; for (let i = 0; i < 40; i++) all.push(pairAs(PN, 'Eager PC', WB)); await sleep(500); assert.equal(askNow().count, 1); await answer(false); assert.ok((await Promise.all(all)).every(x => x.status === 403), 'one card for all of them, nobody told to wait'); }
   p = pair(); await sleep(300); const id0 = askNow().id; let p3 = pairAs(PUB3, 'Test PC'); await sleep(400);
   let q = askNow(); assert.equal(q.id, id0, 'the same card'); assert.equal(q.count, 2); assert.deepEqual(q.codes, [cd(PUB), cd(PUB3)]);
   r = await pairAs(PUB4, 'Other PC', WB); assert.equal(r.status, 409, 'another computer waits for its own card');
@@ -92,12 +96,18 @@ try {
   assert.deepEqual(info.hardware, {board: 'r36s-clone-type2-amp', known: true, reason: null, model: 'Clone R36s Type 2 With Amplifier', tf_slots: 2, wifi: false, lights: false, amp: true, speaker: 'HP', volume: 50});
   const g = await (await signed('GET', '/v1/games')).json(); assert.deepEqual(g.games.map(x => [x.id, x.version, x.mine]), [['blackline', '1.8.17', false]]);
   assert.deepEqual(await (await signed('GET', '/v1/report')).json(), {reached_menu: true});
+  // the saves, counted: names, sizes and sums only, for a paired computer only (25 Dec 2026)
+  { mkdirSync(path.join(DRIVE, 'Saves/main/blackline'), {recursive: true}); writeFileSync(path.join(DRIVE, 'Saves/main/blackline/save.json'), '{"secret":1}'); const l = await (await signed('GET', '/v1/saves')).json(), s = l.saves.find(x => x.name === 'main/blackline/save.json');
+    assert.equal(s.size, 12); assert.equal(s.sha256, crypto.createHash('sha256').update('{"secret":1}').digest('hex')); assert.doesNotMatch(JSON.stringify(l), /secret/); assert.equal((await fetch(B + '/v1/saves')).status, 401); assert.ok(info.can.includes('saves')); }
   const t = Date.now(); assert.equal((await signed('GET', '/v1/games', undefined, t)).status, 200); r = await signed('GET', '/v1/games', undefined, t); assert.equal(r.status, 401); assert.equal((await r.json()).error, 'replay');
   r = await signed('GET', '/v1/games', undefined, Date.now() - 300e3); assert.equal((await r.json()).error, 'stale');
   const other = crypto.generateKeyPairSync('ed25519').privateKey; r = await signed('GET', '/v1/games', undefined, Date.now(), other); assert.equal((await r.json()).error, 'bad signature');
   // a game while the console has the drive: on the drive, imported, a tile
   const html = Buffer.from('<canvas></canvas><script type="module">const g = document.querySelector("canvas").getContext("webgl2");</script>');
-  r = await signed('PUT', '/v1/games/Space%20Rocks.html', html); assert.equal(r.status, 200); assert.deepEqual(await r.json(), {state: 'installed', id: 'my-space-rocks'});
+  // (29 Dec 2026) THE RESTART CARD STAYS AWAY WHILE THE DRIVE IS WRITTEN: the note its rule reads (the runtime's ultra_menu_dark.mjs) is there for a file that is put in place and for a film while it comes; never for one with a wrong signature
+  { const wrong = crypto.createHash('sha256').update('w').digest('hex'); r = await fetch(B + '/v1/media/movies/w.mp4?whole=' + wrong + '&size=1&from=0', {method: 'PUT', body: 'w', headers: {'X-R36-Key': PUB, 'X-R36-Time': String(Date.now()), 'X-R36-Sig': 'AAAA'}}); assert.equal(r.status, 401); assert.ok(!existsSync(WMARK), 'a wrong signature writes no note'); }
+  r = await signed('PUT', '/v1/games/Space%20Rocks.html', html); assert.equal(r.status, 200); assert.deepEqual(await r.json(), {state: 'installed', id: 'my-space-rocks'}); assert.ok(Date.now() - statSync(WMARK).mtimeMs < 10e3, 'the drive was being written'); { const src = f => readFileSync(f, 'utf8'), O = path.join(HERE, 'overlay/usr/local/lib/r36'); for (const f of ['link.mjs', 'import-games.mjs']) assert.match(src(path.join(O, f)), /process\.env\.ULTRA_DOWNLOAD_MARK \|\| '\/run\/r36-downloading'|E\.ULTRA_DOWNLOAD_MARK \|\| '\/run\/r36-downloading'/); if (process.env.R36_RT) assert.match(src(path.join(process.env.R36_RT, 'ultra_menu_dark.mjs')), /ULTRA_DOWNLOAD_MARK \|\| '\/run\/r36-downloading'/); } console.log('the restart card is told while the drive is written: ok');
+  { const mark = () => JSON.parse(readFileSync(path.join(SITE, 'my-space-rocks', '.from-my-drive.json'), 'utf8')).test; assert.equal(mark(), undefined); r = await signed('PUT', '/v1/games/Space%20Rocks.html?test=1', html); assert.equal(r.status, 200); assert.equal(mark(), true, 'a copy to try'); r = await signed('PUT', '/v1/games/Space%20Rocks.html', html); assert.equal(r.status, 200); assert.equal(mark(), undefined, 'a game like any other'); }
   assert.ok(existsSync(path.join(DRIVE, 'Space Rocks.html'))); assert.ok(existsSync(path.join(SITE, 'my-space-rocks', 'index.html'))); assert.ok(existsSync(env.R36_GAMES_CHANGED), 'the menu is told: the new game gets its tile at once');
   assert.ok((await (await signed('GET', '/v1/games')).json()).games.some(x => x.id === 'my-space-rocks' && x.mine));
   // a body that does not match its signature is thrown away
@@ -132,6 +142,9 @@ try {
   writeFileSync(path.join(ROOT, 'menu-log.txt'), 'menu up\n');
   let L = await (await signed('GET', '/v1/logs?unit=r36-home&n=50')).json(); assert.match(L.journal, /-u r36-home -n 50 -o short-iso --no-pager/); assert.equal(L.files[path.join(ROOT, 'menu-log.txt')], 'menu up\n');
   L = await (await signed('GET', '/v1/logs')).json(); assert.match(L.journal, /-u r36-\* -n 300/); assert.deepEqual(Object.keys(L.about), Object.keys(L.files), 'each log says which start it is');
+  // (27 Dec 2026) why a new version did not stay is among them, and only when there is something to say
+  const RD = path.join(ROOT, 'check-run'), WHY = path.join(BOOT, 'r36-check.txt'), TG = path.join(RD, 'r36-trial-good.txt'); assert.equal(L.files[WHY], undefined); mkdirSync(RD, {recursive: true}); writeFileSync(WHY, '9.9.9 Error: no screen\nat 2026\n'); writeFileSync(TG, 'try 1: Error: no screen\n');
+  L = await (await signed('GET', '/v1/logs')).json(); assert.equal(L.files[WHY], '9.9.9 Error: no screen\nat 2026\n'); assert.equal(L.about[WHY], 'why the last new version was not kept'); assert.equal(L.files[TG], 'try 1: Error: no screen\n'); assert.equal(L.about[TG], 'the play check of this start'); unlinkSync(WHY); unlinkSync(TG);
   assert.equal((await signed('GET', '/v1/logs?unit=sshd')).status, 400, 'only our own units');
   // POST /v1/power (0.3.6): signed body, restart or off, one per gap; systemctl is a stand-in that writes what it was asked
   assert.equal((await fetch(B + '/v1/power', {method: 'POST', body: '{"action":"restart"}'})).status, 401, 'power: unsigned is refused');
@@ -199,9 +212,12 @@ try {
   await stateIs({up: true, trusted: false, name: null, transport: 'cable'});
   // after Forget the cable session ends: a new key over the cable is asked again
   p = pairAs(newKey(), 'Test PC'); await sleep(300); assert.ok(askNow(), 'forgotten: the cable asks again'); await answer(false); assert.equal((await p).status, 403);
+  // (27 Dec 2026) only pressed Nos in a row make a computer wait, and only that one: the cable's gets "wait" and for how long, the Wi-Fi's is still asked (below)
+  for (let i = 0; i < 2; i++) { p = pairAs(newKey(), 'Test PC'); await sleep(300); assert.ok(askNow()); await answer(false); assert.equal((await p).status, 403); }
+  r = await pairAs(newKey(), 'Test PC'); assert.equal(r.status, 429); { const w = await r.json(); assert.equal(w.error, 'wait'); assert.ok(w.wait_s > 50 && w.wait_s <= 60); }
   // a stranger asking again and again: one card at a time (409), the trust question limited per address (429; the test's asks all come
   // from 127.0.0.1, so the 5 pair calls above count too: limit 7)
-  const asks = []; for (let i = 0; i < 20; i++) { const k = crypto.generateKeyPairSync('ed25519').publicKey.export({format: 'der', type: 'spki'}).subarray(12).toString('base64url');
+  const asks = []; for (let i = 0; i < 32; i++) { const k = crypto.generateKeyPairSync('ed25519').publicKey.export({format: 'der', type: 'spki'}).subarray(12).toString('base64url');
     asks.push(fetch(W + '/v1/pair', {method: 'POST', body: JSON.stringify({app_pub: k, app_name: 'Stranger ' + i})}).then(x => x.status)); await sleep(30); }
   await sleep(300); const many = askNow(); await answer(false); const st = await Promise.all(asks); assert.ok(st.every(x => x === 403 || x === 429), 'one card, then limited: ' + st);
   assert.ok(st.includes(429), 'limited: ' + st); assert.equal(many.count, st.filter(x => x === 403).length, 'every stranger on the card is a code on it');
@@ -288,7 +304,7 @@ try {
     assert.equal((await s2('POST', '/v1/play', J({id: 'nope'}))).status, 404);
     x = await s2('POST', '/v1/play', J({id: 'blackline'})); assert.deepEqual(await x.json(), {ok: true, id: 'blackline'}); assert.deepEqual(LAUNCH.started, ['blackline']);
     assert.equal((await s2('POST', '/v1/play', J({id: 'blackline'}))).status, 429);
-    await sleep(3100); LAUNCH.kid = true; x = await s2('POST', '/v1/play', J({id: 'blackline'})); assert.equal(x.status, 403); x = await x.json(); assert.equal(x.error, 'child_playing'); assert.match(x.message, /child is playing/); LAUNCH.kid = false;   // (20 Dec: it said ok before)
+    await sleep(3100); LAUNCH.no = true; x = await s2('POST', '/v1/play', J({id: 'blackline'})); assert.equal(x.status, 403); assert.equal((await x.json()).error, 'not_started'); LAUNCH.no = false;   // (20 Dec: it said ok before)
     await sleep(3100); Object.assign(LAUNCH, {running: true, game: 'blackline'}); x = await s2('POST', '/v1/play', J({id: 'blackline'})); assert.equal(x.status, 409); x = await x.json(); assert.equal(x.error, 'busy'); assert.equal(x.playing, 'blackline');
     // (20 Dec) which game is on, the room, and what the console can do; a game sent meanwhile waits and goes on afterwards
     x = await (await s2('GET', '/v1/info')).json(); assert.equal(x.playing, 'blackline'); assert.ok(x.can.includes('resume') && x.can.includes('playing')); assert.ok(x.space.games.total >= x.space.games.free && x.space.games.free > 0 && x.space.drive.total > 0);
@@ -301,6 +317,11 @@ try {
     const Mi = (await (await s2('GET', '/v1/media')).json()).items; assert.deepEqual(Mi.map(m => [m.name, m.kind, m.bytes]).sort(), [['blackline-1.png', 'shot', 4], ['drift.mp4', 'clip', 9]]); assert.ok(Mi.every(m => !m.dir && m.at));
     x = await s2('GET', '/v1/media/drift.mp4'); assert.equal(x.status, 200); assert.equal(x.headers.get('content-type'), 'video/mp4'); assert.equal(Buffer.from(await x.arrayBuffer()).toString(), 'mp4 bytes');
     assert.equal((await s2('GET', '/v1/media/notes.txt')).status, 404); assert.equal((await s2('GET', '/v1/media/..%2F..%2Fetc%2Fpasswd')).status, 404); assert.equal((await fetch(W2 + '/v1/media')).status, 401);
+    // (29 Dec 2026) every road that takes a name, with names that lead out of its folder: refused, and no file came, went or changed. The roads are read out of link.mjs itself, so a new one is in this test the day it is written
+    { const tree = d => readdirSync(d, {withFileTypes: true}).flatMap(e => e.isDirectory() ? [e.name + '/', ...tree(path.join(d, e.name)).map(x => e.name + '/' + x)] : [e.name + ' ' + sha(readFileSync(path.join(d, e.name)))]).sort(), look = () => [DRIVE, SITE, ETC, BOOT, DIR, STATE].map(tree), txt = readFileSync(path.join(HERE, 'overlay/usr/local/lib/r36/link.mjs'), 'utf8');
+      const roads = [...new Set([...txt.matchAll(/P\.startsWith\('(\/v1\/[a-z/]+\/)'\)/g)].map(m => m[1]))].filter(r => r !== '/v1/ai/' && r !== '/v1/carry/'), out_ = ['..%2F..%2Fetc%2Fversion', '%2e%2e%2fetc', '..', '%2Fetc%2Fversion', '..%5C..%5Cetc', 'movies%2F..%2F..%2Fx.mp4', 'movies/..%2F..%2Fx.mp4', 'photos/%2e%2e', '__proto__/x', 'a%00b.zip', '.hidden.zip', '%E0%A4%A']; assert.ok(roads.length >= 7, roads.join()); const was = look();
+      for (const r of roads) for (const n of out_) for (const m of ['GET', 'PUT', 'DELETE']) { const y = await s2(m, r + n, m === 'PUT' ? Buffer.from('<p>out') : undefined); await y.arrayBuffer(); assert.ok(y.status >= 400, [m, r + n, y.status].join(' ')); }
+      const now = look(); assert.deepEqual(now, was); console.log('names that lead out of a folder:', roads.length, 'roads,', out_.length, 'names, three ways each: all refused, nothing changed'); }
     console.log('device page 18 Dec: screen without devkit (want.json, watch picture), games last_played/play_secs/update/waiting, info battery/wifi signal, play 401/404/200/429/409, media list/file/404: pass');
     // m. (18 Dec) Share over the cable play link: the signed package and its listed files, on the 10.77 link only, no signature needed
     // (18 Dec) a store game with its signed manifest kept beside it, for Share over the cable play link
@@ -316,6 +337,7 @@ try {
     assert.equal((await s2('DELETE', '/v1/computers/nobody')).status, 404);
     x = await s2('DELETE', '/v1/computers/' + PUB5); assert.deepEqual(await x.json(), {ok: true}); C = (await (await s2('GET', '/v1/computers')).json()).computers; assert.ok(!C.some(c => c.pub === PUB5));
     x = await s2('DELETE', '/v1/computers/' + PUB); assert.equal(x.status, 200); assert.equal((await s2('GET', '/v1/games')).status, 401, 'removed itself: no longer paired');
+    { let no = 0; for (let i = 0; i < 300; i++) { const y = await fetch(W2 + '/v1/hello', {headers: {'X-R36-Key': 'made-up-' + i}}); await y.arrayBuffer(); if (y.status === 429) no++; } assert.ok(no >= 55, 'a new key each time does not get round the limit: ' + no + ' of 300 refused'); }
     console.log('device page: bytes, DELETE game (404/409/moved out), rename (hello/info), incoming file, computers list/remove/self, screen jpeg 401/200/429: pass'); }
   console.log('link: hello limits per key (a second program on one computer is not starved, a paired key never limited); hello, state.json up/trusted/name, pair yes/no/busy/again, signed info/games/report, replay/stale/bad signature, install now and queued, logs, runtime file push, Wi-Fi (mDNS, stranger refused, trust over Wi-Fi, Computers list and Forget, limits, Wi-Fi gone and back, start again): all pass');
 } catch (e) { console.error(out); throw e; } finally { srv.kill(); }

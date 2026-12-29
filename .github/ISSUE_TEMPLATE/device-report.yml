@@ -4,11 +4,11 @@ labels: [device]
 body:
   - type: input
     id: device
-    attributes: {label: Console, description: The name on the box and the screen size., placeholder: "R36S, 640x480"}
+    attributes: {label: Console, description: "The name on the box and the screen size. For an R36S also which board it has, if you know: https://r36sgames.com/guides/which-r36s-board-do-i-have/", placeholder: "R36S, 640x480"}
     validations: {required: true}
   - type: input
     id: version
-    attributes: {label: Version, description: "Settings, About, or the image's file name", placeholder: 0.3.6.2}
+    attributes: {label: Version, description: "Settings, System, About. Or the image's file name", placeholder: 0.3.16.1}
     validations: {required: true}
   - type: checkboxes
     id: worked

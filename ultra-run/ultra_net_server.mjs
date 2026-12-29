@@ -16,6 +16,7 @@
 // Limits: 4 KB a message, 120 messages and 32 KB a second per player (over that, messages are dropped; a player who keeps
 // at it is closed), 12 connections per address (--maxperip=N) and 60 new ones a minute, --maxconns=N in all (4000), browser pages
 // only from --origins=https://a,*.b (none: any), 64 rooms (--maxrooms=N on the relay), 8 new rooms a minute per address, 8 players a room.
+import {setTimeout, setInterval, clearInterval} from './ultra_realtime.mjs';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import dgram from 'node:dgram';
@@ -23,8 +24,11 @@ import os from 'node:os';
 import {readFileSync, statSync, createReadStream, realpathSync} from 'node:fs';
 import path from 'node:path';
 
+// WHO A KEY IS, ASKED ONCE (28 Dec 2026): every line that opened was a request to the website, and a console that was refused came back every second. The answer is kept by the key's own sum: an hour when it is somebody, five minutes when it is not
+const KNOWN = new Map(); export function siteDevice(tok, ask = askSite, now = Date.now) { const k = crypto.createHash('sha256').update(String(tok)).digest('hex'), h = KNOWN.get(k); if (h && now() < h.until) return h.p; if (KNOWN.size > 5000) KNOWN.clear();
+  const e = {until: now() + 3600e3, p: ask(tok)}; KNOWN.set(k, e); const soon = () => { e.until = now() + 300e3; }; e.p.then(v => v || soon(), soon); return e.p; }
 /** the console a site token belongs to: GET <site>/api/account/mygames.json with it says {device}; anything else is no one */
-async function siteDevice(tok) {
+async function askSite(tok) {
   const r = await fetch((process.env.LIVE_SITE || 'https://r36sgames.com') + '/api/account/mygames.json', {headers: {authorization: 'Bearer ' + tok}, signal: AbortSignal.timeout(8000)});
   if (!r.ok) throw new Error('not signed in'); const j = await r.json(); return String(j.device || ''); }
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';   // (no I or O: read off a screen and typed with a pad)
@@ -40,11 +44,11 @@ export function readTicket(key, t) {
   const want = crypto.createHmac('sha256', key).update(a).digest('base64url');
   if (want.length !== b.length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(b))) return null;
   try { const v = JSON.parse(Buffer.from(a, 'base64url').toString()); return v.exp > Date.now() ? v : null; } catch { return null; } }
-export function startRoomServer({port = RELAY_PORT, bind = ['0.0.0.0'], lan = false, log = () => {}, restore = null, holdMs = 30000, ticketKey = null, maxRooms = 64, maxPerIp = 12, maxConns = 4000, origins = null, liveKey = null, liveCheck = null} = {}) {
+export function startRoomServer({port = RELAY_PORT, bind = ['0.0.0.0'], lan = false, log = () => {}, restore = null, holdMs = 30000, ticketKey = null, maxRooms = 64, maxPerIp = 12, maxConns = 4000, origins = null, liveKey = null, liveCheck = null, cable = false} = {}) {
   const live = new Map();   // device id -> the live-line sockets of that console
   const rooms = new Map(), perIp = new Map(), madeBy = new Map(), triedBy = new Map(); let conns = 0, refused = 0;
   const newCode = () => { for (let k = 0; k < 50; k++) { let c = ''; for (let i = 0; i < 4; i++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]; if (!rooms.has(c)) return c; } return null; };
-  const pub = r => ({code: r.code, game: r.game, mode: r.mode, ver: r.ver, state: r.state, open: !!r.open, max: r.max, name: r.name, lan,
+  const pub = r => ({code: r.code, game: r.game, mode: r.mode, ver: r.ver, state: r.state, open: !!r.open, max: r.max, name: r.name, lan, ...(cable ? {cable: true} : {}),
     players: r.seats.filter(Boolean).map(s => ({seat: s.seat, name: s.name, ready: s.ready, on: !!s.ws, ping: s.ping}))});
   const tell = (r, msg) => { const t = JSON.stringify(msg); for (const s of r.seats) if (s && s.ws) s.ws.text(t); };
   const roomChanged = r => tell(r, {t: 'room', room: pub(r)});
@@ -103,6 +107,7 @@ export function startRoomServer({port = RELAY_PORT, bind = ['0.0.0.0'], lan = fa
     const q = u.searchParams, op = q.get('op'), game = cleanId(q.get('game'), 24), ver = cleanId(q.get('ver'), 24), name = clean(q.get('name'), 12) || 'PLAYER';
     const fail = why => { ws.text(JSON.stringify({t: 'error', why})); ws.end(); };
     let r, me;
+    if (q.get('kid') === '1' && !cable) return fail('friends');   // (Kids is on there: only a server that serves the end of a cable and nobody else)
     if (op === 'host') {
       const now = Date.now(), made = (madeBy.get(ip) || []).filter(t => now - t < 60000);
       if (rooms.size >= maxRooms || made.length >= 8) return fail('limit');
@@ -167,7 +172,7 @@ export function startRoomServer({port = RELAY_PORT, bind = ['0.0.0.0'], lan = fa
   let beacon = null;
   if (lan) { try { beacon = dgram.createSocket({type: 'udp4', reuseAddr: true}); beacon.bind(() => { try { beacon.setBroadcast(true); } catch {} }); } catch { beacon = null; }
     const bt = setInterval(() => { if (!beacon) return; for (const r of rooms.values()) { if (r.state !== 'lobby') continue;
-      const b = Buffer.from(JSON.stringify({u: 'ultra-net', port, ...pub(r)})); for (const a of broadcastAddrs()) beacon.send(b, LAN_BEACON_PORT, a, () => {}); } }, 1000); bt.unref(); }
+      const b = Buffer.from(JSON.stringify({u: 'ultra-net', port, ...pub(r)})); for (const a of cable ? ['10.77.0.255'] : broadcastAddrs()) beacon.send(b, LAN_BEACON_PORT, a, () => {}); } }, 1000); bt.unref(); }
 
   const ready = new Promise((res, rej) => { let n = 0; const addrs = [].concat(bind);
     for (const a of addrs) { const s = a === addrs[0] ? server : http.createServer(); if (s !== server) s.on('request', (q, w) => server.emit('request', q, w)).on('upgrade', (q, k, h) => server.emit('upgrade', q, k, h));
@@ -200,7 +205,7 @@ export function startRoomServer({port = RELAY_PORT, bind = ['0.0.0.0'], lan = fa
     webSrv = {s, ready: new Promise((res, rej) => { s.once('error', e => { webSrv = null; web = null; rej(e); }); s.listen(o.port || WEB_PORT, o.bind || '0.0.0.0', () => { log('files: on, port', o.port || WEB_PORT); res(); }); })};
     return webSrv.ready; };
   const stopFiles = () => { if (!webSrv) return; try { webSrv.s.close(); webSrv.s.closeAllConnections && webSrv.s.closeAllConnections(); } catch {} webSrv = null; web = null; log('files: off'); };
-  return {ready, rooms, server, serveFiles, stopFiles, get files() { return !!webSrv; }, roomOf: code => rooms.get(code), snapshot: code => { const r = rooms.get(code); return r && {code: r.code, game: r.game, mode: r.mode, ver: r.ver, max: r.max, name: r.name, state: r.state, seats: r.seats.filter(Boolean).map(s => ({seat: s.seat, name: s.name, token: s.token, ready: s.ready}))}; },
+  return {ready, rooms, server, cable, serveFiles, stopFiles, get files() { return !!webSrv; }, roomOf: code => rooms.get(code), snapshot: code => { const r = rooms.get(code); return r && {code: r.code, game: r.game, mode: r.mode, ver: r.ver, max: r.max, name: r.name, state: r.state, seats: r.seats.filter(Boolean).map(s => ({seat: s.seat, name: s.name, token: s.token, ready: s.ready}))}; },
     close: () => { clearInterval(sweep); try { beacon && beacon.close(); } catch {} for (const r of [...rooms.values()]) for (const s of r.seats) if (s && s.ws) s.ws.end(); stopFiles(); server.close(); }};
 }
 

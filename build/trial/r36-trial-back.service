@@ -8,6 +8,8 @@ Before=sysinit.target
 ConditionPathIsMountPoint=/boot/firmware
 [Service]
 Type=oneshot
+# (26 Dec 2026: a test card that took a version for users keeps this file: skipped there, not told as a failure)
+ExecCondition=/bin/grep -qE -- -TEST[0-9]*$$ /etc/r36/version
 # once in a start: without it the service is "not active" again as soon as it ends, and whatever next asks for sysinit starts it again
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/r36-trial back

@@ -1,0 +1,23 @@
+The start sound on a console whose sound card has no mixer: play it, do not go silent
+
+Base: system commit 6620ec6, build/r36s-image/r36-landing.c line 85.
+Seen on the real Raspberry Pi 4B, 29 Dec 2026 (0.3.14-rpi4-try2, HDMI sound is card 0): "r36-splash-sound: silent: the speaker path was not set" at every start.
+Cause: set() gives -1 when the control is not on the card at all. The Pi's HDMI card (vc4-hdmi) has no mixer controls (devices/rpi4/device.json "controls": []),
+so "Playback Mux" is never found and the sound is given up. A console (rk817) has that control, so nothing changes there: -2 (the word is not one of its
+items) and -3 (the write failed) stay faults.
+After this the binary must be made again (build/r36s-image/build-splash.sh) and the overlay's usr/local/bin/r36-landing with it.
+Tried: see PI4-OS-TRY.md, 29 December.
+
+diff --git a/build/r36s-image/r36-landing.c b/build/r36s-image/r36-landing.c
+index bbbcaf2..1442523 100644
+--- a/build/r36s-image/r36-landing.c
++++ b/build/r36s-image/r36-landing.c
+@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
+   /* the card, the speaker and the level */
+   char dev[300], spk[16], hp[16], buf[300]; snprintf(dev, sizeof dev, "%s/dev/snd/pcmC0D0p", R); while (access(dev, F_OK)) { if (now() - t0 > GIVE_UP) return silent("no sound card"); usleep(20000); } double tc = now();
+   int vol, in = phones_in(); board(spk, hp, &vol); if (vol <= 0) return silent("volume 0"); snd_ctl_t *c = NULL; int e; while ((e = snd_ctl_open(&c, "hw:0", 0)) < 0) { if (now() - t0 > GIVE_UP) return silent("the mixer did not open"); usleep(20000); }
+-  set(c, "Master Playback Volume", NULL, 0); set(c, "Internal Speakers Switch", NULL, 0); e = set(c, "Playback Mux", in ? hp : spk, 0); if (!in) set(c, "Internal Speakers Switch", NULL, 1); int lv = 40 + vol * 6 / 10; set(c, "Master Playback Volume", NULL, lv); snd_ctl_close(c); if (e) return silent("the speaker path was not set");
++  set(c, "Master Playback Volume", NULL, 0); set(c, "Internal Speakers Switch", NULL, 0); e = set(c, "Playback Mux", in ? hp : spk, 0); if (!in) set(c, "Internal Speakers Switch", NULL, 1); int lv = 40 + vol * 6 / 10; set(c, "Master Playback Volume", NULL, lv); snd_ctl_close(c); if (e && e != -1) return silent("the speaker path was not set");   /* (29 Dec 2026: -1 is "this card has no such control": HDMI sound, a Raspberry Pi, has no path to choose and plays as it is. A path that is there and could not be set, -2 or -3, stays silent) */
+   struct timespec bt; clock_gettime(CLOCK_BOOTTIME, &bt); snprintf(buf, sizeof buf, "%.2f s since power-on landing route %s headphones %d volume %d\n", bt.tv_sec + bt.tv_nsec / 1e9, in ? hp : spk, in, vol); put("/run/r36-audio-ready", buf);
+   say("card after %.0f ms, route %s, headphones %s, level %d %%, set after %.0f ms", (tc - t0) * 1000, in ? hp : spk, in ? "in" : "out", lv, (now() - t0) * 1000);
+   snd_pcm_t *p = NULL; while ((e = snd_pcm_open(&p, "default", SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK)) < 0) { if (now() - t0 > GIVE_UP) return silent("the sound device did not open"); usleep(20000); }

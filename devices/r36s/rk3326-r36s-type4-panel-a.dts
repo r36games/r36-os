@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * R36 Games OS: a board file for the copy R36S-V12 variant 3 with "panel A".
+ * NOT SEEN ON A REAL CONSOLE. (28 December 2026)
+ *
+ * Copyright (C) 2022-26 AURKNIX (https://github.com/AveyondFly)
+ * Copyright (c) 2026 kk&lcdyk
+ *
+ * The whole of rk3326-r36s-type4.dts is taken in as it is: https://github.com/AveyondFly/distribution_rocknix commit c371e7c542ba29cfedb5ce4a8fabf618cb284c8e, projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type4.dts
+ * The screen's start-up commands are those of rk3326-r36s-sauce-panel5-linux.dts: https://github.com/lcdyk0517/arkos.bsp.4.4 commit 026af67eeb606c9c43dd7eeeddb49b6a339d7c40, arch/arm64/boot/dts/rockchip/rk3326-r36s-sauce-panel5-linux.dts
+ */
+
+/dts-v1/;
+#include "rk3326-r36s-type4.dts"
+
+/ {
+	model = "Clone R36s Type 4 Panel A";
+};
+
+&internal_display {
+	compatible = "rocknix,generic-dsi";
+	/* one picture mode, 60.01 a second; "wait=" is read as a hex number of milliseconds */
+	panel_description =
+	"G size=52,70 delays=20,20,20,120,20 format=rgb888 lanes=4 flags=0xe03",
+	"M clock=27450 horizontal=640,120,10,120 vertical=480,17,4,13 default=1",
+	"I seq=b9f11287",
+	"I seq=b2780470",
+	"I seq=b31010fcfc03ff00000000",
+	"I seq=b480",
+	"I seq=b50f0f",
+	"I seq=b67070",
+	"I seq=b82622f013",
+	"I seq=ba338105f90e0e2000000000000000442500910a0000014f01000037",
+	"I seq=bc47",
+	"I seq=bf0211008004",
+	"I seq=c0737350500000127300",
+	"I seq=c17300323277f47777ccccffff1111000032",
+	"I seq=c7b8000a1001090000edc500a5",
+	"I seq=c810401e03",
+	"I seq=cc0b",
+	"I seq=e0000509293c3f3b37050a0c10131013121a000509293c3f3b37050a0c10131013121a",
+	"I seq=e111119100000000",
+	"I seq=e307070b0b0b0b00000000ff04c010",
+	"I seq=e9c810020000b0b11131232880b0b127080004020000000004020000008888ba60240888888888888888ba713518888888888800000001000000000000000000",
+	"I seq=ea970a820203070000000000008188ba17538888888888888088ba064288888888888823000002a500000000000000000000000000000000000000000000",
+	"I seq=efffff01",
+	"I seq=11 wait=fa",
+	"I seq=29 wait=32";
+};
+
+&joypad {
+	/* the switch between the two sticks is enabled by GPIO2 B3 on this board, not B4 */
+	amux-en-gpios = <&gpio2 RK_PB3 GPIO_ACTIVE_LOW>;
+};
+
+&vcc2v8_dvp {
+	/* the maker's own file keeps this supply on at all times (it calls it the backlight's) */
+	regulator-always-on;
+	regulator-boot-on;
+};

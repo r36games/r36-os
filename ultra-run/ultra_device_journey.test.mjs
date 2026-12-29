@@ -2,20 +2,23 @@
 // ultra_newgames.mjs (markUpdated, updatedList), ultra_play.mjs (notePlay, state/_plays.json for the OS link's /v1/games),
 // games/_home/home.mjs (the state table words, the Projects row, Y actions, Undo), ultra-run.mjs (_reload.json: the reload toast).
 // 18 Dec 2026, device journey. A fake account server and temp folders only.   node --test ultra-run/ultra_device_journey.test.mjs
-import test from 'node:test';
+import './own_tmp.mjs'; import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
 import {makeMyGames, mineOf} from './ultra_mygames.mjs';
 import {updatedList} from './ultra_newgames.mjs';
 import {notePlay} from './ultra_play.mjs';
 const HERE = import.meta.dirname, sleep = ms => new Promise(r => setTimeout(r, ms));
+// the R36 in this test has home Wi-Fi and no battery, whatever radio and battery the machine running it has (27 Dec 2026: a factory box with a Wi-Fi radio of its own answered "no Wi-Fi", so nothing was fetched)
+process.env.ULTRA_NET_METERED = '0'; process.env.ULTRA_POWER_DIR = path.join(os.tmpdir(), 'no-power-supply-here');
 
 // the fake account: a queue of answers for the live door; each ask records its since=
 function account(answers, list = []) { const asks = []; const s = http.createServer(async (q, r) => { const u = new URL(q.url, 'http://x');
-    if (u.pathname === '/api/account/mygames/live') { asks.push(u.searchParams.get('since')); const a = answers.shift() || {wait: 60e3, code: 204}; await sleep(a.wait || 0);
+    if (u.pathname === '/api/account/mygames/live') { asks.push(u.searchParams.get('since')); const a = answers.shift() || {wait: 60e3, code: 204}; await new Promise(go => { const w = setTimeout(go, a.wait || 0); if (a.wait > 1e3) w.unref(); });
       if (r.destroyed) return; r.writeHead(a.code || 200, {'content-type': 'application/json'}); return r.end(a.code === 204 ? '' : JSON.stringify(a.body)); }
     if (u.pathname === '/api/account/mygames.json') { r.writeHead(200, {'content-type': 'application/json'}); return r.end(JSON.stringify({device: 'd1', games: list})); }
     r.writeHead(404); r.end(); });
+  s.unref();   /* a test that fails ends too, with its door still open */
   return new Promise(res => s.listen(0, '127.0.0.1', () => res({s, asks, url: 'http://127.0.0.1:' + s.address().port}))); }
 const deps = (A, st, extra = {}) => { const calls = {install: [], after: []}; return {calls, d: {L: {state: st, device: 'd1'}, log: () => {},
   site: async (p, init = {}) => { const r = await fetch(A.url + p, init); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return {status: r.status, j}; },
@@ -57,14 +60,15 @@ test('the open game: "New version ready" and "Reload new version" on hold START,
   const r = fs.readFileSync(path.join(HERE, 'ultra-run.mjs'), 'utf8'), y = fs.readFileSync(path.join(HERE, 'ultra_system.mjs'), 'utf8');
   assert.ok(r.includes("toast('New version ready', null, 4000)") && !r.includes('Press A to reload')); assert.match(y, /id: 'reload', label: t\('Reload new version'\)/); assert.match(y, /id: 'reload'.*host\.quit\(0\)/); });
 
-test('the console draws the one state table and the Y actions, in the spec\'s words, with no popup on Add', () => {
+test('the console draws the one state table and the Y actions, in the standard\'s words, with no popup on Install', () => {
   const s = ['home.mjs', 'model.mjs'].map(f => fs.readFileSync(path.join(HERE, 'games/_home', f), 'utf8')).join('\n');   // (how a game stands is worked out in model.mjs since 24 Dec 2026; model.test.mjs walks every state)
-  for (const w of ['Waiting to sync', 'Syncing', 'Needs ', ' more', 'Did not finish', 'Retry', 'Syncs when connected to your computer', "tr('Add')", "tr('Update')",
-    "tr('Remove')", ' removed.  Y  Undo', "tr('Synced')", "tr('Who can see it')", "tr('Play with')", "tr('Nearby')", 'In progress', 'Passed check', 'Published']) assert.ok(s.includes(w), w);
-  assert.ok(!/tr\('Get'\)/.test(s), 'Add, never Get'); assert.match(s, /g\.sync = 'syncing'; g\.pct = 0; draw\(\);/, 'Add syncs on its own tile, with no connecting picture over the menu');
+  for (const w of ['Needs ', ' more', 'Try again', 'Make room', "GETIT = 'Install'", "tr('Downloads')", "tr('Update')",
+    "tr('home.takeOff')", ' removed.  {top}  Undo', "tr('Who can see it')", "tr('Play with')", "tr('Nearby')"]) assert.ok(s.includes(w), w);
+  for (const w of ['Waiting to sync', 'Did not finish', 'In progress', 'Not installed', 'Syncing', 'Syncs when']) assert.ok(!s.split('\n').some(l => new RegExp("['\"`][^'\"`]*" + w).test(l.replace(/\/\*.*?\*\/|\/\/ .*$/g, '').replace(/console\.log\(.*$/, ''))), 'never on a screen: ' + w);   // (29 Dec 2026: ring, cloud and Downloads say it)
+  assert.ok(!/tr\('(Get|Add)'\)/.test(s), 'Install, never Get or Add'); assert.match(s, /g\.sync = 'syncing'; g\.pct = 0; draw\(\);/, 'it comes on its own tile, with no connecting picture over the menu');
   assert.ok(!/Delete: press A again/.test(s.split('A GAME\'S ACTIONS')[1] || ''), 'no "are you sure" in the actions'); });
 
-test('Settings > Storage: each game by size, A removes it (Removed, A Undo until the next sync), the same queue as Home and the account', () => {
+test('Settings > Storage: each game by size, A removes it and Y undoes, the same queue as Home and the account', () => {
   const st = fs.readFileSync(path.join(HERE, 'ultra_settings.mjs'), 'utf8'), sc = fs.readFileSync(path.join(HERE, 'ultra_store_client.mjs'), 'utf8');
-  assert.match(st, /'\/store\/' \+ \(on \? 'undo-remove' : 'remove-later'\)/); assert.ok(st.includes("t('A Undo')") && !st.includes('Y on the game on Home'));
+  assert.ok(st.includes("'/store/remove-later?id='") && st.includes("'/store/undo-remove?id='") && st.includes("t(' removed.  {top}  Undo')"));
   assert.match(sc, /case '\/store\/remove-later'.*setRemoving/); });

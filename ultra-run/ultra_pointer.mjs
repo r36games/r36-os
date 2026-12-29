@@ -4,10 +4,12 @@
 // for touch, mouse or pointer events and never for keys). A small arrow is drawn over the picture; the D-pad and the left
 // stick move it, A is the finger: pointerdown/mousedown/touchstart where the arrow is, moves while held, and on release
 // pointerup/mouseup/touchend and a click. The arrow and every event are in the page's own px, as a browser gives them.
+import {ownLayer} from './ultra_over.mjs';
+import {performance, setInterval} from './ultra_realtime.mjs';
 export function makePointer(host) {
   const {document, fire, screen} = host, UE = host.G.PointerEvent; let x = screen.w / 2, y = screen.h / 2, down = false, lastAt = performance.now(), moved = true;
   const dir = {ArrowLeft: 0, ArrowRight: 0, ArrowUp: 0, ArrowDown: 0}, SPEED = Math.max(screen.w, screen.h) * .9;   /* (px a second at full push: across the screen in about a second) */
-  const arrow = document.createElement('canvas'); arrow.width = arrow.height = 24; arrow.setAttribute('data-ultra-layer', 'pointer'); arrow.setAttribute('data-ultra-top', '4');
+  const arrow = ownLayer(document.createElement('canvas')); arrow.width = arrow.height = 24; arrow.setAttribute('data-ultra-layer', 'pointer'); arrow.setAttribute('data-ultra-top', '4');
   { const c = arrow.getContext('2d'); c.beginPath(); c.moveTo(2, 2); c.lineTo(2, 20); c.lineTo(7, 15); c.lineTo(11, 22); c.lineTo(14, 21); c.lineTo(10, 14); c.lineTo(17, 14); c.closePath(); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#000'; c.stroke(); }
   document.body.appendChild(arrow);
   const place = () => arrow.setAttribute('style', 'position:absolute;left:' + Math.round(x - 2) + 'px;top:' + Math.round(y - 2) + 'px;width:24px');

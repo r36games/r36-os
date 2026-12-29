@@ -1,0 +1,139 @@
+# WHAT OF THE RUNTIME GOES ONTO A CONSOLE. Every file and folder at the top of ultra-run/ stands here once, under "in" or under "out" with the reason; make-rto.sh makes no overlay while one stands in neither, or while a line names something that is gone.
+# 29 Dec 2026. Before this the pack took a fixed list of folders and said nothing about the rest: keys/ and device-art/ were read by programs on the console for two weeks and were in no card, and nobody was told.
+# in NAME          a file, or a whole folder (make-rto.sh still leaves tests, docs, tools, proof and dev inside it out)
+# in FOLDER/FILE   only that file of it; the folder's own line then says out, and why
+# out NAME REASON  *.test.mjs and *_test.mjs need no line: they are tests and never go in
+
+# folders
+in device-art
+in games
+in kit
+in lang
+in settings
+in vendor
+in net/nearby.sh
+out net        our own servers' and test programs; nearby.sh is the only one a console starts
+out compat     trials on other systems
+out dev        our workshop: old versions, measurements
+out menu-sounds the older release road put them into the menu; the menu of today makes its own sounds
+out native     the source of ultra_native.node: the built one comes as NATIVE= (update-gate.sh asks for it)
+out splash     its source: the built films come from devices/<console>/overlay
+out tests      recorded drives for tests
+out tools      tools for a computer
+
+# files
+out ultra_run_build.sh          builds the native part
+out own_tmp.mjs                 the tests' own helper
+out seen_pictures.mjs           for tests: keeps every picture
+in film_screen.py
+in game-memory.json
+in gl-constants.json
+in library_sync.mjs
+in oldwords.json
+# (only a test loads it, and it keeps that test off the internet. In, because the release's own tests run the packed runtime)
+in test_net_guard.mjs
+in ultra-run.mjs
+in ultra_account.mjs
+in ultra_ai.mjs
+in ultra_asset_prep.mjs
+in ultra_audio.mjs
+in ultra_battery.mjs
+in ultra_bigfiles.mjs
+in ultra_carry.mjs
+in ultra_check.mjs
+in ultra_children.mjs
+in ultra_chip.mjs
+in ultra_coming.mjs
+in ultra_devkit.mjs
+in ultra_door_client.mjs
+in ultra_downloads.mjs
+in ultra_fits.mjs
+in ultra_framegov.mjs
+in ultra_frames.mjs
+in ultra_game_door.mjs
+in ultra_gameclock.mjs
+in ultra_gpucounters.mjs
+in ultra_hung.mjs
+in ultra_kidnet.mjs
+in ultra_later.mjs
+in ultra_leave.mjs
+in ultra_library.mjs
+in ultra_lights.mjs
+in ultra_loadback.mjs
+in ultra_loader.mjs
+in ultra_look.mjs
+in ultra_mdns.mjs
+in ultra_menu.mjs
+in ultra_menu_dark.mjs
+in ultra_music.mjs
+in ultra_mygames.mjs
+in ultra_net.mjs
+in ultra_net_server.mjs
+in ultra_netcards.mjs
+in ultra_netline.mjs
+in ultra_newgames.mjs
+in ultra_oldwords.mjs
+in ultra_onetile.mjs
+in ultra_over.mjs
+in ultra_own_road.mjs
+in ultra_pad.mjs
+in ultra_padkind.mjs
+in ultra_page.mjs
+in ultra_people.mjs
+in ultra_pictures.mjs
+in ultra_plain.mjs
+in ultra_play.mjs
+in ultra_playstate.mjs
+in ultra_pointer.mjs
+in ultra_poweroff.mjs
+in ultra_progress.mjs
+in ultra_readouts.mjs
+in ultra_ready.mjs
+in ultra_realtime.mjs
+in ultra_remote.mjs
+in ultra_remote_apps.mjs
+in ultra_remote_cert.mjs
+in ultra_report.mjs
+in ultra_restart_count.mjs
+in ultra_room.mjs
+in ultra_rumble.mjs
+in ultra_saveplace.mjs
+in ultra_saves.mjs
+in ultra_set.mjs
+in ultra_settings.mjs
+in ultra_size3d.mjs
+in ultra_sound_watch.mjs
+in ultra_speaker.mjs
+in ultra_stage.mjs
+in ultra_start.mjs
+in ultra_start_door.mjs
+in ultra_startwords.mjs
+in ultra_stickmenu.mjs
+in ultra_storage.mjs
+in ultra_store.mjs
+in ultra_store_client.mjs
+in ultra_sync.mjs
+in ultra_system.mjs
+in ultra_takeoff.mjs
+in ultra_trust.mjs
+in ultra_unzip.mjs
+in ultra_update.mjs
+in ultra_update_state.mjs
+in ultra_update_swap.mjs
+in ultra_video.mjs
+in ultra_watch.mjs
+in ultra_watch_worker.mjs
+in ultra_watchdog.mjs
+in ultra_webgl2.mjs
+in ultra_wifi_state.mjs
+in ultra_wifiscan.mjs
+in ultra_worker.mjs
+in ultra_worker_boot.mjs
+in ultra_zone.mjs
+in warm_compile_cache.mjs
+# only in this repo
+out fonts      made by tools/make-font.py; pack/build-pack.sh puts them on the base card
+out pack       makes the base card's pack, on a computer
+out package-lock.json          for a computer
+out package.json               for a computer
+in ultra_updates_off.mjs

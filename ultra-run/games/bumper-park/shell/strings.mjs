@@ -13,11 +13,11 @@ export const STRINGS = {
     yourCode: 'Your code', theirCode: 'Their code', share: 'Share', go: 'Go', start: 'Start',
     waitingFor: 'Waiting for friends', joined: 'is here', anyone: 'Anyone can join', friendsOnly: 'Friends only',
     pickFour: 'Pick 4 pictures', sayIt: 'Say it', orNumber: 'or the number',
-    askGrownUp: 'A grown-up will say yes', friendAdded: 'Friend added', notFriend: 'Only friends can join',
+    asked: 'Friend request sent', friendAdded: 'Friend added', notFriend: 'Only friends can join',
     friendPlaying: n => n + ' is playing', playWith: n => 'Play with ' + n, leaveGame: 'Leave game',
     badCode: 'That code did not work', gameOf: n => n + "'s game",
     noGame: 'No game with that code', full: 'That game is full', update: 'Needs an update', offline: 'No internet',
-    signIn: 'Ask a grown-up to sign in', connecting: 'Joining', starting: 'Starting', left: 'left',
+    signIn: 'Sign in to play with friends', connecting: 'Joining', starting: 'Starting', left: 'left',
     // Connect (the device finds and joins a home server, hub or cloud core; names shown are the servers' own)
     connect: 'Connect', lookAgain: 'Look again', looking: 'Looking', nothingFound: 'Nothing found', found: 'Found',
     samePictures: 'Same pictures there?', pressThere: 'Press Connect on the server', whoPlays: 'Who is playing?',

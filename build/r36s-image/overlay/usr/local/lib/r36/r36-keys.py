@@ -67,6 +67,19 @@ def hp_route(inside, start=False):
     amixer('cset', 'name=Playback Mux', HROUTE if inside else ROUTE)
     if not inside: amixer('cset', 'name=Internal Speakers Switch', 'on')
     if not start: amixer('cset', 'name=Master Playback Volume', str(was)) if was is not None else vol(cfg['volume'], False)
+# A LOOSE HEADPHONE SOCKET (25 Dec 2026): each change it reports turned the speaker off and on at once, which is a crackle, and nothing was written down. A change now counts only when it has stood for STEADY s, and how many there were
+# is kept for the report: this start's in the first line, the start before in the second (/var/lib/r36/headphones.txt, on the card at most once in 10 s and only after a change)
+STEADY = .25; HPLOG = '/var/lib/r36/headphones.txt'
+class Socket:
+    def __init__(self): self.inside = None; self.want = None; self.at = self.last = 0; self.seen = self.moved = 0; self.noted = 0; self.before = (rtext(HPLOG).splitlines() or [''])[0].split(': ', 1)[-1]
+    def event(self, v, now): self.seen += 1; self.want = v; self.at = self.last = now
+    def tick(self, now):
+        if self.want is not None and now - self.at >= STEADY:
+            v, self.want = self.want, None
+            if v != self.inside: self.inside = v; self.moved += 1; hp_route(v); print('headphones', 'in' if v else 'out', flush=True)
+        if self.seen > self.noted and now - self.last > 10:
+            try: write(HPLOG, 'this start: %d changes, %d taken\nthe start before: %s\n' % (self.seen, self.moved, self.before or 'none')); self.noted = self.seen
+            except OSError: self.last = now   # (asked again in 10 s)
 SETS = ['/opt/ultra-run/state/settings.json', '/opt/r36/state/settings.json', '/opt/r36/pack/state/settings.json']
 BAT = '/sys/class/power_supply/battery/'; RUN = '/run/r36-charge.json'; DEF = '/run/r36-charge-default'
 CHG = {'next': 0, 'error': None, 'fd': None, 'st': {'full': False, 'hot': False}, 'last': None, 'since': 0, 'cur0': None}
@@ -193,7 +206,7 @@ def charge_tick(now):
     limits_tick(now)
     if now < CHG['next']: return
     CHG['next'] = now + 10; power_tick()
-    cap = int(rd(BAT + 'capacity') or 0); plugged = any(rd(p) == '1' for p in glob.glob('/sys/class/power_supply/*/online'))
+    cap = int(rd(BAT + 'capacity') or 0); plugged = any(rd(p) == '1' and rd(p[:-6] + 'scope') != 'Device' for p in glob.glob('/sys/class/power_supply/*/online'))   # (27 Dec 2026) a pad's own battery is a device's, not the console's
     host = host_role(); on = smart(); playing = os.path.exists('/run/ultra-playing') or game(); temp = soc_temp()
     en, gentle, why, CHG['st'] = policy(CHG['st'], plugged, host, cap, on, playing, temp)
     if CHG['error'] and not en: en, why = True, why + ', but the charger cannot be stopped'
@@ -225,9 +238,10 @@ def devs():
     out = {}
     for p in sorted(glob.glob('/sys/class/input/event*/device')):
         dev = '/dev/input/' + p.split('/')[4]
-        try: name = open(p + '/name').read().strip(); sw = open(p + '/capabilities/sw').read().split()
-        except OSError: continue
+        try: name = open(p + '/name').read().strip(); sw = open(p + '/capabilities/sw').read().split(); k = int(''.join(w.rjust(16, '0') for w in open(p + '/capabilities/key').read().split()) or '0', 16)
+        except (OSError, ValueError): continue
         if name == 'adc-keys' or 'joypad' in name.lower() or 'gamepad' in name.lower(): out[dev] = 'keys'
+        elif k >> 116 & 1 and not k >> 0x130 & 1: out[dev] = 'keys'   # (the power button)
         elif sw and int(sw[-1], 16) & 4: out[dev] = 'headphone'
     return out
 SKIP = (b'--warmshaders', b'--offscreen')   # (the background's own runs are no game)
@@ -270,6 +284,29 @@ def end_game(w):
         try: os.kill(p, signal.SIGKILL)
         except OSError: pass
     print('it did not close in %d s: ended' % CLOSE_S, pid, flush=True); return True
+# A PROGRAM THAT HANGS HEARS NO BUTTON (26 Dec 2026): not START, and not the power button, which the system leaves to it. ultra-run.mjs leaves a sign of life every second; when the last one is HUNG_S old, the buttons do from here
+# what they do in a game that is well: START held leaves for the menu, power tapped turns the screen off and any button on again, power held one second switches off
+ALIVE = '/run/ultra-alive'; HUNG_S = 5; OFFMARK = '/run/ultra-screen-off'; RAW = None   # (RAW: the light there was before the screen was turned off from here)
+def hung():
+    """the program on the screen, when it has given no sign of life for HUNG_S; 0: it is well, it has ended, or it is a runtime that gives none"""
+    try: pid, at = open(ALIVE).read().split(); pid = int(pid); at = float(at)
+    except (OSError, ValueError): return 0
+    return pid if time.monotonic() - at > HUNG_S and born(pid) else 0
+def light(on):
+    global RAW
+    if not BL: return
+    try:
+        if on: raw, RAW = RAW, None; os.path.exists(OFFMARK) and os.remove(OFFMARK)
+        else: RAW = int(open(BL + '/brightness').read()) or round(blmax * cfg['brightness'] / 100); write(OFFMARK, str(RAW)); raw = 0
+        with open(BL + '/brightness', 'w') as f: f.write(str(raw))
+    except (OSError, ValueError) as e: print('light: %s' % e, flush=True)
+def power_off(pid):
+    """what hangs is ended first: the system would wait for it"""
+    print('power held, and the program on the screen does not answer:', pid, flush=True)
+    for p in family(pid):
+        try: os.kill(p, signal.SIGKILL)
+        except OSError: pass
+    restore(); subprocess.run(['systemctl', 'poweroff'])
 def main():
     try: import gauge; gauge.first(pmic, float(rtext('/proc/uptime').split()[0]))   # (24 Dec: before anything that waits: the menu shows no battery number until this has looked)
     except Exception as e: print('gauge: %s %s' % (type(e).__name__, e), flush=True)
@@ -287,7 +324,7 @@ def main():
     bl(cfg['brightness'], False)
     signal.signal(signal.SIGTERM, charge_off_exit)
     restore()   # (a restart never leaves the charger off, or at 500 mA, from before)
-    fds = {}; fn = 0; alone = False; going = None; held = 0; rep = 0; dirty = 0; scan = 0
+    sock = Socket(); fds = {}; start = power = 0; fn = 0; alone = False; going = None; held = 0; rep = 0; dirty = 0; scan = 0
     while True:
         now = time.time()
         if now > scan:
@@ -300,21 +337,29 @@ def main():
                 if k == 'headphone':
                     inside = bool(struct.unpack('Q', fcntl.ioctl(f, 0x8008451b, bytes(8)))[0] & 4)
                     if inside != now_in: hp_route(inside)
-                    now_in = None   # (known once: from here the events say)
+                    now_in = None; sock.inside = inside   # (known once: from here the events say)
             # (0.3.6: the route, speaker switch and volume are set, the headphones' state included: the power-on landing sound,
             # which waited for this marker until 0.3.10, now writes it itself when it has set them: this is for a start with no such sound)
             if not os.path.exists('/run/r36-audio-ready'):
                 try: write('/run/r36-audio-ready', '%.2f s since power-on\n' % float(open('/proc/uptime').read().split()[0]))
                 except (OSError, ValueError): pass
-        r, _, _ = select.select(list(fds), [], [], .05 if held or dirty or fn or going else 1)
+        r, _, _ = select.select(list(fds), [], [], .05 if held or dirty or fn or going or start or power or sock.want is not None else 1)
         for f in r:
             try: data = os.read(f, 24 * 64)
             except BlockingIOError: continue
             except OSError: os.close(f); fds.pop(f); continue
             for i in range(0, len(data) - 23, 24):
                 _, _, t, c, v = struct.unpack('qqHHi', data[i:i + 24])
-                if t == 5 and c == 2: hp_route(bool(v)); continue
+                if t == 5 and c == 2: sock.event(bool(v), time.time()); continue
                 if t != 1 or v == 2: continue
+                if RAW is not None:   # (dark from here: this press only brings the picture back)
+                    if v: light(True)
+                    start = power = 0; continue
+                if c == 315: start = time.time() if v else 0
+                if c == 116:
+                    if v: power = time.time()
+                    elif power: power = 0; hung() and light(False)
+                    continue
                 if c == 316:
                     if v: fn, alone = time.time(), True
                     else: fn = 0
@@ -329,10 +374,16 @@ def main():
                         continue
                     if fn: bl(cfg['brightness'] + (10 if up else -10)); dirty = time.time()
                     else: held = 1 if up else -1; vol(cfg['volume'] + 6 * held); rep = time.time() + .35; dirty = time.time()
-        now = time.time(); charge_tick(now)
+        now = time.time(); sock.tick(now); charge_tick(now)
         if fn and alone and now - fn > 2 and not going:
             g = game_pid()
             if g: alone = False; going = leave(g)
+        if start and now - start > 1.5 and not going:
+            g = game_pid()
+            if g and g == hung(): start = 0; going = leave(g)
+        if power and now - power > 1:
+            g = hung()
+            if g: power = 0; power_off(g)
         if going and now > going[2]: end_game(going); going = None
         if held and now > rep: vol(cfg['volume'] + 6 * held); rep = now + .12; dirty = now
         if dirty and now - dirty > 1.5: dirty = 0; save()

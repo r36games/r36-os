@@ -10,6 +10,7 @@
 // (on for strength x 30 ms of every 30 ms, by native/ultra_rumble.c). The player's Settings (Controls: Rumble on/off and strength) scale or stop it.
 // Battery: the motor runs at most MAX_MS per call (a long effect still resolves at its own end), and not at all under
 // LOW_BATTERY % unplugged. Absent pad, no FF, or a console whose device.json says it has no motor: every call is a quiet no-op.
+import {performance, setTimeout, clearTimeout} from './ultra_realtime.mjs';
 import {readdirSync, readFileSync, existsSync, writeFileSync, unlinkSync, writeFile} from 'node:fs';
 
 const FF_RUMBLE = 0x50, PERIOD = 30;

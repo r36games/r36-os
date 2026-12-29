@@ -8,15 +8,15 @@ body:
     validations: {required: true}
   - type: input
     id: version
-    attributes: {label: R36 Games OS version or commit, placeholder: 0.3.0}
+    attributes: {label: R36 Games OS version or commit, description: "On a console: Settings, System, About.", placeholder: 0.3.16.1}
     validations: {required: true}
   - type: input
     id: where
-    attributes: {label: Where it ran, placeholder: "R36S with EmuELEC 4.7, or Ubuntu 24.04 on a PC"}
+    attributes: {label: Where it ran, placeholder: "R36 Ultra, R36S, Raspberry Pi 4, or Ubuntu 24.04 on a PC"}
     validations: {required: true}
   - type: input
     id: game
     attributes: {label: Game, description: Leave empty if it was not in a game.}
   - type: textarea
     id: log
-    attributes: {label: Log, description: "On a handheld: start.txt and the last 50 lines of log.txt from ports/r36-games-os. On a PC: what the terminal printed.", render: text}
+    attributes: {label: Log, description: "On a console: R36-REPORT.txt from the card's BOOT drive. Look through it first and take out anything private. On a PC: what the terminal printed.", render: text}

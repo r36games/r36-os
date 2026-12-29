@@ -2,6 +2,7 @@
 // none, and without it every road piece is made while driving (190 to 300 ms each on the console: the jolts).
 // This is the small part of IndexedDB that ultra_pieces.js calls (open, createObjectStore, transaction, objectStore,
 // get, put, clear, getAllKeys), kept as one file per piece on the card. Reading and writing happen off the game's core.
+import {setTimeout} from './ultra_realtime.mjs';
 import {mkdirSync, readdirSync, unlinkSync, existsSync} from 'node:fs';
 import {readFile, writeFile, rename} from 'node:fs/promises';
 import {serialize, deserialize} from 'node:v8';
@@ -13,7 +14,8 @@ const enc = k => String(k).replace(/[^a-z0-9._-]/g, c => '~' + c.charCodeAt(0).t
 const dec = n => n.replace(/~([0-9a-f]{4})/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
 export const saveName = enc;
 export function makeIndexedDB(root, onFault = () => {}) {
-  const later = (rq, work) => { Promise.resolve().then(work).then(v => { rq.result = v; if (rq.onsuccess) rq.onsuccess({target: rq}); if (rq._tx && rq._tx.oncomplete) setTimeout(() => rq._tx.oncomplete && rq._tx.oncomplete({}), 0); },
+  let open = 0;   /* (how many are under way: a game is not closed over one, ultra-run.mjs quit) */
+  const later = (rq, work) => { open++; Promise.resolve().then(work).finally(() => { open--; }).then(v => { rq.result = v; if (rq.onsuccess) rq.onsuccess({target: rq}); if (rq._tx && rq._tx.oncomplete) setTimeout(() => rq._tx.oncomplete && rq._tx.oncomplete({}), 0); },
     e => { rq.error = e; if (rq.onerror) rq.onerror({target: rq}); }).catch(onFault); return rq; };
   const store = dir => ({
     get: key => later({}, async () => { try { return deserialize(await readFile(path.join(dir, enc(key) + '.bin'))); } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -23,7 +25,7 @@ export function makeIndexedDB(root, onFault = () => {}) {
     clear() { const rq = {_tx: this._tx}; return later(rq, async () => { for (const n of readdirSync(dir)) if (n.endsWith('.bin') || n.endsWith('.tmp')) unlinkSync(path.join(dir, n)); }); },
   });
   const md = d => { try { mkdirSync(d, {recursive: true}); return null; } catch (e) { return e; } };   // a full or read-only card must not throw into the game
-  return {open(name) { const dir = path.join(root, String(name).replace(/[^\w.-]/g, '_')); const bad = md(dir);
+  return {busy: () => open > 0, open(name) { const dir = path.join(root, String(name).replace(/[^\w.-]/g, '_')); const bad = md(dir);
     if (bad) { const rq = {result: undefined, error: bad, onupgradeneeded: null, onsuccess: null, onerror: null};   // like a browser: onerror, never a throw
       setTimeout(() => { try { if (rq.onerror) rq.onerror({target: rq}); } catch (e) { onFault(e); } }, 0); return rq; }
     const sdir = n => { const raw = path.join(dir, String(n)); return !/[\\/]/.test(String(n)) && existsSync(raw) ? raw : path.join(dir, enc(n)); };   /* (a folder an older build made under the plain name stays in use) */

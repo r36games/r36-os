@@ -15,7 +15,9 @@
 //   POST /library/remix-thumb?id=  the remix's picture as a PNG data URL (Studio renders it from the saved edits) saved as remixes/<id>.json with the original's licence and credit
 // A remix is an edit list over its original (colours, texture, scale, parts, name), the way photo apps keep edits: the
 // original file stays untouched, the remix is a few hundred bytes and always carries the original's licence and credit.
+import {setTimeout, clearTimeout, setInterval} from './ultra_realtime.mjs';
 import fs from 'node:fs';
+import {freeRoom} from './ultra_room.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {prepareModel, BUDGET} from './ultra_asset_prep.mjs';
@@ -52,7 +54,7 @@ export function makeLibrary(L, opt = {}) {
   const get = async (url, ms = 20000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
     try { const r = await fetch(url, {signal: c.signal}); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url); return r; } finally { clearTimeout(t); } };
   const ext = a => { const e = path.extname(new URL(a.url).pathname).toLowerCase(); return e || '.' + (a.format || 'bin'); };
-  const metaOf = id => rj(path.join(D, id + '.json'));
+  const metaOf = id => { const m = ID.test(id) ? rj(path.join(D, id + '.json')) : null; return m && ID.test(String(m.id)) ? m : null; };
   // the console copy Studio draws (ultra_asset_prep.mjs): textures and triangles cut to this device's budget, once per model
   const budget = BUDGET[L.profile] || BUDGET.r36s;
   async function prep(m) { if (m.format !== 'glb' || (m.play && m.playBudget === JSON.stringify(budget) && fs.existsSync(path.join(D, m.play)))) return m;
@@ -127,7 +129,7 @@ export function makeLibrary(L, opt = {}) {
     res.writeHead(200, {'content-type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'access-control-allow-origin': '*', 'cache-control': 'no-store'});
     fs.createReadStream(f).pipe(res); }
 
-  const state = () => { let free = null; try { const s = fs.statfsSync(fs.existsSync(D) ? D : path.dirname(D)); free = s.bavail * s.bsize; } catch {}
+  const state = () => { const free = freeRoom(fs.existsSync(D) ? D : path.dirname(D));
     return {usb: usb(), online, stamp, dir: D, free, job}; };
 
   // the HTTP part, called by the store client's server for any /library/ path; returns false when the path is not ours

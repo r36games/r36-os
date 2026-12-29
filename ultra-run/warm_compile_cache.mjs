@@ -23,14 +23,18 @@ enableCompileCache(DIR);
 spawnSync(process.execPath, [path.join(RT, 'ultra-run.mjs')], {cwd: RT, stdio: 'ignore', env: process.env, timeout: 3600e3});   /* (it may be paused while the menu is used, the OS's hold.sh) */
 // 2. what the menu and the system layer load (ultra-run.mjs's own imports, the home menu's files): every module in these folders
 const ls = (d, re = /\.(mjs|js)$/) => { try { return readdirSync(path.join(RT, d)).filter(f => re.test(f) && !/\.test\.mjs$/.test(f)).map(f => path.join(d, f)); } catch { return []; } };
-const NOT = new Set(['ultra_watch_worker.mjs']);   // (a worker's body: it needs its parent's port at the top)
+const NOT = new Set(['ultra_watch_worker.mjs', 'ultra_start_door.mjs']);   // (a worker's body: it needs its parent's port at the top. A small program that ends when it is done: it ended this one too, without a word, so nothing after "ultra_start" was ever made ahead)
 const files = [...ls('.', /^(ultra_[\w]+|library_sync)\.mjs$/).filter(f => !NOT.has(path.basename(f))), ...ls('settings'), ...ls('lang'), ...ls('kit/shell'), ...ls('kit/shell/brand'),
   'kit/ui/index.mjs', 'kit/governor/index.mjs', 'kit/keyboard/index.mjs', ...ls('games/_home'), ...ls('games/_home/shell'), ...ls('games/_home/shell/brand'), ...ls('games/ultra-settings')]
   .filter(f => existsSync(path.join(RT, f)));
+const exit = process.exit; process.exit = c => { throw new Error('ends itself: ' + c); }; const left = () => console.error('warm_compile_cache: ended before its work was done'); process.on('exit', left);   // i18n-ok
 let n = 0; for (const f of files) { try { await import(pathToFileURL(path.join(RT, f)).href); } catch {} n++; }
+process.exit = exit; process.off('exit', left);
 // 3. the CommonJS parts the runtime requires (the page model, the 2D canvas), from where ultra-run.mjs requires them
 const req = createRequire(path.join(RT, 'ultra-run.mjs')); for (const m of ['./vendor/linkedom.cjs', '@napi-rs/canvas']) try { req(m); n++; } catch {}
 flushCompileCache(); const dir = getCompileCacheDir();
 let entries = 0; try { entries = readdirSync(dir).length; } catch {}
 console.log('warm_compile_cache: ' + n + ' modules looked at, ' + entries + ' entries in ' + dir);   // i18n-ok
+// 4. the same again as the launcher starts a game: node keeps a folder of its own for its young-memory option, so the games found none of this, and the first game after an update compiled it all again (28 Dec 2026)
+if (!process.env.R36_WARM_GAME) spawnSync(process.execPath, ['--max-semi-space-size=16', fileURLToPath(import.meta.url), RT], {cwd: RT, stdio: 'inherit', env: {...process.env, R36_WARM_GAME: '1'}, timeout: 3600e3});
 process.exit(entries ? 0 : 1);

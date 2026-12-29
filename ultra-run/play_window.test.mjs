@@ -2,7 +2,7 @@
 // A WINDOW OF THE FRAME REPORT MARKED "playing" HOLDS PLAY AND NOTHING ELSE. It was marked by the game's state when it was reported, so the first one held the end of the load too
 // (a large game, 23 Dec: play from 8.64 s, the window from about 5 s) and its freezes were judged as play. Needs the console's add-on built for this machine: node --test play_window.test.mjs
 // PLAY_WINDOW_RT=DIR runs another runtime folder (an older one, to see these fail).
-import test from 'node:test'; import assert from 'node:assert/strict'; import {spawnSync} from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
+import './own_tmp.mjs'; import test from 'node:test'; import assert from 'node:assert/strict'; import {spawnSync} from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 const HERE = process.env.PLAY_WINDOW_RT || path.dirname(fileURLToPath(import.meta.url)), why = process.platform === 'linux' ? false : 'needs the runtime\'s Linux add-on';
 // the game draws every frame, holds the main thread for 400 ms once while it loads, and shows #hud when play begins; when: what decides that
 function run(t, when, seconds, playing = '#hud') {
@@ -13,7 +13,7 @@ const gl = document.getElementById('c').getContext('webgl2'), T0 = performance.n
 const play = () => { if (on) return; on = 1; document.getElementById('hud').hidden = false; }, stall = () => { if (stalled) return; stalled = 1; const a = performance.now(); while (performance.now() - a < 400); };
 const f = () => { requestAnimationFrame(f); const at = performance.now() - T0; gl.clearColor(at % 1000 / 1000, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); ${when} }; requestAnimationFrame(f);
 </script></body></html>`);
-  const r = spawnSync(process.execPath, ['ultra-run.mjs', 'pw', '--site=' + path.join(T, 'site'), '--state=' + path.join(T, 's'), '--offscreen', '--size=720x720', '--nosound', '--nosystem', '--seconds=' + seconds, '--report=' + path.join(T, 'r.json')],
+  const r = spawnSync(process.execPath, ['ultra-run.mjs', 'pw', '--site=' + path.join(T, 'site'), '--state=' + path.join(T, 's'), '--offscreen', '--size=720x720', '--nosound', '--nosystem', '--verbose', '--seconds=' + seconds, '--report=' + path.join(T, 'r.json')],
     {cwd: HERE, encoding: 'utf8', timeout: 90e3, env: {...process.env, ULTRA_LIVE_FILE: path.join(T, 'live.json'), ULTRA_STATE_ROOT: T, ULTRA_SETTINGS: path.join(T, 'settings.json'), ULTRA_RUN_PORT: '9'}});
   const said = r.stdout + r.stderr; assert.ok(fs.existsSync(path.join(T, 'r.json')), said.slice(-1500)); const rep = JSON.parse(fs.readFileSync(path.join(T, 'r.json'), 'utf8'));
   const lines = said.split('\n').filter(l => /^\[ultra-run\] (playing$|\{)/.test(l)).map(l => l.endsWith('playing') ? 'playing' : JSON.parse(l.slice(12))); assert.equal(rep.faults, 0, JSON.stringify(rep.faultList));

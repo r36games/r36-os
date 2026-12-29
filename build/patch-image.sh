@@ -18,6 +18,8 @@ if [ -n "${KERNEL:-}" ]; then for f in Image patches.txt kernel.config; do [ -s 
 if [ -n "${BENCH_KERNEL:-}" ]; then [ -n "${TEST_KEY:-}" ] || { echo "BENCH_KERNEL: only on a test card (TEST_KEY)"; exit 1; }; BREL=$(ls "$BENCH_KERNEL/modules/lib/modules"); [[ "$BREL" == *-bench && "$BREL" != *[[:space:]]* && -s "$BENCH_KERNEL/Image" ]] || { echo "BENCH_KERNEL: not a measuring kernel: $BREL"; exit 1; }; echo "measuring kernel beside it: $BREL $(sha256sum < "$BENCH_KERNEL/Image" | cut -c1-16)"; fi
 if [ -n "${TEST_KEY:-}" ]; then [[ "$V" =~ -TEST[0-9]*$ ]] || { echo "TEST_KEY: only for a card whose version ends in -TEST, not $V"; exit 1; }; grep -qE "^[0-9a-f]{64}$" "$TEST_KEY" || { echo "TEST_KEY: not the public half"; exit 1; }; cp "$TEST_KEY" $T/test-key.pub; echo "THIS IS A TEST CARD: it carries the test key"
 elif [[ "$V" =~ -TEST[0-9]*$ ]]; then echo "a test card ($V) needs TEST_KEY, the public half (docs/test-cards.md): without it the console refuses every test runtime"; exit 1; fi
+# UPDATES=off (25 Dec 2026): the card says of itself that automatic updates are off until somebody switches them on (/etc/r36/updates-off, read by ultra_updates_off.mjs). For a system of your own, which our update would replace. Not given: they are on
+case "${UPDATES:-}" in off) echo off > $T/updates-off; echo "automatic updates: off on this card";; "") ;; *) echo "UPDATES is off or not there at all, not $UPDATES"; exit 1;; esac
 # THE FAST SETTINGS (23 Dec 2026, build/trial): on an R36 Ultra test card with a kernel of its own, a second way to start beside the plain one. BEST_KERNEL=<Image>: its kernel, the one best-kernel.sha256 names
 TRIALS=0; LTR=/var/tmp/r36trial.$$   # (inside the container, gone with it, as LX)
 [ -n "${KERNEL:-}" ] && [ "$DEV" = r36-ultra ] && [[ "$V" =~ -TEST[0-9]*$ ]] && TRIALS=1
@@ -93,6 +95,8 @@ fi
  PR=(); for n in "${SKIPG[@]}"; do PR+=(-path "./opt/r36/games/$n" -o); done; PR+=(-false)
  if [ -n "${RTO:-}" ]; then ( cd "$RTO" && find . -mindepth 1 \( "${PR[@]}" \) -prune -o -type d -print | sort ) | while read -r d; do echo "mkdir ${d#.}"; done
    ( cd "$RTO" && find . \( "${PR[@]}" \) -prune -o -type f -print | sort ) | while read -r f; do f=${f#.}; echo "rm $f"; echo "write $RTO$f $f"; echo "sif $f mode 0100644"; echo "sif $f uid 0"; echo "sif $f gid 0"; done; fi
+ # (28 Dec 2026) the sums of the menu's own files, as an update carries them (menu-mend.sh)
+ if [ -n "${RTO:-}" ]; then bash $R/build/menu-files.sh $T/menu-files.txt $O $([ ! -d "$DO" ] || echo "$DO") "$RTO" >&2 && { echo "rm /usr/local/lib/r36/menu-files.txt"; echo "write $T/menu-files.txt /usr/local/lib/r36/menu-files.txt"; echo "sif /usr/local/lib/r36/menu-files.txt mode 0100644"; }; fi
  # (18 Dec, 0.3.7) the runtime overlay owns the top-level modules of /opt/r36: a module the base image has and the runtime no longer
  # ships goes (ultra_levels.mjs, gone from the runtime in 36fac906, stayed from the base and carried a private name onto the 0.3.7 cards)
  if [ -n "${RTO:-}" ] && [ -d "$RTO/opt/r36" ]; then debugfs -R "ls -p /opt/r36" $T/p2 2>/dev/null | awk -F/ '$3 ~ /^0?100/ && $6 ~ /\.(mjs|js)$/ {print $6}' \
@@ -156,6 +160,7 @@ fi
  # PUBLIC=1: a card for anyone. A cable link with ssh, if the base card had one, is taken out
  if [ "${PUBLIC:-0}" = 1 ]; then for f in /etc/systemd/system/multi-user.target.wants/r36-cable.service /etc/systemd/system/r36-cable.service /etc/systemd/system/multi-user.target.wants/r36-testlink.service /etc/systemd/system/r36-testlink.service /etc/r36/sshd_wifi /usr/local/lib/r36/cable.sh /etc/r36/test_key /etc/r36/sshd_test /var/lib/r36/host_key /var/lib/r36/host_key.pub; do echo "rm $f"; done; fi
  # THE TEST KEY (0.3.10, test-door.mjs): its public half, only on a card whose version ends in -TEST. Every other card has any left over taken off
+ echo "rm /etc/r36/updates-off"; if [ "${UPDATES:-}" = off ]; then echo "write $T/updates-off /etc/r36/updates-off"; echo "sif /etc/r36/updates-off mode 0100644"; fi
  echo "rm /etc/r36/test-key.pub"; if [ -n "${TEST_KEY:-}" ]; then echo "write $T/test-key.pub /etc/r36/test-key.pub"; echo "sif /etc/r36/test-key.pub mode 0100644"; fi
  # (last of all, so nothing older goes over it: the device folder carries a Wi-Fi driver for the usual kernel)
  if [ -n "${KERNEL:-}" ]; then rmtree /usr/lib/modules/$KREL; (cd "$KERNEL/modules/lib/modules" && find "$KREL" -type d | sort | sed 's#^#mkdir /usr/lib/modules/#'; find "$KREL" -type f | sort | while read -r f; do echo "rm /usr/lib/modules/$f"; echo "write $KERNEL/modules/lib/modules/$f /usr/lib/modules/$f"; echo "sif /usr/lib/modules/$f mode 0100644"; done)
@@ -199,7 +204,7 @@ DNAME=$(python3 -c "import json;print(json.load(open('$T/device.json'))['name'])
 MTOOLS_SKIP_CHECK=1 mtype -i $T/p1 ::README.txt | sed "1s/.*/R36 Games OS for $DNAME, $V\r/" > $T/README.txt
 MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 $T/README.txt ::README.txt
 # (0.3.10: the desktop app reads here which newer words of r36-setup.json this card knows, before it writes them)
-printf '{"format": 1, "reads": ["ask"]}\n' > $T/reads.json; MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 $T/reads.json ::r36-setup-reads.json
+printf '{"format": 1, "reads": ["ask", "pin"]}\n' > $T/reads.json; MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 $T/reads.json ::r36-setup-reads.json
 # the device's own screen tree first, when the image came from another device's build
 FDT0=$(python3 -c "import json;print(json.load(open('$T/device.json'))['panels'][0])")
 MTOOLS_SKIP_CHECK=1 mtype -i $T/p1 ::extlinux/extlinux.conf | tr -d '\r' > $T/ext0.conf
@@ -226,6 +231,13 @@ P
   python3 $R/build/r36s-image/mkscr.py $T/boot.cmd $T/boot.scr; MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 $T/boot.scr ::boot.scr
 fi
 MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 $T/extlinux.conf ::extlinux/extlinux.conf; cat $T/extlinux.conf
+# (the 41 boards, 28 Dec) every board file device.json names is on BOOT, or nothing is built: a card that lacks one cannot start on that kind, and before this
+# line nobody was told. A base image from before then lacks the ones of devices/<id>/*.dts: BOARD_DTBS=<folder> (raw/ of build/boards/dtb-only.sh, or
+# out/dtb of build-boot.sh with the same sources) gives them. Only a file that is NOT on BOOT is taken, so no board file a card already has changes here.
+for n in $(python3 -c "import json;print(' '.join(json.load(open('$T/device.json')).get('more_boards', [])))"); do
+  [ -z "$(MTOOLS_SKIP_CHECK=1 mdir -b -i $T/p1 ::dtb/$n 2>/dev/null)" ] || continue
+  [ -n "${BOARD_DTBS:-}" ] && [ -s "$BOARD_DTBS/$n" ] || { echo "board file $n (device.json more_boards) is not on the base image: give BOARD_DTBS=<raw folder of build/boards/dtb-only.sh>"; exit 1; }
+  MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 "$BOARD_DTBS/$n" ::dtb/$n || exit 1; echo "board file added: $n"; done
 # THE BOARD FILES LOCKED (17 Dec: the 0.3.5 cards had the base image's trees unlocked: the USB port started as a host with no
 # vbus-supply, and the built-in storage open). lock-dtb.sh on every tree on BOOT: storage off, the port a device at start, its 5 V
 # switched by the role only. EMMC_READ below then opens the storage again, read only, in the device's own screen trees.
@@ -241,15 +253,20 @@ CRASH_MEMORY=$(python3 -c "import json;print(0 if json.load(open('$T/device.json
 for f in $T/lockdtb/*.dtb; do MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 $f ::dtb/$(basename $f) || exit 1; done
 # EMMC_READ=1: the device's candidate trees let the system see the built-in storage (made read only by udev at once, see
 # 10-r36-emmc-readonly.rules) so the screen reader can learn which screen the console has
+# (the 41 boards, 28 Dec) device.json "storage_read": only these of the "panels" are opened. The reader runs once, at the first start, which is always with
+# the first of them; every board file not seen on a real console keeps the storage off. With no such key: all "panels", as before.
 if [ "${EMMC_READ:-0}" = 1 ]; then command -v fdtput >/dev/null || apt-get -qq install -y device-tree-compiler >/dev/null 2>&1
-  for n in $(python3 -c "import json;print(' '.join(json.load(open('$T/device.json'))['panels']))"); do
+  for n in $(python3 -c "import json;print(' '.join((lambda d:d.get('storage_read', d['panels']))(json.load(open('$T/device.json')))))"); do
     MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 ::dtb/$n $T/$n || { echo "no $n on BOOT"; exit 1; }
     fdtput -t s $T/$n /mmc@ff390000 status okay; [ "$(fdtget -t s $T/$n /mmc@ff390000 status)" = okay ] || { echo "eMMC not opened in $n"; exit 1; }
     MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 $T/$n ::dtb/$n; done; echo "built-in storage visible (read only) in the device's screen trees"; fi
 # charge_ua in device.json: the most current the battery is charged with, as the console's own firmware does (R36S stock: 500 mA;
 # the community trees ask 1.5 A, and a tested R36S ran hot on a computer's port while charging and playing, 15 Dec)
+# (the 41 boards, 28 Dec) "more_boards" in device.json: board files of kinds not yet seen on a real console. They get this cap and nothing else of the
+# device's own edits: the built-in storage stays off in them (EMMC_READ above is for "panels" only), and the first start tries one only when the
+# card's r36-board.json names it (panel.py). With no "more_boards" this line does what it did.
 CUA=$(python3 -c "import json;print(json.load(open('$T/device.json')).get('charge_ua',''))"); if [ -n "$CUA" ]; then command -v fdtput >/dev/null || apt-get -qq install -y device-tree-compiler >/dev/null 2>&1
-  for n in $(python3 -c "import json;print(' '.join(json.load(open('$T/device.json'))['panels']))"); do
+  for n in $(python3 -c "import json;d=json.load(open('$T/device.json'));print(' '.join(d['panels'] + [x for x in d.get('more_boards', []) if x not in d['panels']]))"); do
     MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 ::dtb/$n $T/$n 2>/dev/null || continue; fdtget $T/$n /battery constant-charge-current-max-microamp >/dev/null 2>&1 || continue
     fdtput -t u $T/$n /battery constant-charge-current-max-microamp $CUA; MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 $T/$n ::dtb/$n; done; echo "charging at most $CUA uA"; fi
 # the processor's low steps (upstream px30.dtsi: 408 and 600 MHz at 0.95 V, 816 at 1.05 V): the console trees only list 1008 MHz and up, so the menu idled at 1008
@@ -324,4 +341,6 @@ if [ "$AB" = 1 ] && [ "$HAS4" = 0 ]; then
 # the read-back gate (image-gate.sh): every partition read back out of the finished image and checked, p2 the very copy checked
 # above, the .zst unpacked to the same sha256. A failed gate renames the outputs .NOT-SHIPPED so nothing half-checked is copied out.
 bash "$R/build/image-gate.sh" "$OUT" $T/p2 || { for f in "$OUT" "$OUT.zst" "$OUT.sha256"; do [ -e "$f" ] && mv -f "$f" "$f.NOT-SHIPPED"; done; echo "NOT SHIPPED $V"; exit 1; }
+# (29 Dec 2026) and it is started: a copy in the emulator, every service of ours once, any that stops or complains is a no (qemu-boot.sh CHECK=1, services-check.sh). STARTED=0: only for a card nobody gets
+if [ "${STARTED:-1}" = 1 ]; then CHECK=1 bash "$R/build/qemu-boot.sh" "$OUT" 900 || { for f in "$OUT" "$OUT.zst" "$OUT.sha256"; do mv -f "$f" "$f.NOT-SHIPPED"; done; echo "NOT SHIPPED $V: the started card has a service that stops or complains"; exit 1; }; else echo "NOT STARTED in the emulator (STARTED=0)"; fi
 cat "$OUT.sha256"; ls -la "$OUT"*; echo "PATCHED $V"

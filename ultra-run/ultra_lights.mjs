@@ -19,6 +19,7 @@
 //   window.ultraLights?.release()                                      back to the game's rules, or the console's own glow
 // set() returns false for a colour or effect the lights cannot show. Breathe and rainbow are the lights' own (the stick lights take
 // one of ten fixed modes, as on the stock firmware): their colour is not chosen. The player's fixed mode (Settings > Lights) wins.
+import {performance, setInterval} from './ultra_realtime.mjs';
 import dgram from 'node:dgram';
 export const COLORS = ['red', 'yellow', 'green', 'cyan', 'blue', 'purple', 'white'], EFFECTS = ['solid', 'flash', 'breathe', 'rainbow', 'off'], FLASH_MS = 340;
 // (a colour and an effect as the one mode the lights service takes; null when the lights cannot show it)

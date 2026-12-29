@@ -1,7 +1,7 @@
 // Checked-against: ultra_rumble.mjs (findFF, motorOf, mountRumble: window.ultraRumble, vibrationActuator, hapticActuators) and
 // ultra-run.mjs (host.status() battery, the pads it hands a game). A fake FF pad: a folder laid out like /sys/class/input and a
 // stand-in for the add-on that records what it is asked (the add-on itself: tools/rumble/first.mjs). 17 Dec 2026.
-import {test, after} from 'node:test';
+import './own_tmp.mjs'; import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path'; import os from 'node:os';

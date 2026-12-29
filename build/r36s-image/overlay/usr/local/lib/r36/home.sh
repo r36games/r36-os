@@ -1,5 +1,7 @@
 #!/bin/bash
 # Checked-against: pack/R36 Games OS.sh (the same player on other systems), pack/launcher.mjs. The menu, started again if it ever ends.
+# (28 Dec 2026) and a menu that ends again and again before it is up gets help: menu-mend.sh. After its first help the menu starts without the two things made here to start faster (PLAIN)
+bash /usr/local/lib/r36/menu-mend.sh count; PLAIN=; [ ! -e /run/r36-menu-plain ] || PLAIN=1
 # SAVES ON THE GAMES DRIVE, once (settings/profiles.mjs SAVES_ROOT: /games/Saves/main for the first profile, /games/Saves/<id> for the
 # others). Each game's save folder in /opt/r36/state is copied there and checked with diff -rq; the marker is written only when every
 # copy matches, so a failed copy tries again next start. The old folders stay where they were. settings.json, profiles.json,
@@ -12,6 +14,8 @@ if [ ! -e "$MK" ] && { [ -n "${R36_DRIVE:-}${ULTRA_SAVES_ROOT:-}" ] || mountpoin
   for p in "$ST"/profiles/*/; do [ -d "$p" ] || continue; for d in "$p"*/; do [ -d "$d" ] && mv1 "${d%/}" "$SV/$(basename "$p")"; done; done
   mkdir -p "$SV/main"; [ $ok = 1 ] && date > "$MK" && echo "saves move: done"
 fi > /run/r36-saves-move.txt 2>&1
+# (25 Dec) after "Start again like new": the networks and the paired computers go before the menu is back
+[ ! -e "$ST/.forget-all" ] || timeout 40 python3 -B /usr/local/lib/r36/after-reset.py forget > /run/r36-after-reset.txt 2>&1
 # (19 Dec) saves made while the games drive was not there, on this system drive now and on the other one once the menu is up
 timeout 20 bash /usr/local/lib/r36/saves-join.sh here > /run/r36-saves-join.txt 2>&1
 ( for i in $(seq 1 600); do [ -e /run/r36-menu-up ] && break; sleep 0.5; done; sleep 10; nice -n 15 bash /usr/local/lib/r36/saves-join.sh other >> /run/r36-saves-join.txt 2>&1 ) &
@@ -37,7 +41,7 @@ if ls /usr/lib/ultra-mesa/lib/libEGL_mesa.so* /usr/lib/ultra-mesa/lib/libGLESv2.
 mkdir -p /var/cache/r36-mesa 2>/dev/null; export MESA_SHADER_CACHE_DIR=/var/cache/r36-mesa MESA_SHADER_CACHE_MAX_SIZE=192M
 [ -x /usr/local/lib/r36/shader-warm.sh ] && ! pgrep -f shader-warm.sh >/dev/null && { setsid /usr/local/lib/r36/shader-warm.sh > /run/r36-shader-warm.txt 2>&1 & }
 # V8 compile cache on the card (FAST START): the second start reuses the compiled runtime; ultra-run.mjs writes it once the menu plays
-mkdir -p /var/cache/r36/node-compile 2>/dev/null; export NODE_COMPILE_CACHE=/var/cache/r36/node-compile
+mkdir -p /var/cache/r36/node-compile 2>/dev/null; [ -n "$PLAIN" ] || export NODE_COMPILE_CACHE=/var/cache/r36/node-compile
 # FIRST-BOOT CODE CACHE (0.3.7): on a new card only what the menu itself loaded was compiled and kept, so the first start of each game
 # compiled the rest of the runtime (settings, system layer, pad, menus, kit). warm_compile_cache.mjs compiles all of it into the same
 # cache without starting anything; it runs once per node binary and runtime (WK), after the menu is up, never while a game plays, at the
@@ -52,7 +56,7 @@ export HOME=/root XDG_RUNTIME_DIR=/run/user/0 ULTRA_AUDIO_RATE=48000 ULTRA_PAD_S
 # on, only while the binary and the entry are the ones it was made and checked with (.ok). Any doubt: no blob, node starts as before.
 SNAP=/var/cache/r36/ultra-run.blob SE=/opt/r36/vendor/snapshot-entry.cjs
 SK="$(stat -c %Y.%s node/bin/node "$SE" 2>/dev/null | tr '\n' ' ')"
-if [ -s "$SNAP" ] && [ "$(cat "$SNAP.ok" 2>/dev/null)" = "$SK" ]; then export NODE_OPTIONS="--snapshot-blob=$SNAP${NODE_OPTIONS:+ $NODE_OPTIONS}"
+if [ -n "$PLAIN" ]; then :; elif [ -s "$SNAP" ] && [ "$(cat "$SNAP.ok" 2>/dev/null)" = "$SK" ]; then export NODE_OPTIONS="--snapshot-blob=$SNAP${NODE_OPTIONS:+ $NODE_OPTIONS}"
 elif [ -e "$SE" ] && [ "$(cat "$SNAP.fail" 2>/dev/null)" != "$SK" ]; then ( for i in $(seq 1 600); do [ -e /run/r36-menu-up ] && break; sleep 0.5; done; sleep 20
   while pgrep -f "ultra-run.mjs [a-z0-9]" >/dev/null; do sleep 30; done   # (never while a game plays: only the menu, _home, may run)
   bash /usr/local/lib/r36/bg.sh snapshot 300 nice -n 15 ionice -c 3 node/bin/node --snapshot-blob "$SNAP.new" --build-snapshot "$SE" >/dev/null 2>&1 &&
@@ -60,17 +64,18 @@ elif [ -e "$SE" ] && [ "$(cat "$SNAP.fail" 2>/dev/null)" != "$SK" ]; then ( for 
   mv -f "$SNAP.new" "$SNAP" && echo "$SK" > "$SNAP.ok" || { rm -f "$SNAP.new"; echo "$SK" > "$SNAP.fail"; } ) > /dev/null 2>&1 & fi   # (a blob that failed is not tried again with the same binary and entry)
 # THE MENU'S FILES READ AHEAD (18 Dec 2026, boot speed): once the menu is up, readahead.py records which parts of node, skia, Mesa and
 # the runtime its start read; r36-readahead.service reads exactly those at the next power-on, beside udev and the film. Learned again
-# when node, the runtime or the startup snapshot change (RK). an arm64 computer, cold page cache: home.mjs ready 2.10 s -> 1.59 s after node starts.
+# when node, the runtime or the startup snapshot change (RK). A Pi 5, cold page cache: home.mjs ready 2.10 s -> 1.59 s after node starts.
 RK="$(stat -c %Y.%s node/bin/node ultra-run.mjs /var/cache/r36/ultra-run.blob 2>/dev/null | tr '\n' ' ')"
 if [ -x /usr/local/lib/r36/readahead.py ] && [ "$(cat /var/cache/r36/readahead.key 2>/dev/null)" != "$RK" ]; then ( for i in $(seq 1 600); do [ -e /run/r36-menu-up ] && break; sleep 0.5; done; sleep 3; [ -e /run/r36-first-run ] && exit   # (a first start is learned at the next one: its screens have the console to themselves, and it reads what no later start does)
   nice -n 15 ionice -c 3 python3 /usr/local/lib/r36/readahead.py learn > /run/r36-readahead.txt 2>&1 && echo "$RK" > /var/cache/r36/readahead.key ) > /dev/null 2>&1 & fi
 echo 3 > /run/r36-stage   # (loader: your games are in; the menu program starts)
 # (the last start's log goes aside first, as launcher.mjs would: a restarted menu once found the old "[home] ready" and said up at once)
 [ -e log.txt ] && mv -f log.txt log.txt.1
-# THE HEALTH CHECK of an update on trial (slot.sh, docs/ota-updates.md): only the menu's own "[home] ready" line keeps it (slot.sh good).
-# /run/r36-menu-up still comes after 90 s for the loader's sake, but a menu that never draws is never kept: slot.sh's guard switches
-# the console off and the next start is the slot known to start.
-( for i in $(seq 1 600); do grep -qs "^\[home\] ready" log.txt && { touch /run/r36-menu-up; bash /usr/local/lib/r36/slot.sh good; exit; }; [ $i = 2 ] && echo 4 > /run/r36-stage; sleep 0.15; done; touch /run/r36-menu-up
-  until grep -qs "^\[home\] ready" log.txt; do sleep 1; done; bash /usr/local/lib/r36/slot.sh good ) &
+# THE HEALTH CHECK of an update on trial (slot.sh, docs/ota-updates.md): the menu's own "[home] ready" line, and then a small test that this system can play a game (trial-good.sh), keep it.
+# /run/r36-menu-up still comes after 90 s for the loader's sake, but a menu that never draws is never kept: slot.sh's guard starts
+# the slot known to start again.
+( for i in $(seq 1 600); do grep -qs "^\[home\] ready" log.txt && { touch /run/r36-menu-up; bash /usr/local/lib/r36/trial-good.sh > /run/r36-trial-good.txt 2>&1; exit; }; [ $i = 2 ] && echo 4 > /run/r36-stage; sleep 0.15; done; touch /run/r36-menu-up
+  until grep -qs "^\[home\] ready" log.txt; do sleep 1; done; bash /usr/local/lib/r36/trial-good.sh > /run/r36-trial-good.txt 2>&1 ) &
+( until grep -qs "^\[home\] ready" log.txt; do sleep 1; done; sleep 20; bash /usr/local/lib/r36/menu-mend.sh up ) > /dev/null 2>&1 &   # (up and stayed: the count begins again)
 echo "menu_program $(cut -d' ' -f1 /proc/uptime)" >> /run/r36-stages   # (boot stages for the start report, devreport.py stages())
 exec node/bin/node pack/launcher.mjs

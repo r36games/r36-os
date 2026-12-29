@@ -9,9 +9,10 @@ def ok(c, m):
 s = socket.socket(); s.bind(('127.0.0.1', 0)); PORT = s.getsockname()[1]; s.close(); os.environ['ULTRA_LAUNCHER_PORT'] = str(PORT)
 sys.path.insert(0, O + '/usr/local/lib/r36'); sp = importlib.util.spec_from_file_location('keys', os.environ.get('KEYS_PY') or O + '/usr/local/lib/r36/r36-keys.py'); K = importlib.util.module_from_spec(sp); sp.loader.exec_module(K)
 R = tempfile.mkdtemp(prefix='held-'); EV = R + '/ev.txt'; SAVE = R + '/save.json'; open(EV, 'w').close()
-FAKE = """import {appendFileSync} from 'node:fs'; import {spawn} from 'node:child_process'; const id = process.argv[2], note = m => appendFileSync(process.env.EV, id + ' ' + m + ' ' + process.pid + '\\n');
+FAKE = """import {appendFileSync, writeFileSync, renameSync} from 'node:fs'; import {spawn} from 'node:child_process'; const id = process.argv[2], note = m => appendFileSync(process.env.EV, id + ' ' + m + ' ' + process.pid + '\\n');
 if (id === '_home') { note('up'); process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000); }
-else { const pid = +process.env.ULTRA_AFTER_PID || 0; const gone = () => { try { process.kill(pid, 0); return false; } catch { return true; } }; while (pid > 1 && !gone()) await new Promise(r => setTimeout(r, 5));
+else { const alive = () => { writeFileSync(process.env.ALIVE + '.new', process.pid + ' ' + (Number(process.hrtime.bigint() / 1000000n) / 1000).toFixed(3)); renameSync(process.env.ALIVE + '.new', process.env.ALIVE); }; alive(); setInterval(alive, 1000);
+  const pid = +process.env.ULTRA_AFTER_PID || 0; const gone = () => { try { process.kill(pid, 0); return false; } catch { return true; } }; while (pid > 1 && !gone()) await new Promise(r => setTimeout(r, 5));
   const S = await import(process.env.RT + '/ultra_saves.mjs'); let n = 0; const d = {}; for (let i = 0; i < 40; i++) d['k' + i] = 'x'.repeat(100000); const w = S.writer(process.env.SAVE, () => { d.n = String(n++); d.end = d.n; return JSON.stringify(d); }, {ok: S.read(process.env.SAVE, {log() {}}).ok, log: m => note('error:' + m.replace(/ /g, '_'))});
   if (id === 'saving') { process.on('SIGTERM', () => { note('asked'); w.now(); for (;;) w.now(); }); setInterval(() => w.now(), 1); }   // (never stops writing: it is ended in the middle of one)
   else process.on('SIGTERM', () => { note('asked'); w.now(); note('saved'); process.exit(0); });
@@ -20,13 +21,14 @@ else { const pid = +process.env.ULTRA_AFTER_PID || 0; const gone = () => { try {
 os.mkdir(R + '/pack'); open(R + '/pack/launcher.mjs', 'w').write(open(O + '/opt/r36/pack/launcher.mjs', encoding='utf-8').read()); open(R + '/pack/catalogue.mjs', 'w').write('export const makeCatalogue = () => ({serve: () => ({close() {}})});\n'); open(R + '/ultra-run.mjs', 'w').write(FAKE)
 os.mkdir(R + '/settings'); open(R + '/settings/profiles.mjs', 'w').write('export const shutFor = () => false, kidModeOn = () => false;\n')
 for g in ('_home', 'normal', 'stuck', 'noflag', 'saving'): os.makedirs(R + '/games/' + g); open(R + '/games/' + g + '/ultra-game.json', 'w').write('{}')
-env = {**os.environ, 'EV': EV, 'SAVE': SAVE, 'RT': RT, 'R36_BG_RUN': R, 'R36_SEMI_MB': '16'}; env.pop('NODE_OPTIONS', None); L = subprocess.Popen([N, R + '/pack/launcher.mjs'], cwd=R, env=env)
+env = {**os.environ, 'ALIVE': R + '/alive', 'EV': EV, 'SAVE': SAVE, 'RT': RT, 'R36_BG_RUN': R, 'R36_SEMI_MB': '16'}; env.pop('NODE_OPTIONS', None); L = subprocess.Popen([N, R + '/pack/launcher.mjs'], cwd=R, env=env)
 # the key program itself, its hardware left out
 fifo = R + '/pad'; os.mkfifo(fifo); K.devs = lambda: {fifo: 'keys'}
 for n in ('hp_route', 'vol', 'bl', 'charge_tick', 'restore', 'save'): setattr(K, n, lambda *a, **k: None)
-K.write = lambda *a: None; K.signal = type('S', (), {'signal': staticmethod(lambda *a: None), 'SIGTERM': signal.SIGTERM, 'SIGKILL': signal.SIGKILL}); real = os.path.exists
+K.write = lambda f, x: open(f, 'w').write(x) if f == R + '/screen-off' else None; K.signal = type('S', (), {'signal': staticmethod(lambda *a: None), 'SIGTERM': signal.SIGTERM, 'SIGKILL': signal.SIGKILL}); real = os.path.exists
 K.os = type('O', (), {'__getattr__': lambda self, k: getattr(os, k)})(); K.os.path = type('P', (), {'__getattr__': lambda self, k: getattr(os.path, k), 'exists': staticmethod(lambda p: False if p == '/run/ultra-playing' and not FLAG else True if p in ('/proc/asound/card0', '/run/ultra-playing', '/run/r36-audio-ready') else real(p))})(); FLAG = True
-mine = K.game_pid
+mine = K.game_pid; K.ALIVE = R + '/alive'; K.OFFMARK = R + '/screen-off'; K.BL = R; K.blmax = 100; open(R + '/brightness', 'w').write('60'); bri = lambda: open(R + '/brightness').read()
+OFF = []; sub = K.subprocess; K.subprocess = type('B', (), {'__getattr__': lambda self, k: getattr(sub, k), 'run': staticmethod(lambda a, *b, **c: OFF.append(a) if a[:1] == ['systemctl'] else sub.run(a, *b, **c))})()
 def only():   # (this computer may run other people's games: only a game of this test's launcher is looked at, through the program's own reading of its command line)
     d = R + '/proc'; os.makedirs(d, exist_ok=True)
     for x in os.listdir(d): os.remove(d + '/' + x + '/cmdline'); os.rmdir(d + '/' + x)
@@ -58,6 +60,18 @@ for g, w in (('normal', 'a normal game'), ('noflag', 'a game with /run/ultra-pla
     if g == 'stuck': ok('asked' not in after and 4.5 < t < 6.5, '%s: given 3 seconds first' % w)
     if g == 'saving':
         good = 0; seen = subprocess.run([N, '-e', "import(process.argv[1]+'/ultra_saves.mjs').then(S=>{const r=S.read(process.argv[2],{log(){}});console.log(r.from,r.ok,Object.keys(r.data).length,r.data.n===r.data.end)})", RT, SAVE], capture_output=True, text=True).stdout.strip(); ok('asked' in after and seen.endswith('42 true'), '%s: the save read back is a whole one (%s), files: %s' % (w, seen, ', '.join(x for x in sorted(os.listdir(R)) if x.startswith('save'))))
+# (26 Dec 2026) a game that hangs hears no button: START and power do from outside what they do in a game that is well, and only then
+FLAG = True; START, POWER = 315, 116
+def hold(c, s): key(1, c); time.sleep(s); key(0, c)
+n, pid, kid = go('normal'); time.sleep(1.2); hold(START, 2.2); hold(POWER, .2); hold(POWER, 1.3); time.sleep(4); ok(alive(pid) and not OFF and bri() == '60', 'a game that is well: START and power are left to it'); key(1); until(lambda: not alive(pid)); key(0)
+n, pid, kid = go('stuck'); time.sleep(1.5); hold(START, 2); ok(alive(pid), 'silent for less than 5 s: nothing yet'); time.sleep(4); hold(POWER, .2); time.sleep(.3); ok(alive(pid) and bri() == '0' and not OFF, 'hung, power tapped: the screen is off (%s)' % bri()); hold(START, .2); time.sleep(.3); ok(alive(pid) and bri() == '60' and not os.path.exists(R + '/screen-off'), 'any button: the picture is back (%s)' % bri())
+hold(POWER, .2); time.sleep(.3); d = bri(); hold(POWER, .2); time.sleep(.3); ok((d, bri()) == ('0', '60') and not OFF, 'power tapped twice: off and on'); time.sleep(.3)
+key(1, START); t = until(lambda: not alive(pid)); key(0, START); m = until(lambda: lines()[-1].startswith('_home up')); ok(t is not None and m is not None and t < 6, 'hung, START held: gone %.1f s after the press began, the menu %.1f s later' % (t or -1, m or -1)); alive(pid) and os.kill(pid, 9)
+n, pid, kid = go('stuck'); time.sleep(6); key(1, POWER); t = until(lambda: OFF, 5); key(0, POWER); ok(t is not None and .9 < t < 2 and OFF == [['systemctl', 'poweroff']] and not alive(pid) and not alive(kid), 'hung, power held: switched off %.1f s after the press began, the game ended first' % (t or -1)); OFF.clear(); alive(pid) and os.kill(pid, 9); until(lambda: lines()[-1].startswith('_home up'))
+# a crash is a crash: what the menu is told
+said = lambda: json.loads(subprocess.run(['curl', '-s', 'http://127.0.0.1:%d/running' % PORT], capture_output=True, text=True).stdout)
+for sig, want in ((signal.SIGSEGV, 139), (signal.SIGABRT, 134), (signal.SIGBUS, 135), (signal.SIGTERM, 0)):
+    n, pid, kid = go('normal'); os.kill(pid, sig); until(lambda: lines()[-1].startswith('_home up')); time.sleep(.3); a = said(); ok(a.get('left', {}).get('game') == 'normal' and a.get('code') == want, 'ended by %s: the menu is told %s' % (signal.Signals(sig).name, a.get('code')))
 # ended at any moment of a write, many times over
 whole = 0
 for i in range(40):

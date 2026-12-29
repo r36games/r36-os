@@ -1,8 +1,8 @@
 // Checked-against: games/_home/paint.mjs (pic, tileWhy, heroWhy, artOk, jpegQ), games/_home/home.mjs (tileSize, widePic), home_newest_tile.test.mjs. 18 Dec 2026: "the game recording backgrounds are very
 // bad quality"; 23 Dec: the pictures of the one look, at the sizes the shared kit shows them. Every picture is painted at exactly the size it is shown, from real art that is large enough, or it is the brand's own.
-import {test} from 'node:test';
+import './own_tmp.mjs'; import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readdirSync, readFileSync, existsSync, mkdtempSync, mkdirSync} from 'node:fs';
+import {readdirSync, readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path'; import os from 'node:os';
 import {painter, artOk, jpegQ} from './games/_home/paint.mjs';
 const HERE = import.meta.dirname, HOME = path.join(HERE, 'games', '_home'), SITE = path.join(HERE, 'games');
@@ -28,5 +28,8 @@ for (const sc of SCREENS) test('every picture on the ' + sc.name + ' is real art
     assert.equal(r.w, w); assert.equal(r.h, h, id + ': not stretched later'); assert.equal(r.buf.length, w * h * 4); if (!f) continue; if (/\.h\.jpg$/.test(f)) bad.push(id + ' uses the recording frame ' + f);
     const b = readFileSync(f), jpeg = b[0] === 0xff && b[1] === 0xd8, z = P({k: 'imgSize', f}); if (artOk({w: z.w, h: z.h, bytes: b.length, jpeg, q: jpeg ? jpegQ(b) : null}, w, h)) bad.push(id + ' ' + path.basename(f)); }
   assert.deepEqual(bad, []); });
-test('an asset picture comes whole at the size of a tile; bytes that are no picture give none', () => { const P = painter({rt: HERE, home: HOME, site: SITE, state: mkdtempSync(path.join(os.tmpdir(), 'art-')), S: 1, startFile: ''}), f = path.join(HOME, 'pack', 'blackline.t.jpg');
+test('an asset picture comes whole at the size of a tile; bytes that are no picture give none', () => { const P = painter({rt: HERE, home: HOME, site: SITE, state: mkdtempSync(path.join(os.tmpdir(), 'art-')), S: 1, startFile: ''}), f = path.join(HERE, 'kit', 'proof', 'demo-640x480.png');
   if (existsSync(f)) { const r = P({k: 'pic', bytes: new Uint8Array(readFileSync(f)), w: 228, h: 128}); assert.equal(r.w, 228); assert.equal(r.buf.length, 228 * 128 * 4); } assert.equal(P({k: 'pic', bytes: new Uint8Array([1, 2, 3]), w: 228, h: 128}).buf, undefined); });
+test('a picture the menu writes over is never a screenshot: a page full of words lies there without being taken, the cover is', () => { const site = mkdtempSync(path.join(os.tmpdir(), 'words-')), g = path.join(site, 'one'), src = path.join(HERE, 'kit', 'proof', 'demo-640x480.png'); mkdirSync(path.join(g, 'screenshots'), {recursive: true}); if (!existsSync(src)) return;
+  for (const f of ['cover.jpg', 'screenshots/store-1.jpg', 'screenshots/garage.jpg']) writeFileSync(path.join(g, f), readFileSync(src)); writeFileSync(path.join(g, 'ultra-game.json'), JSON.stringify({art: {cover: 'cover.jpg'}}));
+  const P = painter({rt: HERE, home: HOME, site, state: site, S: 1, startFile: ''}); assert.equal(path.basename(P({k: 'tileWhy', id: 'one', w: 200, h: 112, wide: true}).file), 'cover.jpg'); });

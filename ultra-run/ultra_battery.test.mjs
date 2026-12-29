@@ -1,7 +1,7 @@
 // Checked-against: ultra_battery.mjs (findSupplies, readSample, createTracker, startBattery, chargerKind, spanParts), ultra_system.mjs
 // (THE BATTERY: the toasts, the warnings, the header icon), ultra_settings.mjs (Settings > Battery), r36-keys.py's /run/r36-charge.json.
 // Every state on a fake sysfs (a folder laid out like /sys/class/power_supply). 17 Dec 2026 (0.3.6.2).
-import {test} from 'node:test';
+import './own_tmp.mjs'; import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, writeFileSync, readFileSync} from 'node:fs';
 import path from 'node:path'; import os from 'node:os';
@@ -61,6 +61,9 @@ test('charger too weak: plugged in and still draining, said once after three rea
   const n = fakeSys({cap: 78, online: 1, status: 'Not charging', uA: -60000}), t3 = createTracker(); assert.ok(!(await feed(n, t3, 6)).includes('weak'), 'Not charging in the smart band before r36-keys wrote its file');
   const hot = fakeSys({cap: 50, online: 1, status: 'Not charging', uA: -300000, charge: {held: true, reason: 'hot'}}), t4 = createTracker(); assert.ok(!(await feed(hot, t4, 6)).includes('weak')); assert.equal(t4.info().state, 'hot');
   const tiny = fakeSys({cap: 50, online: 1, status: 'Charging', uA: -10000}), t5 = createTracker(); assert.ok(!(await feed(tiny, t5, 6)).includes('weak'), 'a drain under 30 mA is noise'); });
+
+test('full already when it starts: no card, until the plug goes out and in', async () => { const h = fakeSys({cap: 98, online: 1, status: 'Not charging', uA: 0, charge: {held: true, reason: 'full'}}), tr = createTracker(); assert.deepEqual(await feed(h, tr, 5), []);
+  await feed(h, tr, 2, {online: 0, status: 'Discharging', uA: -300000}); assert.ok((await feed(h, tr, 2, {online: 1, status: 'Not charging', uA: 0})).includes('plugged')); });
 
 test('full: said once when the charge ends, at 100 % or held at 80 %', async () => { const fs = fakeSys({cap: 99, online: 1, status: 'Charging', uA: 300000}), tr = createTracker(); await feed(fs, tr, 2);
   assert.deepEqual(await feed(fs, tr, 3, {cap: 100, status: 'Full', uA: 0}), ['full']); assert.equal(tr.info().state, 'full');

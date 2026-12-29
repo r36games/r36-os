@@ -1,7 +1,7 @@
 // Checked-against: ultra_remote.mjs (the remote door) and its rules
 // (our notes: door-misuse.mjs, door-key.mjs, door-linux.mjs): one test for each rule and each thing
 // that got round the first cut, then the plumbing over loopback with the address rule swapped for the test.
-import {test} from 'node:test';
+import './own_tmp.mjs'; import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import dgram from 'node:dgram';
@@ -87,7 +87,7 @@ test('rule 2: the person is asked once, on a fresh press made after the question
   let reader = null; const sysHost = {document: {createElement: () => { inPage.push(1); return {}; }, body: {appendChild: () => inPage.push(1)}}, keyFilters: [() => false], screen: {w: 720, h: 720}, systemLayer: layer, systemKeys: f => { reader = f; return () => { if (reader === f) reader = null; }; }};
   const key = (k, more = {}) => reader ? reader({type: 'keydown', key: k, ...more}) : false, show = l => { l.shown = Number(process.hrtime.bigint() / 1000000n); }, nap = ms => new Promise(r => setTimeout(r, ms));
   let got; const q = askOnScreen(sysHost, ['App', 'line one', 'line two'], false, 60).then(v => { got = v; });
-  assert.equal(made.length, 1); assert.equal(made[0].touched, 1, 'drawn and handed to the screen'); assert.deepEqual(drew, ['fill rgb(14,8,34)', 'App', 'line one', 'line two', 'A  Yes', 'B  No']); assert.equal(inPage.length, 0, 'nothing of the question is put in the app\'s page');
+  assert.equal(made.length, 1); assert.equal(made[0].touched, 1, 'drawn and handed to the screen'); assert.deepEqual(drew, ['fill rgb(14,8,34)', 'App', 'line one', 'line two', 'B  Yes', 'A  No']); assert.equal(inPage.length, 0, 'nothing of the question is put in the app\'s page');
   assert.equal(sysHost.keyFilters.length, 1, 'its reader is the system\'s own, not one more in the list of filters'); assert.equal(key('Enter'), true, 'the app does not get the key');
   await nap(90); key('Enter'); await nap(5); assert.equal(got, undefined, 'a yes for a question the screen has not drawn does not count, however long it has stood');
   show(made[0]); key('Enter'); await nap(5); assert.equal(got, undefined, 'nor one made as it appears');
@@ -97,20 +97,19 @@ test('rule 2: the person is asked once, on a fresh press made after the question
   key('Enter'); await q; assert.equal(got, true); assert.equal(reader, null, 'the reader is given back'); assert.equal(made[0].gone, true);
   let early; const q0 = askOnScreen(sysHost, ['App', 'a', 'b'], false, 500).then(v => { early = v; }); key(' '); await q0; assert.equal(early, null, 'a B pressed as the question appears ends it as "not now": neither a yes nor a kept no');
   let asks = 0, keptNo; const dn = loop({consent: {get: () => keptNo, set: v => { keptNo = v; }, ask: async () => { asks++; return null; }}}); await refused(dn.udp(), 'no-consent'); await refused(dn.udp(), 'no-consent'); assert.equal(keptNo, undefined); assert.equal(asks, 2, 'not now: nothing kept, asked again next time');
-  let no; const q2 = askOnScreen(sysHost, ['App', 'a', 'b'], true, 1).then(v => { no = v; }); assert.ok(drew.includes('A  Sí')); await nap(15); key(' '); await q2; assert.equal(no, false, 'a no is taken whether or not the screen drew the question: no is always safe');
+  let no; const q2 = askOnScreen(sysHost, ['App', 'a', 'b'], true, 1).then(v => { no = v; }); assert.ok(drew.includes('B  Sí')); await nap(15); key(' '); await q2; assert.equal(no, false, 'a no is taken whether or not the screen drew the question: no is always safe');
   // where the runtime has no reader of its own (a test), the reader goes first in the list without the list's own methods
   const list = [() => false, () => false], un = Array.prototype.unshift, sp = Array.prototype.splice, io = Array.prototype.indexOf; let leaked = null, ans;
   try { Array.prototype.unshift = function (...a) { leaked = a[0]; return un.apply(this, a); }; Array.prototype.splice = function (...a) { leaked = this; return sp.apply(this, a); }; Array.prototype.indexOf = function (...a) { leaked = a[0]; return io.apply(this, a); };
     const q3 = askOnScreen({keyFilters: list, systemLayer: layer}, ['App', 'a', 'b'], false, 1).then(v => { ans = v; }); assert.equal(list.length, 3); await nap(10); list[0]({type: 'keydown', key: ' '}); await q3; } finally { Array.prototype.unshift = un; Array.prototype.splice = sp; Array.prototype.indexOf = io; }
   assert.equal(ans, false); assert.equal(list.length, 2); assert.equal(leaked, null, 'no method of the list was called with the reader');
+  drew.length = 0; { const w = globalThis.window; globalThis.window = {ULTRA: {}, ultraPad: {kind: 'xbox', faces: {A: 'No', B: 'Yes'}}}; const q9 = askOnScreen({...sysHost, systemFaces: () => ({A: '\u2715', B: '\u25CB'})}, ['App', 'a', 'b'], false, 1); await nap(15); key(' '); await q9; globalThis.window = w; assert.deepEqual(drew.slice(-2), ['\u2715  Yes', '\u25CB  No'], 'the names come from the runtime, not from what the app wrote'); }
   assert.equal(await askOnScreen({document: sysHost.document, keyFilters: [], screen: {w: 720, h: 720}}, ['App', 'a', 'b']), false, 'no layer of the system\'s own: no question, and the answer is no');
   assert.equal(await askOnScreen({keyFilters: [], systemLayer: () => ({ctx: {}, w: 720, h: 720, touch() {}, remove() {}})}, ['App', 'a', 'b']), false, 'a layer that cannot draw by the system\'s own calls: the same'); assert.equal(inPage.length, 0);
 });
 
-test('rule 5: not on a child\'s profile, and forgetting and searching are under the same two rules', async () => {
-  const kid = strict({kid: () => true, kidAllowed: () => false}); await refused(kid.udp(), 'child'); await refused(kid.forget('tv'), 'child'); assert.equal(await kid.search(1000), false);
+test('forgetting and searching are under the same rules', async () => {
   const nope = strict({consent: {get: () => false, set() {}, ask: async () => false}}); await refused(nope.forget('tv'), 'no-consent'); assert.equal(await nope.search(1000), false);
-  const d = loop({kid: () => true, kidAllowed: () => true}), s = await d.udp(); s.close();
 });
 
 test('rule 3: plain addresses on the Wi-Fi\'s own network only', async () => {

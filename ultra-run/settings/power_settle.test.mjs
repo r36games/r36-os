@@ -1,7 +1,7 @@
 // (17 Dec) THE GPU SETTLE: the faint Ultra flicker showed at a game start and at the switch back to the menu, then settled. While
 // settling (the first SETTLE_MS of a program and after a plan switch) the GPU governor stays on performance; afterwards a menu plan
 // goes back to simple_ondemand. A fake /sys with the Ultra's steps.
-import {test} from 'node:test'; import assert from 'node:assert/strict';
+import '../own_tmp.mjs'; import {test} from 'node:test'; import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, writeFileSync, readFileSync} from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 const F = mkdtempSync(path.join(os.tmpdir(), 'r36-settle-')), P = F + '/devices/system/cpu/cpufreq/policy0', G = F + '/class/devfreq/ff400000.gpu', M = F + '/class/devfreq/dmc';
 for (const d of [P, G, M, F + '/class/backlight']) mkdirSync(d, {recursive: true});
@@ -20,6 +20,11 @@ test('a menu plan holds the GPU on performance while settling, simple_ondemand a
   apply(S, 'full', () => {}, false); assert.equal(readFileSync(G + '/governor', 'utf8').trim(), 'performance');
   assert.equal(readFileSync(M + '/governor', 'utf8').trim(), 'performance', 'the memory clock stays on performance');
 });
+
+// (28 Dec 2026) Balanced and Saver are fixed steps of the graphics chip while a game plays: no ramp, after the settling too. The ramp is what flickered
+test('a game on Balanced or Saver has one fixed graphics step, never a clock that goes up and down; the menu may let it fall', () => { const S = steps(), g = f => readFileSync(G + '/' + f, 'utf8').trim();
+  for (const [plan, hz] of [['balanced', '400000000'], ['saver', '300000000'], ['full', '480000000']]) for (const settle of [true, false]) { apply(S, plan, () => {}, settle); assert.deepEqual([g('governor'), g('max_freq')], ['performance', hz], plan); assert.equal(drifted(S, plan, settle), false); assert.equal(readFileSync(M + '/max_freq', 'utf8').trim(), '666000000', 'the memory stays at its top'); }
+  apply(S, 'balanced', () => {}, false); w(G + '/governor', 'simple_ondemand'); assert.equal(drifted(S, 'balanced', false), true, 'put back by somebody else: written again'); apply(S, 'idle', () => {}, false); assert.equal(g('governor'), 'simple_ondemand'); });
 
 // one tester's 0.3.10-TEST2 log: "heat: cap policy0 816000" followed by the next
 // one-second tick restoring Full (1296 MHz) while Blackline was still hot.

@@ -1,5 +1,5 @@
 // Checked-against: kit/progress/index.mjs (13 Dec 2026). node --test progress.test.mjs
-import test from 'node:test'; import assert from 'node:assert/strict';
+import '../../own_tmp.mjs'; import test from 'node:test'; import assert from 'node:assert/strict';
 const mem = new Map(); globalThis.localStorage = {getItem: k => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k)};
 const {createProgress, checkDefs} = await import('./index.mjs');
 const M = {version: '1.0.0', achievements: [{id: 'first', name: 'First'}, {id: 'ten', name: 'Ten', goal: 10}, {id: 'hid', name: 'Hidden', secret: true}], boards: [{id: 'lap', name: 'Lap', unit: 'time', order: 'asc'}]};

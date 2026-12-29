@@ -7,6 +7,7 @@
 //      {"sel": "#boost", "var": "--boost", "bar": {"w": 62, "h": 6, "max": 1}, "x": 176, "y": 90}]}]
 // and shows the page's own 2D canvases (a corner map) as layers:  "layers": {"#map": "right:10px;top:70px;width:150px"}
 // Sizes are for a 720-high screen and scale to the real one. A new game should draw its readouts on a layer canvas itself.
+import {setInterval} from './ultra_realtime.mjs';
 export function mountReadouts(host) {
   const {document, cfg, screen: S} = host, u0 = Math.min(S.w, S.h) / 720, sizes = (cfg.hud || []).flatMap(g => g.items.filter(i => !i.bar).map(i => i.size || 16)),
     // a HUD whose smallest text sits on the 21 px floor at 720 keeps that readable size on a 640 x 480 screen (19 px, 2.1 mm): its boxes shrink to 0.9, not 0.67 (14 Dec 2026)
@@ -25,6 +26,6 @@ export function mountReadouts(host) {
       x.clearRect(0, 0, G.w, G.h); if (g.bg) { x.fillStyle = g.bg; x.fillRect(0, 0, G.w, G.h); }
       g.items.forEach((it, i) => { const v = vals[i]; if (v == null || (v === '' && !it.bar)) return;
         if (it.bar) { const f = Math.max(0, Math.min(1, (parseFloat(v) || 0) / (it.bar.max || 1))); x.fillStyle = it.bar.back || 'rgba(255,255,255,.14)'; x.fillRect(it.x * u, it.y * u, it.bar.w * u, it.bar.h * u); x.fillStyle = (it.bar.hot && f >= it.bar.hot ? it.bar.hotColor : it.color) || '#e9e4d8'; x.fillRect(it.x * u, it.y * u, it.bar.w * u * f, it.bar.h * u); return; }
-        x.font = (it.bold ? '700 ' : '') + Math.round((it.size || 16) * u) + 'px ' + FONT; x.textAlign = it.align || 'left'; x.textBaseline = 'alphabetic'; x.fillStyle = it.color || '#8d949b'; x.fillText((it.upper === false ? v : v.toUpperCase()).slice(0, it.max || 60) + (it.after || ''), it.x * u, it.y * u); }); } };
+        x.font = (it.bold ? '700 ' : '') + Math.round((it.size || 16) * u) + 'px ' + FONT; x.textAlign = it.align || 'left'; x.textBaseline = 'alphabetic'; x.fillStyle = it.color || '#8d949b'; x.fillText((host.oldText || String)(it.upper === false ? v : v.toUpperCase()).slice(0, it.max || 60) + (it.after || ''), it.x * u, it.y * u); }); } };
   setInterval(() => { try { draw(); } catch (e) { host.fault(e); } }, cfg.hudMs || 100).unref();
 }

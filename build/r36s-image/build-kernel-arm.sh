@@ -1,7 +1,8 @@
 #!/bin/bash
-# Checked-against: build-boot.sh (same sources, patches and config; that one cross-compiles on x86 and also builds the
+# Checked-against: build-boot.sh (same sources, the same patches of the distribution, its settings of 14 Dec; that one cross-compiles on x86 and also builds the
 # bootloader), a Raspberry Pi 5 with Debian 13 arm64, 14 Dec 2026.
 # build-kernel-arm.sh: the R36S card's kernel, device trees and modules, built natively on an ARM machine inside a chroot.
+# It has none of our own patches (kernel-patches/) and not the settings for a crash: the kernel on our cards is build-boot.sh's.
 #   sudo chroot <build root> nice -n 19 bash /b/tools/build-kernel-arm.sh      (/b = ~/r36s-card, bind mounted)
 set -euo pipefail
 B=/b; A=$B/src/avf/projects/ROCKNIX; D=$A/devices/RK3326; O=$B/out; J=${JOBS:-4}

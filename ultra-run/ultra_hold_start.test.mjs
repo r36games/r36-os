@@ -2,7 +2,7 @@
 // SELECT + START kept as the fallback; not in the home menu), ultra_pad.mjs (button 9 on the full pad), ultra_system.mjs
 // (onHome opens the home card, holdRing). 17 Dec 2026. Runs real games offscreen with tools/hold_start_probe.mjs as the pilot,
 // which logs what the game sees. Slow (about two minutes): node --test ultra_hold_start.test.mjs
-import {test} from 'node:test';
+import './own_tmp.mjs'; import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync} from 'node:fs';

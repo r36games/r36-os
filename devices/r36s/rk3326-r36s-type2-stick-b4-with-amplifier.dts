@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * R36 Games OS: a board file for the copy R36S-V12 variant 2 with an amplifier.
+ * NOT SEEN ON A REAL CONSOLE. (28 December 2026)
+ *
+ * Copyright (C) 2022-26 AURKNIX (https://github.com/AveyondFly)
+ *
+ * The whole of rk3326-r36s-type2-with-amplifier.dts is taken in as it is: https://github.com/AveyondFly/distribution_rocknix commit c371e7c542ba29cfedb5ce4a8fabf618cb284c8e, projects/ROCKNIX/devices/RK3326/linux/dts/rockchip/rk3326-r36s-type2-with-amplifier.dts
+ */
+
+/dts-v1/;
+#include "rk3326-r36s-type2-with-amplifier.dts"
+
+/ {
+	model = "Clone R36s Type 2 Stick B4 With Amplifier";
+};
+
+&joypad {
+	/* the switch between the two sticks is enabled by GPIO2 B4 on this board, not B3 */
+	amux-en-gpios = <&gpio2 RK_PB4 GPIO_ACTIVE_LOW>;
+};

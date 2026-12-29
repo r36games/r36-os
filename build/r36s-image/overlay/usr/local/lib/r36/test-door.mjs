@@ -6,7 +6,7 @@
 //   POST /v1/dev/runtime {manifest, sig}   manifest: the text {"kind":"r36-test-runtime","name","sha256","size","made"}; sig: ed25519 in hex over "r36-test-runtime-v1\0" + it -> 200 {ok, id, have}; have: it is here already, nothing to send
 //   PUT  /v1/dev/runtime/<id>              the bundle, a tar.zst of the runtime folder's own files, its add-on at out/a64/ultra_native.node -> 200 {ok, name}
 //   GET  /v1/dev/runtime                   {runtimes: [{name, made}]}          then POST /v1/launch {id: <game>, runtime: <name>, ...}
-// The yes lives in memory (/run): after a start nothing here may be started and the folders are cleared. A game started this way has saves of its own ({saves: "player"} uses the player's), and never runs while a child is playing.
+// The yes lives in memory (/run): after a start nothing here may be started and the folders are cleared. A game started this way has saves of its own ({saves: "player"} uses the player's). Kids: the launcher starts it whether Kids is on or not; a game that Kids hides is then turned away by the test runtime itself when it carries the start door (ultra-run.mjs from 0.3.14), which reads the console's own players file. A test runtime from before has no such door.
 import crypto from 'node:crypto'; import path from 'node:path'; import {execFile} from 'node:child_process';
 import {createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
 const SPKI = Buffer.from('302a300506032b6570032100', 'hex'), NAME = /^[a-z0-9][a-z0-9._-]{0,60}$/, MAX = 200e6, KEEP = 3;

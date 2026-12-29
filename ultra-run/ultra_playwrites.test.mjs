@@ -1,6 +1,6 @@
 // Checked-against: ultra_later.test.mjs (the frame loop and the report only), tools/play-writes/spy.cjs (the same over a real game). 23 Dec 2026.
 // Nothing that runs by itself in the middle of a game writes, waits for the card or renames on the game's own thread: "running now" (every 5 s) and settings changed in play.
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; import os from 'node:os'; import path from 'node:path';
+import './own_tmp.mjs'; import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; import os from 'node:os'; import path from 'node:path';
 const sync = []; for (const k of ['writeFileSync', 'appendFileSync', 'writeSync', 'renameSync', 'fsyncSync', 'copyFileSync']) { const f = fs[k]; fs[k] = function (...a) { sync.push(k); return f.apply(this, a); }; } syncBuiltinESMExports();
 const {makeLater} = await import('./ultra_later.mjs'), {notePlaying} = await import('./ultra_play.mjs'), {keeper, kept} = await import('./ultra_saves.mjs');
 const wait = ms => new Promise(r => setTimeout(r, ms)), box = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pw-'));

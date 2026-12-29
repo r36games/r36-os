@@ -5,13 +5,13 @@
 #    "language": "en"|"es-419", "wifi": {"ssid", "psk", "country", "timezone", "hidden"}|null, "made_by", "made_at",
 #    "timezone": "Australia/Sydney", "utc_time": <epoch s or ms, or ISO 8601>}   (0.3.7: the time, set when the card is made)
 #    "ask": true   (0.3.10: what is here is used, and the console still asks its first-start questions. Without it, it asks none. BOOT/r36-setup-reads.json says which of these words a card knows)
+#    "kids": {"pin": "4821"} with no "profile"   (0.3.14, the word "pin": a new PIN and nothing else, Kids stays on or off as it is)
 # Read once at start, before the menu: Wi-Fi goes through wifi-import.py (the same code as BOOT/r36-wifi.json: WPA key, country,
-# time zone), the language into BOOT/r36-settings.json (read by the runtime's lang fromCard), "kids" makes the first profile a kid
-# profile with the parent PIN (state/profiles.json, the hash settings/profiles.mjs checks), the name into /etc/r36/name and the
+# time zone), the language into BOOT/r36-settings.json (read by the runtime's lang fromCard), "kids" turns Kids on with
+# its PIN (state/profiles.json, the hash settings/profiles.mjs checks), the name into /etc/r36/name and the
 # host name. Then /var/lib/r36/setup-from-card.json says it was applied (the home skips its first-start questions) and the file
 # becomes BOOT/r36-setup.done without the password or the PIN. Unknown keys are ignored; a higher version is read for the keys known.
-# Kids (20 Dec 2026): the PIN is 4 to 8 digits; one that is not changes nothing at all, and the menu says so ("refused": "pin" in the mark): never Kids on with no PIN behind it.
-# A grown-up's profile is never made a child's: a console with a child's profile gets only the PIN; one already in use gets a child's profile added; a new card's one player is the child.
+# Kids (25 Dec 2026) is one switch: on, with this PIN when it is 4 to 8 digits. Without a good one the PIN there is stays, and 0000 counts where none ever was. No player is made or changed.
 import hashlib, json, os, re, secrets, subprocess, sys
 BOOT = os.environ.get('R36_BOOT', '/boot/firmware'); SRC = BOOT + '/r36-setup.json'; DONE = BOOT + '/r36-setup.done'
 STATE = os.environ.get('R36_STATE', '/opt/r36/state'); MARK = os.environ.get('R36_SETUP_MARK', '/var/lib/r36/setup-from-card.json')
@@ -53,28 +53,28 @@ def main():
         print((r.stdout or '').strip()); done.append('time' if r.returncode == 0 else 'time (partly)')
     lang = str(d.get('language') or '')
     if re.fullmatch(r'[a-z]{2}(-[A-Za-z0-9]{2,3})?', lang): write(BOOT + '/r36-settings.json', json.dumps({'language': lang}) + '\n'); done.append('language')
-    if d.get('profile') == 'kids':
-        raw = (d.get('kids') or {}).get('pin') if isinstance(d.get('kids'), dict) else None
-        pin = '' if raw in (None, '') else str(raw).strip(); bad = bool(pin) and not re.fullmatch(r'[0-9]{4,8}', pin)
-        if bad: refused = 'pin'
-    if d.get('profile') == 'kids' and not refused:
-        pf = STATE + '/profiles.json'
-        f = {}
-        for p in (pf, pf + '.good'):   # (settings/profiles.mjs keeps two copies; a damaged one is passed over, so nobody's profile is lost)
+    on = d.get('profile') == 'kids'; only = d.get('profile') is None and isinstance(d.get('kids'), dict) and d['kids'].get('pin') is not None   # (only: the PIN alone)
+    if on or only:
+        raw = (d.get('kids') or {}).get('pin') if isinstance(d.get('kids'), dict) else None; pin = '' if raw is None else str(raw).strip()
+        if pin and not re.fullmatch(r'[0-9]{4,8}', pin): refused = 'pin'; pin = ''
+        pf = STATE + '/profiles.json'; f = {}
+        for p in (pf, pf + '.good'):   # (settings/profiles.mjs keeps two copies; a damaged one is passed over, so nobody's player is lost)
             try: f = json.load(open(p))
             except Exception: f = {}
             if isinstance(f, dict) and isinstance(f.get('list'), list) and f.get('list'): break
             f = {}
-        lst = f.get('list')
-        if not lst: lst = [{'id': 'p1', 'name': 'PLAYER 1', 'colour': '#ffcf5a', 'kid': True, 'limit': 0}]   # (a new card, or both copies gone)
-        kid = next((p for p in lst if p.get('kid')), None)
-        if not kid: kid = {'id': 'k' + secrets.token_hex(3), 'name': 'KID', 'colour': '#ff3d7f', 'kid': True, 'limit': 0}; lst.append(kid)
-        f['list'] = lst
-        if not any(p.get('id') == f.get('active') for p in lst): f['active'] = kid['id']
-        if not pin and not (isinstance(f.get('pin'), dict) and f['pin'].get('hash')): pin = '0000'   # (24 Dec 2026: the starting PIN, as settings/profiles.mjs STARTPIN; one that is there is never replaced by it)
+        if not f.get('list') and only and os.path.exists(pf + '.haskid'): f['kids'] = True   # (both copies gone on a console where Kids was on: it stays on)
+        if not f.get('list'): f['list'] = [{'id': 'p1', 'name': 'PLAYER 1', 'colour': '#ffcf5a'}]   # (a new card, or both copies gone)
+        if on: f['kids'] = True
+        f.setdefault('active', f['list'][0].get('id')); f.setdefault('pin', None)
         if pin: salt = secrets.token_hex(8); f['pin'] = {'salt': salt, 'hash': hashlib.sha256((salt + ':' + pin).encode()).hexdigest()}
-        for p in (pf, pf + '.good'): write(p, json.dumps(f, indent=1), 0o600)
-        write(pf + '.haskid', '1'); done.append('kids' + (' with PIN' if 'pin' in f else ''))
+        if on or pin:
+            for p in (pf, pf + '.good'): write(p, json.dumps(f, indent=1), 0o600)
+        if pin:   # (a new PIN: the wait after wrong tries at the old one ends with it)
+            try: os.remove(pf + '.tries')
+            except OSError: pass
+        if on: write(pf + '.haskid', '1'); done.append('kids' + (' with PIN' if pin else ''))
+        elif pin: done.append('PIN')
     name = re.sub(r'[\x00-\x1f]', '', str(d.get('name') or '')).strip()[:32]
     if name:
         write(ETC + '/r36/name', name + '\n')
@@ -83,6 +83,16 @@ def main():
         try: subprocess.run(['hostname', host], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         except Exception: pass
         done.append('name')
+    # A FILE WITH A NEW PIN AND NOTHING ELSE is no setup: the first start's questions, and what the card's own setup left behind (the mark, the done file), stay as they are. Only how the PIN went is added to the done file, for the app
+    if only and not [k for k, v in d.items() if v is not None and k not in ('version', 'kids', 'new_pin', 'made_by', 'made_at')]:
+        try: old = json.load(open(DONE, encoding='utf-8'))
+        except Exception: old = {}
+        if not isinstance(old, dict): old = {}
+        a = [x for x in (old.get('applied') if isinstance(old.get('applied'), list) else []) if x != 'PIN']; old.pop('refused', None); old.pop('new_pin', None)
+        if d.get('new_pin') is not None: old['new_pin'] = d['new_pin']
+        if refused: old['refused'] = refused
+        old['applied'] = a + done; write(DONE, json.dumps(old, indent=1) + '\n')
+        print('r36 setup: applied from the card: ' + (', '.join(done) or 'nothing')); return 0
     write(MARK, json.dumps({'applied': done, 'profile': d.get('profile') or 'everyone', 'language': lang or None, 'name': name or None, 'made_by': d.get('made_by'), **({'ask': True} if d.get('ask') is True else {}), **({'refused': refused} if refused else {})}) + '\n')
     keep = {k: v for k, v in d.items() if k not in ('wifi', 'kids')}
     if isinstance(w, dict): keep['wifi'] = {k: v for k, v in w.items() if k != 'psk'}

@@ -25,10 +25,16 @@ def set_timezone(tz):
     tz = str(tz or '').strip()
     if not re.fullmatch(r'[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+)*', tz) or not os.path.isfile(ROOT + '/usr/share/zoneinfo/' + tz): return None
     lt = ROOT + '/etc/localtime'
-    try: os.remove(lt)
+    # (28 Dec 2026) one rename, never a moment without it: it was taken away and made again, and a console switched off in between stood on UTC. A copy lies with the console's own notes, and setup.sh puts it right from there
+    try: os.remove(lt + '.new')
     except OSError: pass
-    os.symlink('/usr/share/zoneinfo/' + tz, lt)
-    with open(ROOT + '/etc/timezone', 'w') as f: f.write(tz + '\n')
+    os.symlink('/usr/share/zoneinfo/' + tz, lt + '.new'); os.replace(lt + '.new', lt)
+    for p in (ROOT + '/etc/timezone', ROOT + '/var/lib/r36/zone'):
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p + '.new', 'w') as f: f.write(tz + '\n'); f.flush(); os.fsync(f.fileno())
+            os.replace(p + '.new', p)
+        except OSError: pass
     return tz
 def set_clock(t):
     now = float(os.environ.get('R36_NOW') or time.time())

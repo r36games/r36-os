@@ -1,12 +1,12 @@
 // Checked-against: ultra_wifi_state.mjs (readWifi, wifiMachine, testState), ultra_system.mjs statusBar (the header Wi-Fi icon),
 // games/_home/home.mjs (up from the tabs selects the icon, A opens Settings > Wi-Fi), ultra-run.mjs (--wifistate, --keys, --shot). 17 Dec 2026.
-import {test} from 'node:test';
+import './own_tmp.mjs'; import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync} from 'node:fs';
 import path from 'node:path'; import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
-import {readWifi, wifiMachine, testState} from './ultra_wifi_state.mjs';
+import {readWifi, wifiMachine, testState, pickRadio} from './ultra_wifi_state.mjs';
 // a fake radio: /sys/class/net/wlan0 {wireless, operstate, phy80211/rfkill0/soft}, /proc/net/wireless and a wpa_cli that prints a wpa_state
 function radio() { const d = mkdtempSync(path.join(os.tmpdir(), 'wifi-')), net = path.join(d, 'net'), wl = path.join(d, 'wireless'), cli = path.join(d, 'wpa_cli'), st = path.join(d, 'wpa_state');
   const r = {ip: false, calls: 0, opts: {net, wireless: wl, wpaCli: cli, ipOf: () => r.ip},
@@ -35,6 +35,11 @@ test('connecting -> failed when nothing joins, and back to connecting on a new j
   r.set({wpa: 'INACTIVE'}); assert.equal(step(await r.look(), 63000).st, 'failed', 'no network to join: failed at once');
   r.set({wpa: 'SCANNING'}); assert.equal(wifiMachine({t0: 0})(await r.look(), 1000, {dead: true}).st, 'failed', 'the radio not answering');
   assert.equal(wifiMachine({t0: 0})(await r.look(), 99000, {booting: true}).st, 'connecting', 'the radio may still be starting'); });
+// (27 Dec 2026) a radio of its own and a Wi-Fi stick: the first in the list said "No Wi-Fi" while the stick was connected
+test('two radios: the connected one counts, whichever is first in the list; none connected: the first, as before', async () => { const net = mkdtempSync(path.join(os.tmpdir(), 'radios-')), wl = path.join(net, '..', path.basename(net) + '.wireless'), radio = (n, oper) => { mkdirSync(path.join(net, n, 'wireless'), {recursive: true}); writeFileSync(path.join(net, n, 'operstate'), oper + '\n'); };
+  let withIp = ''; const ipOf = n => n === withIp, look = () => new Promise(r => readWifi({net, wireless: wl, wpaCli: null, ipOf}, r)); writeFileSync(wl, 'a\nb\n wlan0: 0000 0. 0. 0\n wlan1: 0000 66. -40. -256\n'); mkdirSync(path.join(net, 'usb0')); writeFileSync(path.join(net, 'usb0', 'operstate'), 'up\n'); assert.equal(pickRadio({net, ipOf}), '', 'a cable is no radio');
+  radio('wlan0', 'down'); radio('wlan1', 'up'); withIp = 'wlan1'; const o = await look(); assert.deepEqual([o.iface, o.up, o.ip], ['wlan1', true, true]); assert.deepEqual(wifiMachine({t0: 0})(o, 99000), {st: 'connected', bars: 4}, 'not "No Wi-Fi"');
+  radio('wlan0', 'up'); assert.equal((await look()).iface, 'wlan1', 'both up: the one with an address'); withIp = 'wlan0'; assert.equal((await look()).iface, 'wlan0'); radio('wlan0', 'down'); radio('wlan1', 'down'); withIp = ''; const none = await look(); assert.deepEqual([none.iface, none.up], ['wlan0', false]); });
 test('the test states', () => { assert.deepEqual(testState('connected3'), {st: 'connected', bars: 3}); assert.deepEqual(testState('connected'), {st: 'connected', bars: 4});
   assert.deepEqual(testState('failed'), {st: 'failed', bars: 0}); assert.equal(testState('nonsense'), null); assert.equal(testState(''), null); });
 

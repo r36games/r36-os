@@ -5,6 +5,8 @@
 // measured is not held back, and known is false: every screen then says it was not checked, never that it is fine.
 import fs from 'node:fs';
 const rd = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+/** the games every console comes with. They stand on each one by themselves, so the account's list need not hold them */
+export const BUILTIN = new Set(['blackline']);
 /** the console's own programs: no game takes their place and no update of games touches them */
 export const SYSTEM = new Set(['_home', 'store', 'studio', 'ultra-settings', 'art', 'together', 'connect']);
 export const isSystem = id => SYSTEM.has(String(id)) || /^_/.test(String(id));

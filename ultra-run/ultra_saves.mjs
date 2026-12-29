@@ -4,12 +4,15 @@
 //   writer(file, text)  .soon()           off the game's thread: a new file, told to the card (fsync), the old one becomes .prev, the new one takes its place, the folder told to the card. One at a time, the newest text each time
 //                       .now()            the same at once, for the end of a game, the way back to the menu and power off
 // The names: <file> (the newest), .prev (the one before), .new and .now (on their way in). At every moment one of them is whole: ultra_saves.test.mjs cuts the power after every step.
+import {performance} from './ultra_realtime.mjs';
 import {readFileSync, writeFileSync, renameSync, openSync, fsyncSync, closeSync, unlinkSync, copyFileSync, mkdirSync, promises as P} from 'node:fs'; import path from 'node:path';
 export const DISK = {
   read: f => readFileSync(f, 'utf8'), copy: (a, b) => copyFileSync(a, b), unlink: f => unlinkSync(f), rename: (a, b) => renameSync(a, b), mkdir: d => mkdirSync(d, {recursive: true}),
   put: (f, s) => { const h = openSync(f, 'w'); try { writeFileSync(h, s); fsyncSync(h); } finally { closeSync(h); } }, dir: d => { const h = openSync(d, 'r'); try { fsyncSync(h); } finally { closeSync(h); } },
   readLater: f => P.readFile(f, 'utf8'), putLater: async (f, s) => { const h = await P.open(f, 'w'); try { await h.writeFile(s); await h.sync(); } finally { await h.close(); } }, renameLater: (a, b) => P.rename(a, b), dirLater: async d => { const h = await P.open(d, 'r'); try { await h.sync(); } finally { await h.close(); } }};
 const whole = (io, f) => { let s; try { s = io.read(f); } catch (e) { return e.code === 'ENOENT' ? {no: true} : {bad: String(e.code || e.message)}; } try { const d = JSON.parse(s); return d && typeof d === 'object' && !Array.isArray(d) ? {data: d} : {bad: 'not a save'}; } catch { return {bad: s.length ? 'damaged' : 'empty'}; } };
+/** is there a save that can be read? 'ok', 'none' (nothing was saved yet) or 'bad'. It only looks: nothing is moved */
+export function check(file, io = DISK) { const all = ['', '.now', '.new', '.prev'].map(x => whole(io, file + x)); return all.some(a => a.data) ? 'ok' : all.every(a => a.no) ? 'none' : 'bad'; }
 export function read(file, {log = () => {}, io = DISK} = {}) { const who = path.basename(path.dirname(file)), a = whole(io, file); if (a.data) return {data: a.data, from: 'newest', ok: true};
   let bad = a.bad; if (a.bad) { const k = file + '.damaged-' + Date.now(); try { io.copy(file, k); } catch {} log('save: ' + who + ' could not be read (' + a.bad + '), kept as ' + path.basename(k)); }
   for (const [x, from] of [['.now', 'newest, not yet in place'], ['.new', 'newest, not yet in place'], ['.prev', 'the one before']]) { const b = whole(io, file + x); if (b.data) { log('save: ' + who + ' taken from ' + from); return {data: b.data, from, ok: false}; } if (b.bad) bad = bad || b.bad; }

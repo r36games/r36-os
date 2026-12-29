@@ -1,0 +1,23 @@
+# WHAT THE EMULATOR CANNOT HAVE, for services-check.sh. Every line needs its reason after a #. Only what a real console has and this one cannot: never a fault of ours. 29 Dec 2026
+#   skip SERVICE why          not started by the check
+#   hush SERVICE WORDS  # why a complaint that is right here (an extended regular expression); "any" for all, "log" for the player's log
+#   door tcpPORT|udpPORT here|home|cable why   a port that waits for a call: inside the console only, from the home network too, or on the computer's cable
+#   load FILE                 a program somebody else starts later: it must load with everything it imports
+door tcp8082 here the launcher: the menu starts games with it
+door tcp8083 here the store service: the menu and the games ask it
+door tcp8738 here the media library; it starts when somebody asks
+door udp8083 here the lights of the sticks (R36 Ultra)
+door tcp8740 home the link: a computer that the player has trusted
+door udp5353 home the link's name on the network, so the app finds the console
+door udp47802 home the players near by (ultra_people.mjs)
+door udp67 cable addresses for the computer's cable, link-dnsmasq.conf
+door udp68 home the console's own address, asked of the router
+skip r36-report-final.service it only acts when the console is switched off
+skip r36-ultra-wifi.service the radio's driver needs the radio
+load /opt/r36/ultra_net.mjs
+load /opt/r36/ultra_system.mjs
+load /opt/r36/ultra_update.mjs
+load /opt/r36/ultra_people.mjs
+load /opt/r36/settings/storage.mjs
+load /opt/r36/settings/profiles.mjs
+load /opt/r36/settings/transfer.mjs

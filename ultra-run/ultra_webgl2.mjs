@@ -2,6 +2,7 @@
 // tools folder provides one outside a browser. This is that object for ultra-run: the WebGL2 calls three r180 and the
 // Ultra renderer make, handed to GLES3 through native/ultra_native.c. Plain numeric calls go straight to the native
 // function (no JS in between); only calls that take WebGL objects, pictures or return objects are wrapped here.
+import {performance} from './ultra_realtime.mjs';
 import {readFileSync} from 'node:fs';
 import {size3d} from './ultra_size3d.mjs';
 const K = JSON.parse(readFileSync(new URL('./gl-constants.json', import.meta.url), 'utf8'));
@@ -31,12 +32,26 @@ export const setSystemLayers = f => { if (!systemSource && typeof f === 'functio
 export class WebGL2RenderingContext {} export class WebGLRenderingContext {}
 for (const C of [WebGL2RenderingContext, WebGLRenderingContext]) for (const k in K) C[k] = K[k];
 
+/** one layer's picture to the chip: premultiplied RGBA, the top row first */
+const sendLayer = (n, l, fresh) => { const px = l.pixels(); if (fresh || l.tw !== l.w || l.th !== l.h) { n.texImage2D(0x0DE1, 0, 0x8058, l.w, l.h, 0, 0x1908, 0x1401, px, 0); n.texParameteri(0x0DE1, 0x2801, 0x2601); n.texParameteri(0x0DE1, 0x2800, 0x2601); n.texParameteri(0x0DE1, 0x2802, 0x812F); n.texParameteri(0x0DE1, 0x2803, 0x812F); l.tw = l.w; l.th = l.h; }
+  else n.texSubImage2D(0x0DE1, 0, 0, 0, l.w, l.h, 0x1908, 0x1401, px, 0); if (l.spent) l.spent(px); l.dirty = false; };   /* (its copy is not needed again: ultra-run.mjs scanLayers) */
+// THE WORDS WHILE YOUR AI BUILDS, and the last picture between two versions (ultra_stage.mjs): a layer with fx {a: how much of it is there}. A program of its own, so that every other layer costs what it did
+const wordsProgram = n => { const sc = (t, src) => { const o = n.createShader(t); n.shaderSource(o, src); n.compileShader(o); if (!n.getShaderParameter(o, 0x8B81)) throw new Error('words shader: ' + n.getShaderInfoLog(o)); return o; }, p = n.createProgram();
+  n.attachShader(p, sc(0x8B31, '#version 300 es\nuniform vec4 r;out highp vec2 v;void main(){vec2 c=vec2(float(gl_VertexID&1),float(gl_VertexID>>1));v=vec2(c.x,1.0-c.y);gl_Position=vec4(r.xy+c*r.zw,0.0,1.0);}'));
+  n.attachShader(p, sc(0x8B30, '#version 300 es\nprecision highp float;uniform sampler2D t;uniform float a;in highp vec2 v;out vec4 o;void main(){o=texture(t,v)*a;}')); n.linkProgram(p); n.useProgram(p); n.uniform1i(n.getUniformLocation(p, 't'), 0);
+  return {p, r: n.getUniformLocation(p, 'r'), a: n.getUniformLocation(p, 'a')}; };
+const wordsQuad = (n, f, l, screen) => { const w = l.w * l.scale, h = l.h * l.scale; n.uniform1f(f.a, l.fx.a); n.uniform4f(f.r, l.x / screen.w * 2 - 1, 1 - (l.y + h) / screen.h * 2, w / screen.w * 2, h / screen.h * 2); n.drawArrays(0x0005, 0, 4); };
+/** the same layers straight on the screen of a program that has no page yet: from the first moment of its window, while its own files are read (ultra_stage.mjs) */
+export function wordsFirst(n, screen) { const f = wordsProgram(n), vao = n.createVertexArray(); return {draw(L) { n.bindFramebuffer(0x8CA9, 0); n.viewport(0, 0, screen.w, screen.h); n.enable(0x0BE2); n.blendEquation(0x8006); n.blendFuncSeparate(1, 0x0303, 1, 0x0303); n.useProgram(f.p); n.bindVertexArray(vao); n.activeTexture(0x84C0); n.pixelStorei(0x0CF5, 1);
+  for (const l of L) { if (!l.tex) { l.tex = n.createTexture(); l.tw = l.th = 0; } n.bindTexture(0x0DE1, l.tex); if (l.dirty) sendLayer(n, l); wordsQuad(n, f, l, screen); }
+  n.bindTexture(0x0DE1, 0); n.bindVertexArray(0); n.useProgram(0); n.disable(0x0BE2); n.blendFunc(1, 0); n.pixelStorei(0x0CF5, 4); }, end() { n.deleteProgram(f.p); n.deleteVertexArray(vao); }}; }
+
 export function makeContext(native, canvas, attrs, screen, one = false) {   // one: asked for as WebGL 1
   const n = native.gl, gl = Object.create((one ? WebGLRenderingContext : WebGL2RenderingContext).prototype);
   for (const k in K) gl[k] = K[k];
   for (const k in n) if (!k.endsWith('EXT')) gl[k] = n[k];   // the direct calls (an extension's calls are on the extension's own object)
-  let pt = [0, 0, 0], lastSplit = [0, 0, 0], swapAll = 0, backTexId = 0, probe = null;   // probe: the screen watch (ultra_watch.mjs), just before each swap
-  let flipY = false, premult = false, drawFb = 0, readFb = 0, scissor = false, back = 0, dirty = false, drawn = false;
+  let pt = [0, 0, 0], lastSplit = [0, 0, 0], swapAll = 0, backTexId = 0, covers = false, probe = null; const NONE = [];   // probe: the screen watch (ultra_watch.mjs), just before each swap
+  let flipY = false, premult = false, drawFb = 0, readFb = 0, scissor = false, back = 0, dirty = false, drawn = false, kept = false, full = false;   // (kept: a game that draws straight to the screen draws into a copy while the Home card is up; full: that copy has a picture)
   // what the game last set, for the few states the runtime's own drawing (layers over the picture) changes and must put back
   const caps = new Map(), sh = {prog: 0, vao: 0, unit: 0x84C0, tex0: 0, abuf: 0, bf: [1, 0, 1, 0], be: [0x8006, 0x8006], cm: [true, true, true, true], vp: [0, 0, canvas.width, canvas.height]};
   const SZ = size3d(canvas.width, canvas.height);
@@ -75,24 +90,30 @@ export function makeContext(native, canvas, attrs, screen, one = false) {   // o
   // With it, a finished picture's depth is dropped, not written to memory. A page's depth never lasts past its picture, unless it asked for the drawing to be kept. A game that did not ask keeps its depth, as before.
   const spent = native.backspent && attributes.depth && !attributes.preserveDrawingBuffer && (SMOOTH || process.env.ULTRA_GL_DROP_DEPTH === '1') ? () => { if (back) native.backspent(drawFb); } : () => {};
   // the canvas's own picture: the screen itself when screen-sized and without depth, else a buffer present() stretches
-  const resize = () => { const was = back; back = native.backbuffer(canvas.width, canvas.height, !!attributes.depth); backTexId = native.backtex ? native.backtex() : 0; if (drawFb === was) drawFb = back; if (readFb === was) readFb = back;
+  const resize = () => { const was = back; back = native.backbuffer(canvas.width, canvas.height, !!attributes.depth || kept); backTexId = native.backtex ? native.backtex() : 0; if (drawFb === was) drawFb = back; if (readFb === was) readFb = back;
+    if (kept && back && !attributes.depth) { n.bindFramebuffer(0x8CA9, back); n.framebufferRenderbuffer(0x8CA9, 0x821A, 0x8D41, 0); }   /* (it asked for no depth: with one, an old depth could hide what it draws) */
     n.bindFramebuffer(0x8CA9, drawFb); n.bindFramebuffer(0x8CA8, readFb); gl.drawingBufferWidth = canvas.width; gl.drawingBufferHeight = canvas.height; };
   Object.assign(gl, {
     canvas, drawingBufferColorSpace: 'srgb', unpackColorSpace: 'srgb', drawingBufferFormat: 0x8058,
-    __resize: resize, __dirty: () => dirty, __drawn: () => { const d = drawn; drawn = false; return d; }, __hasCopy: () => back !== 0, __setLayers: f => { layerSource = f; }, __setProbe: f => { probe = f; },
+    __resize: resize, __dirty: () => dirty, __drawn: () => { const d = drawn; drawn = false; return d; }, __hasCopy: () => back !== 0 && (!kept || full),
+    /** a game whose picture is the screen itself: from its next picture on it draws into a copy, so that the card can lie over a picture that stands still. false: straight to the screen again, and the copy's memory is given back */
+    __keep: on => { on = !!on; if (on === kept || on && back !== 0) return; kept = on; full = false; if (!on) native.backbuffer(1, 1, true); resize(); }, __setLayers: f => { layerSource = f; }, __setProbe: f => { probe = f; },
+    /** a page that draws straight on the screen says that its every picture covers it: a clear with alpha 1, and blending that keeps it there. Then nothing has to be done for it before the swap (native showIt) */
+    __covers: on => { covers = !!on; },
     // the canvas's picture goes to the screen, then the layers (HUD and menu canvases) are drawn over it at the screen's own sharpness
     __times: () => { const r = pt; pt = [0, 0, 0]; return r; },   // ms since the last ask: [layer list, copy and layer drawing, swap]
     __size3d: () => SZ.take(),   // since the last ask: the size the 3D is drawn at and the full passes over it (ultra_size3d.mjs)
     __swapMs: () => swapAll,   // ms spent handing pictures over since the start (19 Dec 2026: the wait for a graphics chip that is behind is in it)
     __last: () => lastSplit,   // the last picture handed over alone: [layer list, copy and layer drawing, swap] ms (0.3.8: the per-frame split)
-    __present: () => { if (dirty) spent(); dirty = false; const ta = performance.now(); let L = layerSource ? layerSource() : null; const S = systemSource ? systemSource() : null;
+    __present: () => { if (dirty) { if (kept) full = true; spent(); } dirty = false; const ta = performance.now(); let L = layerSource ? layerSource() : null; const S = systemSource ? systemSource() : null;
       if (S && S.length) { const all = []; let k = 0; if (L) for (let i = 0; i < L.length; i++) ownProp(all, k++, {value: L[i], writable: true, enumerable: true, configurable: true}); for (let i = 0; i < S.length; i++) ownProp(all, k++, {value: S[i], writable: true, enumerable: true, configurable: true}); L = all; }
       const tb = performance.now(); pt[0] += tb - ta;
-      if (!L || !L.length) { native.present(drawFb, readFb, scissor, 0); if (probe) probe(drawFb, readFb, scissor); const tc = performance.now(); native.swap(); const te = performance.now(); pt[1] += tc - tb; pt[2] += te - tc; swapAll += te - tc; lastSplit[0] = tb - ta; lastSplit[1] = tc - tb; lastSplit[2] = te - tc; return; }
+      // (alone on the screen the canvas's picture is drawn as it is under layers, so that it covers the screen: whole, for native showIt)
+      if ((!L || !L.length) && (LBLIT || !backTexId)) { native.present(drawFb, readFb, scissor, 0); if (probe) probe(drawFb, readFb, scissor, drawLayers); const tc = performance.now(); native.swap(covers && !back); const te = performance.now(); pt[1] += tc - tb; pt[2] += te - tc; swapAll += te - tc; lastSplit[0] = tb - ta; lastSplit[1] = tc - tb; lastSplit[2] = te - tc; return; }
       // (one pass over the screen: the canvas's picture is the first quad and the layers follow. A copy to the screen
       // and then the layers made the chip load the screen back for a second pass; ULTRA_LAYER_BLIT=1 is that old way)
       const bt = LBLIT ? 0 : backTexId;
-      if (!bt) native.present(drawFb, readFb, scissor, 0); drawLayers(L, bt); if (probe) probe(drawFb, readFb, scissor); const tc = performance.now(); native.swap(); const te = performance.now(); pt[1] += tc - tb; pt[2] += te - tc; swapAll += te - tc; lastSplit[0] = tb - ta; lastSplit[1] = tc - tb; lastSplit[2] = te - tc; },
+      if (!bt) native.present(drawFb, readFb, scissor, 0); const whole = drawLayers(L || NONE, bt) || covers && !back; if (probe) probe(drawFb, readFb, scissor, drawLayers); const tc = performance.now(); native.swap(whole); const te = performance.now(); pt[1] += tc - tb; pt[2] += te - tc; swapAll += te - tc; lastSplit[0] = tb - ta; lastSplit[1] = tc - tb; lastSplit[2] = te - tc; },
     getContextAttributes: () => ({...attributes}), isContextLost: () => false,
     getSupportedExtensions: () => Object.keys(exts).filter(k => exts[k]), getExtension: name => exts[name] || null,
     enable: c => { if (c === 0x0C11) scissor = true; caps.set(c, true); n.enable(c); }, disable: c => { if (c === 0x0C11) scissor = false; caps.set(c, false); n.disable(c); },
@@ -129,7 +150,7 @@ export function makeContext(native, canvas, attrs, screen, one = false) {   // o
     getShaderParameter: (s, k) => { const v = n.getShaderParameter(s._, k); return k === 0x8B81 || k === 0x8B80 ? !!v : v; },
     getProgramInfoLog: p => n.getProgramInfoLog(p._), getShaderInfoLog: s => n.getShaderInfoLog(s._),
     getActiveUniform: (p, i) => new WebGLActiveInfo(n.getActiveUniform(p._, i)), getActiveAttrib: (p, i) => new WebGLActiveInfo(n.getActiveAttrib(p._, i)),
-    getActiveUniformBlockParameter: (p, i, k) => n.getActiveUniformBlockParameter(p._, i, k),
+    getActiveUniformBlockParameter: (p, i, k) => k === 0x8A43 ? new Uint32Array(n.getActiveUniformBlockIndices(p._, i)) : n.getActiveUniformBlockParameter(p._, i, k),   // (UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES)
     // (asked by a game before it makes a multisampled buffer: the sample counts every GLES 3 chip must have, up to this one's most)
     getInternalformatParameter: (t, f, k) => k === 0x80A9 ? new Int32Array([8, 4, 2].filter(c => c <= Math.min(4, n.getInts(0x8D57)[0] || 0))) : null,
     getShaderPrecisionFormat: (s, p) => new WebGLShaderPrecisionFormat(n.getShaderPrecisionFormat(s, p)),
@@ -181,6 +202,7 @@ export function makeContext(native, canvas, attrs, screen, one = false) {   // o
         case 0x1F00: return 'ultra-run'; case 0x1F01: return screen.renderer;
         case 0x9245: return n.getString(0x1F00); case 0x9246: return screen.renderer;
         case 0x0BA2: case 0x0C10: return new Int32Array(n.getInts(p));           // VIEWPORT, SCISSOR_BOX
+        case 0x86A3: case 0x87FF: case 0x8DF8: return new Uint32Array(n.getInts(p));   // COMPRESSED_TEXTURE_FORMATS, PROGRAM_BINARY_FORMATS, SHADER_BINARY_FORMATS: all the driver has (27 Dec 2026)
         case 0x0D3A: return new Int32Array(n.getInts(p).slice(0, 2));             // MAX_VIEWPORT_DIMS
         case 0x846E: case 0x846D: return new Float32Array(n.getFloats(p).slice(0, 2));   // line and point size ranges
         case 0x0C22: case 0x8005: return new Float32Array(n.getFloats(p));        // COLOR_CLEAR_VALUE, BLEND_COLOR
@@ -191,10 +213,11 @@ export function makeContext(native, canvas, attrs, screen, one = false) {   // o
       } },
   });
   // ---- layers: 2D canvases the page marks with data-ultra-layer, drawn over the game's picture ----
-  let layerSource = null, lp = null;
+  let layerSource = null, lp = null, fp = null;
   const CAPS = [0x0B71, 0x0B44, 0x0C11, 0x0B90, 0x0BE2, 0x8C89, 0x809E];   // depth test, cull, scissor, stencil, blend, rasterizer discard, alpha to coverage
   const LFRESH = process.env.ULTRA_LAYER_FRESH === '1', LGAP = +(process.env.ULTRA_LAYER_GAP || 0);
   const LBLIT = process.env.ULTRA_LAYER_BLIT === '1';
+  /** -> true when the canvas's own picture lies under all of them: then alpha is 1 at every dot, and the layers' blending leaves it there */
   const drawLayers = (L, backTex) => {
     const tNow = performance.now();
     if (!lp) { const sc = (t, src) => { const o = n.createShader(t); n.shaderSource(o, src); n.compileShader(o); if (!n.getShaderParameter(o, 0x8B81)) throw new Error('layer shader: ' + n.getShaderInfoLog(o)); return o; };
@@ -204,19 +227,18 @@ export function makeContext(native, canvas, attrs, screen, one = false) {   // o
     n.bindFramebuffer(0x8CA9, 0); n.viewport(0, 0, screen.w, screen.h); for (const c of CAPS) if (c !== 0x0BE2 && caps.get(c)) n.disable(c);
     if (!caps.get(0x0BE2)) n.enable(0x0BE2); n.blendEquation(0x8006); n.blendFuncSeparate(1, 0x0303, 1, 0x0303); n.colorMask(true, true, true, true);
     n.useProgram(lp.p); n.bindVertexArray(lp.vao); n.activeTexture(0x84C0); n.pixelStorei(0x0CF5, 1);
+    let first = 0, on = lp.p; for (let li = 1; li < L.length; li++) if (L[li].cover) first = li; if (first || L.length && L[0].cover) backTex = 0;   /* (a picture that covers the whole screen: nothing under it is drawn, ultra_stage.mjs) */
     if (backTex) { n.disable(0x0BE2); n.bindTexture(0x0DE1, backTex); n.uniform1f(lp.f, 1); n.uniform4f(lp.r, -1, -1, 2, 2); n.drawArrays(0x0005, 0, 4); n.uniform1f(lp.f, 0); n.enable(0x0BE2); }
-    for (let li = 0; li < L.length; li++) { const l = L[li]; if (!l.tex) { l.tex = n.createTexture(); l.tw = l.th = 0; }
+    for (let li = first; li < L.length; li++) { const l = L[li]; if (!l.tex) { l.tex = n.createTexture(); l.tw = l.th = 0; }
       n.bindTexture(0x0DE1, l.tex);
-      if (l.dirty && (!LGAP || !l.sentAt || tNow - l.sentAt >= LGAP)) { l.sentAt = tNow; const px = l.pixels();   /* premultiplied RGBA, top row first */
-        if (LFRESH || l.tw !== l.w || l.th !== l.h) { n.texImage2D(0x0DE1, 0, 0x8058, l.w, l.h, 0, 0x1908, 0x1401, px, 0); n.texParameteri(0x0DE1, 0x2801, 0x2601); n.texParameteri(0x0DE1, 0x2800, 0x2601); n.texParameteri(0x0DE1, 0x2802, 0x812F); n.texParameteri(0x0DE1, 0x2803, 0x812F); l.tw = l.w; l.th = l.h; }
-        else n.texSubImage2D(0x0DE1, 0, 0, 0, l.w, l.h, 0x1908, 0x1401, px, 0);
-        if (l.spent) l.spent(px); l.dirty = false; }   /* (its copy is not needed again: ultra-run.mjs scanLayers) */
+      if (l.dirty && (!LGAP || !l.sentAt || tNow - l.sentAt >= LGAP)) { l.sentAt = tNow; sendLayer(n, l, LFRESH); }
+      if (l.fx) { if (!fp) fp = wordsProgram(n); if (on !== fp.p) n.useProgram(on = fp.p); wordsQuad(n, fp, l, screen); continue; } if (on !== lp.p) n.useProgram(on = lp.p);
       n.uniform4f(lp.r, l.x / screen.w * 2 - 1, 1 - (l.y + l.h * l.scale) / screen.h * 2, l.w * l.scale / screen.w * 2, l.h * l.scale / screen.h * 2); n.drawArrays(0x0005, 0, 4); }
     // everything back as the game left it
     n.bindTexture(0x0DE1, sh.tex0); n.activeTexture(sh.unit); n.bindVertexArray(sh.vao); n.useProgram(sh.prog); n.bindBuffer(0x8892, sh.abuf);
     for (const c of CAPS) if (c !== 0x0BE2 && caps.get(c)) n.enable(c); if (!caps.get(0x0BE2)) n.disable(0x0BE2);
     n.blendEquationSeparate(sh.be[0], sh.be[1]); n.blendFuncSeparate(sh.bf[0], sh.bf[1], sh.bf[2], sh.bf[3]); n.colorMask(sh.cm[0], sh.cm[1], sh.cm[2], sh.cm[3]); n.viewport(sh.vp[0], sh.vp[1], sh.vp[2], sh.vp[3]);
-    n.bindFramebuffer(0x8CA9, drawFb); n.bindFramebuffer(0x8CA8, readFb); };
+    n.bindFramebuffer(0x8CA9, drawFb); n.bindFramebuffer(0x8CA8, readFb); return !!backTex; };
   resize();
   // (a new context's viewport is its canvas's size, whatever the chip was left with: three.js asks for it and does not set one it
   // believes is there already, so TOP CORNER, drawing at the screen's own size, was shown in a 300x150 corner; 14 Dec 2026)
@@ -226,4 +248,4 @@ export function makeContext(native, canvas, attrs, screen, one = false) {   // o
 /** the runtime's own calls on a context, made so that a page which holds it cannot swap them: a page that replaced __present or
  *  __hasCopy could keep a picture of the system's, such as the remote door's question, from reaching the screen. ultra-run.mjs calls
  *  this after its own tools have put their counters round the calls (the simulator's sim-gl.mjs counts at __present) and before the page is given the context. */
-export const fixCalls = gl => { const fixed = Object.freeze({writable: false, configurable: false}); for (const k of ['__resize', '__dirty', '__drawn', '__hasCopy', '__setLayers', '__setProbe', '__times', '__present']) ownProp(gl, k, fixed); return gl; };
+export const fixCalls = gl => { const fixed = Object.freeze({writable: false, configurable: false}); for (const k of ['__resize', '__dirty', '__drawn', '__hasCopy', '__keep', '__setLayers', '__setProbe', '__times', '__present']) ownProp(gl, k, fixed); return gl; };

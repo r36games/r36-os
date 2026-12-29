@@ -21,7 +21,7 @@ export function makeAudio(native) {
   const live = new Map(), own = new Map();   // own: a source's id -> its volume stage (freed when the source ends)
   const vol = {master: 1, music: 1, effects: 1}; let opened = false; const open = new Set();   // open: the contexts a game has not closed
 
-  const level = s => vol.master * (s.loop && s.buffer && s.buffer.duration >= 15 ? vol.music : vol.effects);   // playing sources by native id (kept until they end, so their onended can fire)
+  let silent = false, low = 1; const level = s => silent ? 0 : low * vol.master * (s.loop && s.buffer && s.buffer.duration >= 15 ? vol.music : vol.effects);   // playing sources by native id (kept until they end, so their onended can fire)
   const freeLater = new FinalizationRegistry(id => native.aFree(id));
   // (12 Dec, on the R36S: golf's 22,050 Hz recordings were stretched to the 48 kHz output by the mixer's straight-line step
   // between samples, which leaves mirror images of the sound above 11 kHz: a fizzy edge on every hit, the same fault the R36 Ultra
@@ -209,8 +209,10 @@ export function makeAudio(native) {
   // called once a frame: sources that have finished tell the game (it disconnects their gain stage) and give their slot back
   const poll = () => { if (two && listenerOf && spots.size) face(); const ended = native.aEnded(); for (let i = 0; i < ended.length; i++) { const s = live.get(ended[i]); if (!s) continue; live.delete(ended[i]); try { if (s.onended) s.onended({target: s}); } finally { over(s); } } };
     const setVolumes = v => { Object.assign(vol, v); for (const s of live.values()) if (s._vol) native.aParam(s._vol, 0, level(s), 0, 0); };
+  const mute = on => { silent = !!on; setVolumes({}); };   /* (a run nobody asked to watch, ultra_ai.mjs: the sources go on, unheard) */
+  const duck = v => { if (v === low) return; low = v; setVolumes({}); };   /* (a fifth while a game stands for your AI's next version, its question or A Play: ultra_ai.mjs) */
   const pause = on => { if (opened) native.aPause(on ? 1 : 0); };   /* (the Settings sheet pauses the sound with the game) */
   // (park: the sound card is let go while the home menu waits behind a game, so the game can open it; unpark takes it back at the same rate)
   const park = () => { if (opened) native.aClose(); }, unpark = () => { if (opened) native.aOpen(outSR || 24000); };
-  return {AudioContext, AudioParam, AudioNode, GainNode, AudioBuffer, AudioBufferSourceNode, DelayNode, ConvolverNode, StereoPannerNode, PannerNode, setStereo, stereo: () => ({...hear, two}), prepResponse, stats: () => native.aStats ? native.aStats() : null, poll, playing: () => live.size, held: () => native.aHeld ? native.aHeld() : null, setVolumes, pause, park, unpark, volumes: () => ({...vol}), stages: () => own.size};
+  return {AudioContext, AudioParam, AudioNode, GainNode, AudioBuffer, AudioBufferSourceNode, DelayNode, ConvolverNode, StereoPannerNode, PannerNode, setStereo, stereo: () => ({...hear, two}), prepResponse, stats: () => native.aStats ? native.aStats() : null, poll, playing: () => live.size, held: () => native.aHeld ? native.aHeld() : null, setVolumes, pause, mute, duck, park, unpark, volumes: () => ({...vol}), stages: () => own.size};
 }

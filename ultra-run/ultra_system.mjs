@@ -23,32 +23,35 @@
 //            kernel cannot suspend) and a hold of one second is Powering off.
 // Per-device behaviour is the EXPERIENCE profile below, chosen by window.ultraDevice.id and overridden by "experience" in the
 // device file (/opt/ultra-device.json or ULTRA_DEVICE_FILE). No device is named anywhere else in this file.
+import {ownLayer} from './ultra_over.mjs';
+import {performance, setTimeout, clearTimeout, setInterval, clearInterval} from './ultra_realtime.mjs';
 import {readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, readdirSync, openSync, readSync, closeSync, statSync, constants as fsK} from 'node:fs';
 import {execFile, spawn} from 'node:child_process';
 import dgram from 'node:dgram';
 import path from 'node:path';
 import os from 'node:os';
-import {createRequire} from 'node:module';
 import {THEME as T, sunsetLine} from './kit/ui/index.mjs';   /* (the console's colours, one place) */
 import {t} from './lang/index.mjs';
 import {hostLook} from './ultra_look.mjs';   /* (the shared R36 screens: the card over a held game) */
-import {slept, woke} from './settings/profiles.mjs';   /* (after a long sleep, who is playing is asked again) */
+import {TIMER, powerOff as offClocks, drawWarning, timerFile} from './ultra_poweroff.mjs'; import {holds} from './ultra_menu_dark.mjs';
 import {readWifi, wifiMachine, testState} from './ultra_wifi_state.mjs';
+import {netLine, radioUp} from './ultra_netline.mjs';
 import {startBattery, spanParts, atEmpty, dcPortHint} from './ultra_battery.mjs';
 import {follow} from './ultra_zone.mjs';
-import {readIncoming, syncingText, readReady, readyText} from './ultra_newgames.mjs';   /* (games arriving: the home top bar's "Syncing N games") */   /* (THE battery reader: async, one timer, events) */
+import {readIncoming, readReady} from './ultra_newgames.mjs';   /* (games arriving: the arrow in the top line) */   /* (THE battery reader: async, one timer, events) */
 
+const RESTART = ['re', 'boot'].join('');   // (systemctl's verb, as in ultra_update.mjs)
 const B = {A: 0x131, B: 0x130, R1: 0x137, SELECT: 0x13a, START: 0x13b, FN: 0x13c};
 export const LIGHT_MODES = ['auto', 'off', 'red', 'yellow', 'green', 'cyan', 'blue', 'purple', 'white', 'heartbeat', 'rainbow', 'battery'];
 export const LIGHT_NAMES = Object.defineProperties({}, Object.fromEntries(LIGHT_MODES.map(m => [m, {enumerable: true, get: () => t('sys.light.' + m)}])));   /* (read at draw time: a language change shows at once) */
 const LIGHT_RGB = {off: '#3a3c44', red: '#ff4d4d', yellow: '#ffce41', green: '#4be38a', cyan: '#3cd6ff', blue: '#4d7dff', purple: '#b56bff', white: T.text, heartbeat: T.gold};
 export const EXPERIENCE = {
-  default: {fn: null, lights: null, shot: [B.SELECT, B.R1], criticalBattery: 2, hot: 75, cool: 68, wifi: true, kid: false, powerKey: false, power: {off: ['systemctl', 'poweroff'], sleep: null /* (17 Dec 2026: no sleep mode; a tap of power turns the screen off, never sleep to RAM) */},
+  default: {fn: null, lights: null, shot: [B.SELECT, B.R1], criticalBattery: 2, hot: 75, cool: 68, wifi: true, powerKey: false, power: {off: ['systemctl', 'poweroff'], sleep: null /* (17 Dec 2026: no sleep mode; a tap of power turns the screen off, never sleep to RAM) */},
     record: ['ffmpeg', '-y', '-loglevel', 'error', '-device', '/dev/dri/card0', '-f', 'kmsgrab', '-framerate', '30', '-i', '-', '-vf', 'hwdownload,format=bgr0,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '28', '-an']},
   // the R36 Ultra: stick lights (ultra-lights service), the middle button steps them, the pad service sends Home
   r36ultra: {art: 'r36ultra', fn: 'lights', lights: {port: 8083, file: '/var/lib/ultra-lights-mode'}, powerKey: true},
-  // an R36S card (EmuELEC): no lights, no radio; FN is the home button; a kid's console
-  r36s: {art: 'r36s', fn: 'home', wifi: false, kid: true}};
+  // an R36S card (EmuELEC): no lights, no radio; FN is the home button
+  r36s: {art: 'r36s', fn: 'home', wifi: false}};
 export function experienceOf(id, file = process.env.ULTRA_DEVICE_FILE || '/opt/ultra-device.json') {
   let over = {}; try { over = JSON.parse(readFileSync(file, 'utf8')).experience || {}; } catch {}
   return {...EXPERIENCE.default, ...(EXPERIENCE[process.env.ULTRA_EXPERIENCE || id] || {}), ...over};
@@ -58,10 +61,9 @@ export function experienceOf(id, file = process.env.ULTRA_DEVICE_FILE || '/opt/u
 export const BRAND = {name: 'R36 Games', get store() { return t('sys.brand.store'); }, get together() { return t('sys.brand.together'); }, gold: '#ffce41', ink: '#0b0b18', text: '#faf8ff', lav: '#b9a2ff'};
 // the brand mark: the purple handheld and r36sgames.com (kit/shell/brand/logo.mjs, one source with the loader, the boot film and the site;
 // 16 Dec: back from release 2026.12.15-3, the approved mark, in place of the pixel pad)
-import {title} from './kit/shell/names.mjs';
-import {drawHandheld, drawWord as wordOf, drawLogo as logoOf, wordWidth, stackAt, handheld} from './kit/shell/brand/logo.mjs';
-import {REST, backdrop, roadAt, drawRolling} from './kit/shell/brand/splash.mjs';
-import {paintRolling, roadStep} from './kit/shell/load-card.mjs';
+import {title} from './kit/shell/names.mjs'; import {faceKeys} from './kit/controls/hand.mjs';
+import {drawHandheld, drawWord as wordOf, drawLogo as logoOf, wordWidth, handheld} from './kit/shell/brand/logo.mjs';
+import {arrow, follow as moveTo, whole, wholeStill} from './kit/shell/progress-look.mjs'; import {everyOf} from './ultra_report.mjs'; import {busy, isOff, putOff, quietMay, systemHolds} from './ultra_restart_count.mjs';
 // drawPad keeps its old box (w wide, 0.8 w tall from top): the handheld fills its height, centred
 export function drawPad(x, left, top, w) { const h = w * .8 * 1.1; drawHandheld(x, left + w / 2 - h * .83 / 2, top + w * .4 - h / 2, h); }
 // the word: r36sgames.com; returns its width
@@ -74,13 +76,15 @@ export function drawMark(x, cx, cy, r, word = true) {
   if (word) { const px = r * .56; drawWord(x, cx - wordWidth(x, px) / 2, cy + h / 2 + r * .5, px); } }
 
 export function mountSystem(host) {
+  const every = everyOf(host);
   const {document, screen: SCR, keyFilters, G, log, ARG, cfg, pad} = host, u = Math.min(SCR.w, SCR.h) / 720, W = SCR.w, H = SCR.h, FONT = 'DejaVu Sans, sans-serif';
+  const HOUSE = 'Space, ' + FONT;   // i18n-ok (the menu's letters)
   const X = experienceOf(host.device ? host.device.id : 'default'), SET = host.settings, onDevice = !ARG.offscreen && existsSync('/sys/class/backlight');
   const V = ARG.verbose ? (...a) => log('system:', ...a) : () => {};
   let bat = null;   /* (the battery as the status bar and the warnings last read it: ultra_battery.mjs, every 2 s, async) */
   const isShell = !!(cfg.home || cfg.settingsApp || cfg.storeApp);   /* (the menu, Settings and the store are home already: no pause card over them) */
   const NAME = title(cfg.name || String(host.game || '').toUpperCase());
-  const mk = (name, w, h, style, top = '2') => { const c = document.createElement('canvas'); c.setAttribute('data-ultra-layer', name); c.setAttribute('data-ultra-top', top); c.width = w; c.height = h; c.hidden = true; c.setAttribute('style', style); document.body.appendChild(c); return c; };
+  const mk = (name, w, h, style, top = '2') => { const c = ownLayer(document.createElement('canvas'), true); c.setAttribute('data-ultra-layer', name); c.setAttribute('data-ultra-top', top); c.width = w; c.height = h; c.hidden = true; c.setAttribute('style', style); document.body.appendChild(c); return c; };
   const redraw = c => { c.__dirty = true; for (const f of [G.ultraSystemRedraw, G.ultraNewGames && G.ultraNewGames.redraw]) if (typeof f === 'function') try { f(); } catch {} };   /* (a program that draws only on change is asked for a frame) */
   const rr = (x, X0, Y, w, h, r) => { x.beginPath(); x.moveTo(X0 + r, Y); x.arcTo(X0 + w, Y, X0 + w, Y + h, r); x.arcTo(X0 + w, Y + h, X0, Y + h, r); x.arcTo(X0, Y + h, X0, Y, r); x.arcTo(X0, Y, X0 + w, Y, r); x.closePath(); };
   const rainbow = (x, x0, x1) => { const g = x.createLinearGradient(x0, 0, x1, 0); ['#ff4d4d', '#ffce41', '#4be38a', '#3cd6ff', '#b56bff'].forEach((c, i) => g.addColorStop(i / 4, c)); return g; };
@@ -110,8 +114,11 @@ export function mountSystem(host) {
     tx.fillStyle = T.text; tx.textAlign = 'left'; lines.forEach((l, i) => tx.fillText(l, x0 + (chip ? 24 : 0), TH / 2 + 1 + (i - (lines.length - 1) / 2) * (fs + 1), tw));
     tc.hidden = false; redraw(tc); clearTimeout(toastT); toastT = setTimeout(() => { tc.hidden = true; redraw(tc); }, ms); V('toast', text); }
 
+  // ---- the picture that was just taken, small, under its line: seen, and gone by itself. It is in Photos (a press is the game's, so nothing here takes one) ----
+  let shotC = null, shotT = 0; function shotSeen(im) { const w = Math.round(132 * u), h = Math.round(w * im.height / im.width), e = Math.max(2, Math.round(2 * u)); if (!shotC) shotC = mk('sys-shot', w, h, 'left:' + Math.round((W - w) / 2) + 'px;top:' + Math.round(46 * u) + 'px;width:' + w + 'px'); const g = shotC.getContext('2d'); g.fillStyle = T.gold || '#ffd23c'; g.fillRect(0, 0, w, h); g.drawImage(im, e, e, w - 2 * e, h - 2 * e); shotC.hidden = false; redraw(shotC); clearTimeout(shotT); shotT = setTimeout(() => { shotC.hidden = true; redraw(shotC); }, 2400); }
+
   // ---- HOLD START (ultra-run.mjs holdStart): a small pill at the bottom middle while START is held, a ring filling to the
-  // second and "Hold to go home"; holdRing(null) hides it. Drawn only when the share moves on by a step, so it costs little ----
+  // second and "Hold for the menu"; holdRing(null) hides it. Drawn only when the share moves on by a step, so it costs little ----
   const RW = 250, RH = 40, hr = mk('sys-hold', Math.round(RW * u), Math.round(RH * u), 'left:' + Math.round(W / 2 - RW * u / 2) + 'px;top:' + Math.round(H - (RH + 14) * u) + 'px;width:' + Math.round(RW * u) + 'px', '3'), hx = hr.getContext('2d'); hx.scale(u, u); let hrStep = -1;
   function holdRing(f) { if (f == null) { if (!hr.hidden) { hr.hidden = true; hrStep = -1; redraw(hr); } return; }
     const step = Math.round(Math.max(0, Math.min(1, f)) * 24); if (step === hrStep && !hr.hidden) return; hrStep = step;
@@ -141,7 +148,7 @@ export function mountSystem(host) {
   let shotAt = 0;
   function screenshot() { const now = performance.now(); if (now - shotAt < 1200 || !host.savePng || !host.gl()) return null; shotAt = now;
     const dir = shotDir(), f = path.join(dir, shotName('.png'));
-    try { mkdirSync(dir, {recursive: true}); const was = tc.hidden; tc.hidden = true; host.savePng(f); tc.hidden = was; toast(t('sys.toast.shotSaved')); play('go'); return f; } catch (e) { log('screenshot failed', e.message); toast(t('sys.toast.shotFailed')); return null; } }
+    try { mkdirSync(dir, {recursive: true}); const was = tc.hidden; tc.hidden = true; if (shotC) shotC.hidden = true; const im = host.savePng(f); tc.hidden = was; toast(t('sys.toast.shotSaved'), null, 2400); if (im) shotSeen(im); play('go'); return f; } catch (e) { log('screenshot failed', e.message); toast(t('sys.toast.shotFailed')); return null; } }
   // a recording: the profile's record command (ffmpeg reading the screen itself through kmsgrab, so the game pays no readPixels)
   // with the file name added; stopped by "q" on its input so the file is closed properly. A red dot sits top left while it runs.
   const rec = {p: null, f: null, at: 0}, rdot = mk('sys-rec', Math.round(22 * u), Math.round(22 * u), 'left:' + Math.round(6 * u) + 'px;top:' + Math.round(6 * u) + 'px;width:' + Math.round(22 * u) + 'px', '3');
@@ -168,7 +175,7 @@ export function mountSystem(host) {
   // On a screen of another shape the square picture sits in the middle on the film's own edge colour.
   const full = mk('sys-full', W, H, 'left:0px;top:0px;width:' + W + 'px', '3'), fx = full.getContext('2d'); let going = null, goT = 0;
   const NIGHT = '#0b0b18', PIC = {rest: null, off: null}, ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t), span = (t, a, b) => ease((t - a) / (b - a));
-  try { const ld = createRequire(import.meta.url)('@napi-rs/canvas').loadImage;
+  try { const ld = host.NC.loadImage;   /* (the copy the runtime has, never loaded again: under a second name, a linked node_modules, the library takes the newer copy's Path2D for the only one and refuses the older one: the logo that stopped a game, 26 Dec) */
     for (const [k, f] of [['rest', 'splash-720x720.png'], ['off', 'off-720x720.png']]) { const p = path.join(host.HERE, 'splash', f); if (existsSync(p)) ld(readFileSync(p)).then(i => { PIC[k] = i; }, () => {}); } } catch {}
   const S0 = Math.min(W, H), PX = (W - S0) / 2, PY = (H - S0) / 2, q = S0 / 720;   /* (the square picture's place and scale) */
   const pic = (img, a) => { if (!img || a <= 0) return; fx.globalAlpha = a; fx.drawImage(img, PX, PY, S0, S0); fx.globalAlpha = 1; };
@@ -181,42 +188,45 @@ export function mountSystem(host) {
     if (bolt) { const s = bh * .36, bx = x0 + bw / 2; c.beginPath(); [[.12, -.95], [-.55, .14], [-.06, .14], [-.16, .95], [.55, -.16], [.06, -.16]].forEach(([u, v], i) => c[i ? 'lineTo' : 'moveTo'](bx + u * s, cy + v * s)); c.closePath();
       c.fillStyle = T.text; c.fill(); c.strokeStyle = T.ink; c.lineWidth = lw * .5; c.stroke(); } }
   function drawFull() { const tt = performance.now() - going.at, cx = W / 2; fx.clearRect(0, 0, W, H); fx.textAlign = 'center'; fx.textBaseline = 'middle';
-    if (going.kind === 'off') { const inA = span(tt, 0, 320), down = span(tt, 520, 1350), word = 1 - span(tt, 1100, 1450);
+    if (going.kind !== 'empty') { const inA = span(tt, 0, 320), down = span(tt, 520, 1350), word = going.up ? 1 - span(tt, going.ms - 400, going.ms - 50) : 1 - span(tt, 1100, 1450);
       fx.globalAlpha = inA; fx.fillStyle = NIGHT; fx.fillRect(0, 0, W, H); fx.globalAlpha = 1;
       pic(PIC.rest, inA * (1 - down)); pic(PIC.off, inA * down);
       if (!PIC.rest) { fx.globalAlpha = inA * (1 - down * .6); drawMark(fx, cx, PY + 300 * q, 70 * q, false); fx.globalAlpha = 1; }
-      fx.globalAlpha = Math.min(span(tt, 160, 520), word); fx.fillStyle = T.lav; fx.font = '600 ' + Math.round(26 * q) + 'px ' + FONT; fx.fillText(t('Shutting down'), cx, PY + 640 * q); fx.globalAlpha = 1; }
+      fx.globalAlpha = Math.min(span(tt, 160, 520), word); fx.fillStyle = T.lav; fx.font = '700 ' + Math.max(22, Math.round(26 * q)) + 'px Space, ' + FONT; fx.fillText(t(going.kind === 'restart' ? 'up.s.restarting' : 'Shutting down'), cx, PY + (going.up ? 616 : 640) * q); if (going.up) { fx.font = '400 ' + Math.max(19, Math.round(22 * q)) + 'px Space, ' + FONT; fx.fillText(t('up.s.dark'), cx, PY + 660 * q); } fx.globalAlpha = 1; }
     else { const inA = span(tt, 0, 300), down = span(tt, going.ms - 700, going.ms), cy = PY + 300 * q;
       fx.globalAlpha = inA; fx.fillStyle = NIGHT; fx.fillRect(0, 0, W, H); fx.globalAlpha = inA * (1 - down);
       const glow = fx.createRadialGradient(cx, cy, 10 * q, cx, cy, 300 * q); glow.addColorStop(0, 'rgba(255,90,106,.20)'); glow.addColorStop(1, 'rgba(255,90,106,0)'); fx.fillStyle = glow; fx.fillRect(0, 0, W, H);
       batteryArt(fx, cx, cy, 270 * q, 4, T.bad);
       fx.fillStyle = T.text; fx.font = '700 ' + Math.round(40 * q) + 'px ' + FONT; fx.fillText(t('Battery empty'), cx, PY + 452 * q);
-      fx.fillStyle = T.muted; fx.font = Math.round(24 * q) + 'px ' + FONT; fx.fillText(t('Your games are saved.'), cx, PY + 512 * q); fx.fillText(t('Plug in to play again.'), cx, PY + 548 * q);
+      fx.fillStyle = T.muted; fx.font = Math.round(24 * q) + 'px ' + FONT; if (going.saved) fx.fillText(t('Your games are saved.'), cx, PY + 512 * q); fx.fillText(t('Plug in to play again.'), cx, PY + 548 * q);
       fx.globalAlpha = 1; pic(PIC.off, inA * down); }
     redraw(full); }
-  // an update going on (Settings > Updates, when the new version is being put on): the same handheld, its road rolling, until the menu comes back
-  let updT = 0, updTitle = '', updSub = ''; function updating(on, title = '', sub = '') { if (on) { updTitle = title; updSub = sub; } if (!on) { if (going && going.kind === 'update') { clearInterval(updT); going = null; full.hidden = true; redraw(full); } return; } if (going) return; going = {kind: 'update', at: performance.now()}; full.hidden = false;
-    const R = REST(W, H), A = stackAt(R.cx, R.cy, R.h), px = n => Math.max(W <= 640 ? 19 : 21, Math.round(n * u)), keep = {}, paint = at => { fx.globalAlpha = 1; fx.fillStyle = BRAND.ink; fx.fillRect(0, 0, W, H); backdrop(fx, W, H); drawRolling(fx, A.left, A.top, R.h, at);
-      fx.textAlign = 'center'; fx.textBaseline = 'middle'; fx.fillStyle = BRAND.text; fx.font = '700 ' + px(32) + 'px Space, ' + FONT; fx.fillText(updTitle || t('Updating'), R.cx, A.wordY - 4 * u); fx.fillStyle = '#c3c1d7'; fx.font = '500 ' + px(20) + 'px Space, ' + FONT; fx.fillText(updSub || t('Keep it on. The menu comes back by itself.'), R.cx, A.wordY + 38 * u);
-      drawWord(fx, R.cx - wordWidth(fx, px(20)) / 2, H - 34 * u, px(20)); };
-    let was = ''; const f = () => { const sec = (performance.now() - going.at) / 1000, key = JSON.stringify([updTitle || t('Updating'), updSub || t('Keep it on. The menu comes back by itself.')]), now = roadStep(sec) + key; if (now !== was) { was = now; paintRolling(fx, keep, W, H, {left: A.left, top: A.top, h: R.h}, sec, paint, key); redraw(full); }   /* (the screen is sent only when the road has moved on: it can stay for as long as the update takes, or until A is pressed) */
-      if (sec > 300 && !updSub) updating(false); }; f(); updT = setInterval(f, 50); updT.unref && updT.unref(); log('updating screen'); }
-  function powerScreen(kind) { if (going) return; const ms = kind === 'off' ? 1500 : 4200;
-    going = {kind, ms, at: performance.now()}; try { host.saveNow && host.saveNow(); } catch (e) { log('save', e.message); }   /* (24 Dec: the saves are on the card before the words say so) */ recordStop('power'); closeCard(true); if (SET && SET.isOpen()) SET.close(); full.hidden = false; play('close'); drawFull(); goT = setInterval(drawFull, 33);
+  // AN UPDATE GOING ON, over the whole screen (25 Dec 2026): the console's little screen fills with light as the work goes on, the bar under it moves with it, one line says what is happening (kit/shell/progress-look.mjs whole).
+  // o: {pct, line, sub, grey} as whoever does the work says it, called again when it has moved; no number, no bar. done: called once it is at 100 and the buttons have lit up (lit: at that moment, for the sound)
+  let updT = 0, UPS = null; const calmly = () => { try { return G.ultraSettings.get('access.motion') === false; } catch { return false; } };
+  function updating(on, o = {}) { if (!on) { UPS = null; clearInterval(updT); updT = 0; if (going && going.kind === 'update') { going = null; full.hidden = true; redraw(full); } return; }
+    if (going && going.kind !== 'update') return; if (!going) { going = {kind: 'update'}; UPS = {f: moveTo({calm: calmly()}), was: '', lit: 0}; full.hidden = false; log('updating screen'); } UPS.o = o; UPS.at = performance.now(); UPS.f.to(o.pct); updDraw(); if (!updT) { updT = setInterval(updDraw, 50); updT.unref && updT.unref(); } }
+  function updDraw() { if (!UPS) return; const o = UPS.o, at = performance.now(), p = UPS.f.at(at), slow = calmly(); if (o.done && !UPS.lit && UPS.f.still && p === 100) { UPS.lit = at; if (o.lit) o.lit(); } const age = UPS.lit ? at - UPS.lit : 0, lights = UPS.lit && !slow ? Math.max(0, 1 - age / 900) : 0;
+    const k = JSON.stringify([p == null ? '' : Math.round(p * 4) / 4, o.line, o.sub, o.grey, Math.round(lights * 15)]); if (k !== UPS.was) { UPS.was = k; if (!UPS.still) { UPS.still = document.createElement('canvas'); UPS.still.width = W; UPS.still.height = H; wholeStill(UPS.still.getContext('2d'), W, H); } fx.globalAlpha = 1; fx.drawImage(UPS.still, 0, 0); whole(fx, W, H, p, {line: o.line, sub: o.sub, grey: o.grey, lights}); redraw(full); }   /* (nothing moved: nothing is drawn) */
+    if (UPS.lit && age > (slow ? 500 : 1200)) { updating(false); o.done(); } else if (!UPS.lit && at - UPS.at > 300e3 && !o.stay) updating(false); }
+  function powerScreen(kind, quiet = false) { if (going && going.kind !== 'update') return; if (going) { UPS = null; clearInterval(updT); updT = 0; }   /* (power held switches it off from any screen, an update's too: what is written so far waits in the spare place) */ const up = kind === 'restart' && !quiet && waiting !== null /* (into a new system: the sentence about the dark needs time to be read) */, ms = kind === 'empty' || up ? 4200 : 1500, MED = G.ultraMedia, film = () => !!(MED && MED.movieOn && MED.movieOn()); const lightBack = () => { if (SET && SET.isDark && SET.isDark()) SET.wake(); }; if (!quiet) lightBack();   /* (the light is put back: it is what the next start finds. quiet: nobody is there, so only at the very end, and no sound) */ if (film()) MED.movieCmd(['quit']);   /* (its place is kept, and the screen is ours again) */
+    going = {kind, ms, up, at: performance.now()}; try { if (host.bye) host.bye(); going.saved = !host.saveNow || host.saveNow() !== false; } catch (e) { log('save', e.message); }   /* (24 Dec: the saves are on the card before the words say so) */ recordStop('power'); closeCard(true); if (SET && SET.isOpen()) SET.close(); full.hidden = false; if (!quiet) play('close'); drawFull(); goT = setInterval(drawFull, 33);
     if (host.sound && host.sound.pause) setTimeout(() => host.sound.pause(true), 400);
     log('power', kind); SET && SET.flush && SET.flush();
-    setTimeout(() => { clearInterval(goT); drawFull(); const cmd = X.power.off; SET && SET.flush && SET.flush();
-      if (onDevice && !process.env.ULTRA_POWER_DRY) execFile(cmd[0], cmd.slice(1), e => { if (e) { log('power command failed', e.message); going = null; full.hidden = true; redraw(full); toast(t('sys.toast.powerFailed')); } });
-      else { log('power (not on a device): would run', cmd.join(' ')); if (!ARG.holdpower) setTimeout(() => { going = null; full.hidden = true; redraw(full); if (host.sound && host.sound.pause) host.sound.pause(false); }, 1500); } }, ms); }
+    const t0 = performance.now(), wait = f => { const late = performance.now() - t0 - ms; if ((host.stillSaving && host.stillSaving() || film()) && late < 10000) return void setTimeout(wait, 50, f); if (late > 200) log('power: saved after ' + Math.round(late) + ' ms'); try { if (host.saveNow) host.saveNow(); } catch {} f(); };   /* (what a game is still writing is finished first, as when it is left: ultra-run.mjs quit) */
+    setTimeout(wait, ms, () => { clearInterval(goT); drawFull(); if (quiet) lightBack(); const cmd = kind === 'restart' ? X.power.restart || [X.power.off[0], RESTART] : X.power.off; SET && SET.flush && SET.flush();
+      if (onDevice && !process.env.ULTRA_POWER_DRY) execFile(cmd[0], cmd.slice(1), e => { if (e) { log('power command failed', e.message); if (host.stay) host.stay(); going = null; full.hidden = true; redraw(full); toast(t('sys.toast.powerFailed')); OFF.failed(); } });
+      else { log('power (not on a device): would run', cmd.join(' ')); if (!ARG.holdpower) setTimeout(() => { if (host.stay) host.stay(); going = null; full.hidden = true; redraw(full); if (host.sound && host.sound.pause) host.sound.pause(false); OFF.failed(); }, 1500); } }); }
   // ---- the battery card: one small card under the status bar, in the sheets' colours, with the battery picture and the exact percent.
   // Charging (the charger went in: the sunset fills it, a bolt), Fully charged, and the low battery warnings in red with what to do. ----
   const BW = 360, BH = 96, bc = mk('sys-battery', Math.round(BW * u), Math.round(BH * u), 'top:' + Math.round(62 * u) + 'px;width:' + Math.round(BW * u) + 'px'), bx = bc.getContext('2d'); bx.scale(u, u); let bcT = 0;
+  const heldSay = pct => t(pct > 81 ? 'bat.over80' : 'bat.charged80');   // (98 % and "stops at 80 %" cannot both be how it stands: above it, it does not charge at all)
   function batteryCard(kind, pct, ms = 2600, sub = '') { const low = kind === 'low' || kind === 'now', weak = kind === 'weak';
     bx.clearRect(0, 0, BW, BH); bx.fillStyle = T.sheet; rr(bx, 0, 0, BW, BH, 22); bx.fill(); bx.strokeStyle = low ? 'rgba(255,90,106,.55)' : weak ? 'rgba(255,154,90,.6)' : T.line; bx.lineWidth = 2; bx.stroke();
     if (!low && !weak) { bx.save(); rr(bx, 0, 0, BW, BH, 22); bx.clip(); sunsetLine(bx, 0, 0, BW, 3); bx.restore(); }
     batteryArt(bx, 70, BH / 2, 84, pct, low ? (kind === 'now' ? T.bad : T.orange) : weak ? T.orange : kind === 'full' || kind === 'held' ? T.good : null, kind === 'charging' || weak);
     bx.textAlign = 'left'; bx.textBaseline = 'middle'; bx.fillStyle = T.text; bx.font = '700 30px ' + FONT; bx.fillText(pct + '%', 134, 36);
-    bx.fillStyle = low ? '#ffb4bc' : weak ? '#ffc9a6' : T.muted; bx.font = '21px ' + FONT; bx.fillText(sub || {charging: t('Charging'), full: t('Fully charged'), held: t('bat.charged80'), weak: t('bat.weak'), low: t('Low battery: plug in soon'), now: t('Plug in now')}[kind], 134, 70, BW - 150);
+    bx.fillStyle = low ? '#ffb4bc' : weak ? '#ffc9a6' : T.muted; bx.font = '21px ' + FONT; bx.fillText(sub || {charging: t('Charging'), full: t('Fully charged'), held: heldSay(pct), weak: t('bat.weak'), low: t('Low battery: plug in soon'), now: t('Plug in now')}[kind], 134, 70, BW - 150);
     bc.hidden = false; redraw(bc); clearTimeout(bcT); bcT = setTimeout(() => { bc.hidden = true; redraw(bc); }, ms); log('battery card', kind, pct); }
   // ---- what the status bar and the warnings read, from the kernel (the game server's /status where there is none) ----
   const PS = process.env.ULTRA_POWER_SUPPLY || '/sys/class/power_supply', TZ = process.env.ULTRA_THERMAL || '/sys/class/thermal';
@@ -235,9 +245,9 @@ export function mountSystem(host) {
   // GAMES ARRIVING (18 Dec): <state>/_incoming.json, from a computer (link.mjs) or the account (ultra_mygames.mjs); looked at once a second
   const INCROOT = process.env.ULTRA_INCOMING_DIR || process.env.ULTRA_STATE_ROOT || path.join(host.HERE || '.', 'state');
   const arriving = () => readIncoming(INCROOT) || readReady();   /* (games on their way come first; else how far the first start's own work is) */
-  let syncing = arriving(), syncSig = JSON.stringify(syncing);
-  follow(); setInterval(() => { if (follow()) try { globalThis.ultraStatusChanged?.(); } catch {} }, 5000).unref();   /* (the zone may be chosen in another program, or by a computer: this clock goes with the system's) */
-  setInterval(() => { const n = arriving(), s = JSON.stringify(n); if (s === syncSig) return; syncing = n; syncSig = s; try { globalThis.ultraStatusChanged?.(); } catch {} }, 1000).unref();
+  let syncSig = JSON.stringify(arriving());
+  follow(); every('clock', () => { if (follow()) try { globalThis.ultraStatusChanged?.(); } catch {} }, 5000);   /* (the zone may be chosen in another program, or by a computer: this clock goes with the system's) */
+  every('coming', () => { const s = JSON.stringify(arriving()); if (s === syncSig) return; syncSig = s; try { globalThis.ultraStatusChanged?.(); } catch {} }, 1000);
   // (18 Dec) no Wi-Fi of its own, the internet through the Ultra on the cable (the OS's usb-drive.sh writes /run/r36-internet-via): "Connected through Ultra"
   const viaRead = () => { const v = rd(process.env.R36_INTERNET_VIA || '/run/r36-internet-via'); return v ? {up: true, trusted: false, via: String(v).split('\n')[0].replace(/[\x00-\x1f]/g, '').slice(0, 30) || 'Ultra'} : null; };   // i18n-ok (device name)
   const linkRead = () => { try { const j = JSON.parse(readFileSync(LINKF, 'utf8')); return j && j.up ? {up: true, trusted: !!j.trusted, name: j.name ? String(j.name).replace(/[\x00-\x1f]/g, '').slice(0, 40) : '', wifi: j.transport === 'wifi'} : viaRead(); } catch { return viaRead(); } };
@@ -246,15 +256,23 @@ export function mountSystem(host) {
   // (0.3.7) THE DESKTOP APP'S UPDATE over the link (the OS's ota-link.mjs writes RUN/update.json): "Updating, don't switch off" on the
   // whole screen from the app's first call (receiving, checking, writing, restarting: the desktop src/ota.rs stages); failed takes it away
   const UPDF = path.join(path.dirname(LINKF), 'update.json'); let linkUpd = '';
-  // (18 Dec) "ready": the spare slot is written and the OS waits for the player: "Update ready. Press A to restart" stays up (no time
-  // limit: the file is not rewritten while it waits) and the OS itself restarts on the A press (ota-link.mjs waitForA); this only draws
-  setInterval(() => { let ph = ''; try { const j = JSON.parse(readFileSync(UPDF, 'utf8')); ph = j.stage === 'ready' || Date.now() - (j.at || 0) < 120e3 ? j.stage : ''; } catch {}
-    const on = ['receiving', 'checking', 'writing', 'ready', 'restarting'].includes(ph), key = on ? (ph === 'ready' ? 'ready' : 'on') : ''; if (key === linkUpd) return; linkUpd = key;
-    try { if (key === 'ready') { updating(true, t('upd.link.ready'), t('upd.link.readySub')); log('update ready screen'); } else updating(on, on ? t('upd.link.title') : ''); } catch {} }, 1000).unref();
-  setInterval(() => { const n = linkRead(), s = JSON.stringify(n); if (s === linkSig) return; const was = link; link = n; linkSig = s;
+  // "ready" (27 Dec 2026): the spare side is written and only the restart is left. The whole screen is given back, and the menu counts down and restarts (ultra_restart_count.mjs; games/_home/home.mjs draws it). This only says that it waits:
+  // the file is not rewritten while it waits, so its age says nothing
+  let waiting = null; const RUNL = path.dirname(path.dirname(UPDF)), updateWaits = () => waiting !== null ? {version: waiting, off: isOff(RUNL)} : null;
+  // what keeps the countdown back, or '': the menu itself, awake, nothing over it, nothing under way. over: Settings lies on the menu as one of its pages, and that holds nothing back (29 Dec 2026)
+  // Games being MADE READY after an update (readReady, the OS's shader-warm.sh) hold nothing back: that job pauses for heat and presses and can take hours, and nothing on the screen says so (29 Dec 2026: an Ultra with a new system ready stood three minutes in its menu without a word). A restart ends it safely: a game it was busy with begins again, those it had done stay done
+  const updateMay = (asked = false, over = false) => systemHolds({parked: () => host.parked, home: () => cfg.home, going: () => going, card: () => open, dark: () => SET && SET.isDark && SET.isDark(), settings: () => SET && SET.isOpen && SET.isOpen(),
+    keyboard: () => host.keyboardOpen && host.keyboardOpen(), power: () => OFF.warning(), arriving: () => readIncoming(INCROOT), busy: () => busy({G, state: STATE0, run: RUNL})}, asked, over);
+  // the screen is dark and nobody is there: may it go into the waiting version now, without a countdown (on the charger only)
+  const updateAsleep = () => cfg.home && !host.parked && !going && !open && quietMay({dark: SET && SET.isDark && SET.isDark(), plugged: bat && bat.plugged, song: !!nowPlaying(), why: OFF.warning() || readIncoming(INCROOT) || busy({G, state: STATE0, run: RUNL})});
+  every('update', () => { let ph = '', far = {}; try { const j = far = JSON.parse(readFileSync(UPDF, 'utf8')); ph = j.stage === 'ready' || Date.now() - (j.at || 0) < 120e3 ? j.stage : ''; } catch {}
+    if ((ph === 'ready') !== (waiting !== null)) { waiting = ph === 'ready' ? String(far.version || '') : null; log('update over the link: ' + (waiting !== null ? waiting + ' waits for the restart' : 'none waits')); }   // i18n-ok
+    const on = ['receiving', 'checking', 'writing', 'restarting'].includes(ph), part = on && far.total > 0 ? Math.min(1, far.done / far.total) : 0, pct = {receiving: 20 * part, checking: 20, writing: 20 + 40 * part}[ph] ?? 60, key = on ? ph + Math.round(pct * 2) : ''; if (key === linkUpd) return; const was = linkUpd; linkUpd = key;   // (the same scale as an update over Wi-Fi: this side ends at 60, the new side's start picture goes on from there)
+    try { if (on) updating(true, {pct, line: t('up.full'), sub: t('up.s.dark')}); else if (was) updating(false); } catch {} }, 1000);
+  every('cable', () => { const n = linkRead(), s = JSON.stringify(n); if (s === linkSig) return; const was = link; link = n; linkSig = s;
     if (n && (!was || n.trusted !== was.trusted || (n.trusted && n.wifi !== was.wifi))) try { toast(linkSay()); } catch {}
     if (n && (!was || was.wifi) && dcPortHint(host.device && host.device.id, n, bat && bat.plugged)) setTimeout(() => { try { toast(t('bat.r36sDcPort'), null, 4000); } catch {} }, 2600).unref();   /* (0.3.7: after the link toast) */
-    for (const f of [G.ultraStatusChanged, G.ultraSystemRedraw]) if (typeof f === 'function') try { f(); } catch {} }, 1500).unref();
+    for (const f of [G.ultraStatusChanged, G.ultraSystemRedraw]) if (typeof f === 'function') try { f(); } catch {} }, 1500);
   const externalNow = () => { const m = rd('/proc/mounts') || ''; return / \/media\/external /.test(m); };   /* (the TF2 card, mounted by the library service) */
   const nowPlaying = () => { const s = rd(process.env.ULTRA_NOW_PLAYING || '/run/ultra-now-playing'); return s ? s.split('\n')[0].slice(0, 120) : ''; };   /* (one line the Media app writes while music plays, removed when it stops) */
   // THE BATTERY (ultra_battery.mjs, 0.3.6.2): read every 2 s off the frame thread. The header icon, the toasts (Charging, Charger too
@@ -277,13 +295,13 @@ export function mountSystem(host) {
     onChange: (i, ev) => { const was = bat; bat = binfo(i); V('battery', i.pct, i.state, i.level, ev.join(','));
       if (!going) for (const e of ev) {
         if (e === 'plugged') { if (SET && SET.isDark && SET.isDark()) SET.wake();   /* (the lights are off: the screen is what says it charges) */
-          batteryCard('charging', i.pct, 2600, i.state === 'held' ? t('bat.charged80') : ''); play('go'); log('battery: plugged in', i.pct); }
+          batteryCard('charging', i.pct, 2600, i.state === 'held' ? heldSay(i.pct) : ''); play('go'); log('battery: plugged in', i.pct); }
         else if (e === 'weak') { batteryCard('weak', i.pct, 4500, t('bat.weak')); play('edge'); log('battery: charger too weak', i.pct, i.uA); }
         else if (e === 'unplugged') { if (bc && !bc.hidden) { bc.hidden = true; redraw(bc); } const w = etaWords(i); toast(w ? t('bat.unpluggedLeft', {t: w}) : t('bat.unplugged'), null, 1800); log('battery: unplugged', i.pct); }
         else if (e === 'full') { batteryCard(i.state === 'held' ? 'held' : 'full', i.pct); log('battery: full', i.pct, i.state); }
         else if (e === 'low' || e === 'critical') { batteryCard(e === 'critical' ? 'now' : 'low', i.pct, 5000); play('edge'); log('low battery warning', i.pct); } }
       if (!was || was.battery !== bat.battery || was.plugged !== bat.plugged || was.state !== bat.state) statusChanged(); sparkle(); },
-    onSample: i => { if (going || !i) return; if (atEmpty(i, X.criticalBattery, CRITMV)) { if (++lowRuns >= 8) powerScreen('empty'); } else lowRuns = 0; }}   /* (0.3.7: 2 % AND under 3.6 V, as the OS backstop: ultra_battery.mjs atEmpty) */);
+    onSample: i => { if (going && going.kind !== 'update' || !i) return; if (atEmpty(i, X.criticalBattery, CRITMV)) { if (++lowRuns >= 8) powerScreen('empty'); } else lowRuns = 0; }}   /* (0.3.7: 2 % AND under 3.6 V, as the OS backstop: ultra_battery.mjs atEmpty) */);
   // (24 Dec 2026: only for a console whose battery the reader cannot read. Never while the first look is waited for, and never again once the reader has a number: it showed the chip's own first number)
   BAT.ready.then(() => { const fall = () => { if (BAT.info() || BAT.waiting()) return; const n = statusFallback(); if (JSON.stringify(n) !== JSON.stringify(bat)) { bat = n; statusChanged(); } }; if (!BAT.info()) { fall(); setInterval(fall, 5000).unref(); } });
   const heat = {hot: false, saved: []};
@@ -298,8 +316,8 @@ export function mountSystem(host) {
       else { for (const [d, v] of heat.saved) if (v) writeFileSync(d + '/scaling_max_freq', v); heat.saved = []; log('heat: cap off'); } } catch (e) { log('heat cap failed', e.message); } }
   host.onFinish.push(() => { if (heat.hot && !host.power?.setHot) throttle(false); });
   tempNow();   /* (once as it starts, so the status bar has the heat in its first picture; then the guard's own look every 5 s) */
-  setInterval(() => { if (going) return; const deg = tempNow(); if (deg != null && X.hot) { if (!heat.hot && deg >= X.hot) { heat.hot = true; throttle(true); toast(t('sys.toast.hot', {n: deg}), T.gold, 4000); }
-      else if ((heat.hot || host.power?.isHot?.()) && deg <= X.cool) { heat.hot = false; throttle(false); toast(t('sys.toast.cool'), '#4be38a'); } } }, 5000).unref();
+  every('heat', () => { if (going) return; const deg = tempNow(); if (deg != null && X.hot) { if (!heat.hot && deg >= X.hot) { heat.hot = true; throttle(true); toast(t('sys.toast.hot', {n: deg}), T.gold, 4000); }
+      else if ((heat.hot || host.power?.isHot?.()) && deg <= X.cool) { heat.hot = false; throttle(false); toast(t('sys.toast.cool'), '#4be38a'); } } }, 5000);
 
   // ---- the volume and brightness bar: r36-keys.py writes the level a button just set to /run/ultra-level ("volume 62"); shown 1.5 s ----
   { const LF = process.env.ULTRA_LEVEL_FILE || '/run/ultra-level', LW = 380, LH = 64, lc = mk('sys-levels', Math.round(LW * u), Math.round(LH * u), 'top:' + Math.round(66 * u) + 'px;width:' + Math.round(LW * u) + 'px'), lx = lc.getContext('2d'); lx.scale(u, u);
@@ -337,6 +355,7 @@ export function mountSystem(host) {
       for (let i = 0; i < 4; i++) { const h = (4 + i * 3) * s; c.fillStyle = i < n ? col : 'rgba(243,241,236,.25)'; rr(c, x0 + i * 5.2 * s, midY + 6 * s - h, 3.4 * s, h, 1 * s); c.fill(); }
       if (w === 'failed') { const cx = x0 + 3 * s, cy = midY - 5 * s, r = 3.2 * s; c.strokeStyle = col; c.lineWidth = 1.6 * s; c.lineCap = 'round'; c.beginPath(); c.moveTo(cx - r, cy - r); c.lineTo(cx + r, cy + r); c.moveTo(cx + r, cy - r); c.lineTo(cx - r, cy + r); c.stroke(); }
       boxes.wifi = wifiBox = {x: x0 - 3.5 * s, y: midY - 11 * s, w: 26 * s, h: 20 * s}; rx -= 32 * s; }
+    if (coming) { const h = 15 * s, aw = h * .8; arrow(c, rx - aw, midY, h, {col}); boxes.coming = {x: rx - aw - 3 * s, y: midY - 11 * s, w: aw + 6 * s, h: 20 * s}; rx -= aw + 12 * s; }   /* (something is coming: one still arrow. How far it is: on its button and in Downloads) */
     if (link) { const lw = 18 * s, lh = 12 * s, lx = rx - lw, ly = midY - lh / 2 - 2 * s; c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 1.6 * s;   /* (a computer on the cable: outline untrusted, filled trusted) */
       boxes.link = {x: lx - 4 * s, y: midY - 11 * s, w: lw + 8 * s, h: 20 * s}; rr(c, lx, ly, lw, lh, 2 * s); if (link.trusted) c.fill(); else c.stroke(); c.fillRect(lx + lw / 2 - 1 * s, ly + lh, 2 * s, 3 * s); c.fillRect(lx + lw / 2 - 5 * s, ly + lh + 3 * s, 10 * s, 1.6 * s); rx -= lw + 12 * s;
       if (link.wifi) { const wx = lx - 4 * s, wy = midY + 5 * s; c.lineWidth = 1.8 * s; for (const r of [4, 8]) { c.beginPath(); c.arc(wx, wy, r * s, -Math.PI * .8, -Math.PI * .2); c.stroke(); } c.beginPath(); c.arc(wx, wy, 1.4 * s, 0, 7); c.fill(); rx -= 14 * s; } }   /* (over Wi-Fi: a little wave beside the computer) */
@@ -350,7 +369,7 @@ export function mountSystem(host) {
   // the kernel first, wpa_cli status only while the link is not up; the header redraws only when the state or the bars change,
   // and about 3 times a second while connecting (the bars fill in turn). --wifistate=off|connecting|connected0-4|failed is a test state.
   const WTEST = testState(ARG.wifistate || process.env.ULTRA_WIFI_STATE), wstep = wifiMachine(), T0 = Date.now();
-  let WS = WTEST || {st: 'off', bars: 0}, wifiBox = null, boxes = {}, wbusy = false, wsSeen = isShell;   /* (boxes: where the status bar last drew each icon, for the home header's focus ring) */
+  let coming = false, WS = WTEST || {st: 'off', bars: 0}, wifiBox = null, boxes = {}, wbusy = false, wsSeen = isShell;   /* (boxes: where the status bar last drew each icon, for the home header's focus ring) */
   const wsChanged = () => { for (const f of [G.ultraStatusChanged, G.ultraSystemRedraw]) if (typeof f === 'function') try { f(); } catch {} };
   const wsSet = n => { if (n.st === WS.st && n.bars === WS.bars) return; WS = n; V('wifi', n.st, n.bars); wsChanged(); };
   // (19 Dec 2026: over a game the icon is only on the pause card, so the radio is looked at when that card opens and while it is up, never in play:
@@ -362,7 +381,9 @@ export function mountSystem(host) {
     const early = !!(host.starting && host.starting());
     wbusy = true; readWifi(early ? {wpaCli: null} : {}, o => { wbusy = false; const ws = G.ultraSettings && G.ultraSettings.wifi;
       wsSet(wstep(o, Date.now(), {dead: !early && !!(ws && ws.dead && o.radio && !o.ip && ws.dead()), booting: onDevice && (Date.now() - T0 < 60000 || os.uptime() < 120)})); }); }
-  wifiLook(); setInterval(wifiLook, 1500).unref(); setInterval(() => { if (WS.st === 'connecting') wsChanged(); }, 300).unref();
+  // (Wi-Fi drops while something online is on: one line, and one when it is back. ultra_netline.mjs)
+  const NETLINE = netLine({up: () => X.wifi === false && !process.env.ULTRA_NETLINE_FILE ? null : radioUp(), say: up => { toast(t(up ? 'sys.net.back' : 'sys.net.gone'), null, 3500); log(up ? 'wi-fi connected again' : 'wi-fi disconnected'); }}); G.__ultraNetLine = NETLINE;
+  wifiLook(); every('wireless', wifiLook, 1500); setInterval(() => { if (WS.st === 'connecting') wsChanged(); }, 300).unref();
   function wifiNow() { return WS.st === 'off' ? null : {up: WS.st === 'connected', q: [0, 12, 37, 62, 87][WS.bars], st: WS.st, bars: WS.bars}; }
   if (process.env.ULTRA_TEST_RUNTIME) setTimeout(() => toast('Test runtime: ' + process.env.ULTRA_TEST_RUNTIME, T.gold, 2600), 600).unref();   /* (a test card, the OS's test-door.mjs: said on the screen, every time) */   // i18n-ok (developers only)
   const padT0 = performance.now(); if (pad.onReal) pad.onReal(() => { if (performance.now() - padT0 > 4000) { toast(t('sys.toast.pad'), '#4be38a'); play('go'); } });   /* (the built-in pad is there from the start and says nothing) */
@@ -371,7 +392,7 @@ export function mountSystem(host) {
   // profile has no picture (the caller then shows its plain list). Names: A B X Y UP DOWN LEFT RIGHT SELECT START FN LS RS.
   const ART = {map: null, img: null};
   if (X.art) try { const dir = path.join(host.HERE, 'device-art'); ART.map = JSON.parse(readFileSync(path.join(dir, 'device-art.json'), 'utf8'))[X.art] || null;
-    if (ART.map) createRequire(import.meta.url)('@napi-rs/canvas').loadImage(readFileSync(path.join(dir, X.art + '.png'))).then(i => { ART.img = i; if (globalThis.ultraSystemRedraw) globalThis.ultraSystemRedraw(); }, () => {}); } catch { ART.map = null; }
+    if (ART.map) host.NC.loadImage(readFileSync(path.join(dir, X.art + '.png'))).then(i => { ART.img = i; if (globalThis.ultraSystemRedraw) globalThis.ultraSystemRedraw(); }, e => log('the picture of this console cannot be shown:', String(e && e.message || e).slice(0, 120))); } catch (e) { ART.map = null; log('no picture of this console:', String(e.message).slice(0, 120)); }   // (29 Dec 2026: device-art/ was never packed and nothing said so)
   function deviceArt(x, cx, top, h, lit = [], sticks = null) { if (!ART.map || !ART.img) return false; const w = h * ART.map.w / ART.map.h, x0 = cx - w / 2; x.drawImage(ART.img, x0, top, w, h);
     for (const n of lit) { const p = ART.map.parts[n]; if (!p) continue; const px = x0 + p[0] * h, py = top + p[1] * h, r = p[2] * h; x.fillStyle = 'rgba(167,87,252,.6)'; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); x.strokeStyle = T.gold; x.lineWidth = Math.max(2, h * .007); x.beginPath(); x.arc(px, py, r + h * .006, 0, 7); x.stroke(); }
     if (sticks) for (const [n, ax, ay] of sticks) { const p = ART.map.parts[n]; if (!p) continue; x.fillStyle = T.gold; x.beginPath(); x.arc(x0 + (p[0] + ax * p[2] * .8) * h, top + (p[1] + ay * p[2] * .8) * h, p[2] * h * .38, 0, 7); x.fill(); }
@@ -392,11 +413,11 @@ export function mountSystem(host) {
   function suspend() { const f = process.env.ULTRA_SLEEP_FILE || X.power.sleep; recordStop('sleep'); closeCard(true);
     if (!f || !onDevice && !process.env.ULTRA_SLEEP_FILE || !existsSync(f)) { SET && SET.sleep && SET.sleep(); log('power button: screen off'); return; }
     if (host.sound && host.sound.pause) host.sound.pause(true); SET && SET.flush && SET.flush(); log('power button: sleep to RAM');
-    fade(1, 160, () => setTimeout(() => { slept(); const failed = why => { log('suspend failed', why); fade(0, 1); SET && SET.sleep && SET.sleep(); };
+    fade(1, 160, () => setTimeout(() => { const failed = why => { log('suspend failed', why); fade(0, 1); SET && SET.sleep && SET.sleep(); };
       if (host.orders) return void host.orders('sleep', 1).then(ok => ok ? awake() : failed('the launcher did not'));   /* (a fenced game asks; answered once the console wakes) */
       try { writeFileSync(f, 'mem'); } catch (e) { return failed(e.message); } awake(); }, 30));   /* (the dark picture is on the panel before the console sleeps) */
-    const awake = () => { wokeAt = performance.now(); try { woke(path.join(host.HERE, 'state')); } catch {} BAT.now(); fade(0, 220); if (host.sound && host.sound.pause && !(SET && SET.isOpen())) host.sound.pause(false); log('woke'); }; }
-  const powerTap = () => { if (going || performance.now() - wokeAt < 1500) return; if (SET && SET.isDark && SET.isDark()) { SET.wake(); log('power button: wake'); } else suspend(); };
+    const awake = () => { wokeAt = performance.now(); BAT.now(); fade(0, 220); if (host.sound && host.sound.pause && !(SET && SET.isOpen())) host.sound.pause(false); log('woke'); }; }
+  const powerTap = () => { if (SET && SET.used) SET.used(); if (host.offPress('power')) return; if (going || performance.now() - wokeAt < 1500) return; if (SET && SET.isDark && SET.isDark()) { SET.wake(); log('power button: wake'); } else suspend(); };
   host.powerKey = (down) => { if (performance.now() - wokeAt < 1500) return; if (down) { pkAt = performance.now(); pkT = setTimeout(() => { pkAt = 0; powerScreen('off'); }, 1000); } else { clearTimeout(pkT); if (pkAt) { pkAt = 0; powerTap(); } } };   /* (also the door for tests: --padev code 116) */
   let pkAt = 0, pkT = 0;
   if (X.powerKey && !ARG.offscreen) { let fd = -1; const buf = Buffer.alloc(24 * 16);
@@ -405,28 +426,55 @@ export function mountSystem(host) {
     setInterval(() => { if (fd < 0) { const dev = find(); if (!dev) return; try { fd = openSync(dev, fsK.O_RDONLY | fsK.O_NONBLOCK); log('power button found ' + dev); } catch { fd = -1; return; } }
       for (;;) { let n = 0; try { n = readSync(fd, buf, 0, buf.length, null); } catch (e) { if (e && e.code !== 'EAGAIN') { try { closeSync(fd); } catch {} fd = -1; } return; } if (n < 24) return;
         for (let i = 0; i + 24 <= n; i += 24) if (buf.readUInt16LE(i + 16) === 1 && buf.readUInt16LE(i + 18) === 116 && buf.readInt32LE(i + 20) !== 2) host.powerKey(buf.readInt32LE(i + 20) === 1); } }, 50).unref(); }
+  // ---- AUTO POWER OFF AND THE SLEEP TIMER (ultra_poweroff.mjs): when, what holds them, and the last minute over everything ----
+  const RUN0 = process.env.ULTRA_RUN_ROOT || '/run', STATE0 = process.env.ULTRA_STATE_ROOT || path.join(host.HERE || '.', 'state'), auto = onDevice || !!process.env.ULTRA_AUTO_OFF_MIN, isDemo = () => { try { return !!(G.ultraDemo && G.ultraDemo.on && G.ultraDemo.on()); } catch { return false; } };
+  const mayNot = () => { if (going && going.kind === 'update') return 'update'; const h = holds({G: {}, state: '', run: RUN0, mark: '', lib: ''}); return h === 'update' || h === 'drive' ? h : ''; };
+  const heldBy = async () => { if ((BAT.info() || bat || {}).plugged) return 'charger'; if (isDemo()) return 'demo'; let h = holds({G, state: STATE0, run: RUN0}); const MED = G.ultraMedia; if (h === 'film' && MED && MED.movieOn && MED.movieOn()) { const n = await MED.filmNow(); if (n && n.paused) h = ''; }   /* (a film that was paused and forgotten holds nothing) */
+    if (h) return h; const m = await (host.door ? host.door.music('look') : import('./ultra_music.mjs').then(q => q.music('look'))).catch(() => null); return m && !m.paused ? 'music' : ''; };
+  let wc = null; const OFF = offClocks({file: timerFile(RUN0), log, parked: () => !!host.parked || !!(going && going.kind !== 'update'), mayNot, held: heldBy, idle: () => SET ? SET.idle() : 0, again: () => SET && SET.used(), after: () => auto && SET ? (+process.env.ULTRA_AUTO_OFF_MIN || +SET.get('power.offAfter') || 0) * 60000 : 0,
+    dark: () => !!(SET && SET.isDark && SET.isDark()), light: () => SET.wake(), quiet: on => { if (host.sound && host.sound.pause && (on || !(open || SET && SET.isOpen() && !cfg.settingsApp))) host.sound.pause(on); }, off: kind => powerScreen('off'),
+    draw: (left, kind, film) => { if (!wc) wc = mk('sys-power-warning', W, H, 'left:0px;top:0px;width:' + W + 'px', '3'); drawWarning(wc.getContext('2d'), W, H, {left, kind, t, T, FONT: HOUSE}); if (film) film.draw(wc); if (wc.hidden) { wc.hidden = false; play('open'); } redraw(wc); }, hide: () => { if (wc && !wc.hidden) { wc.hidden = true; redraw(wc); } },
+    film: async () => G.ultraMedia && G.ultraMedia.over ? G.ultraMedia.over() : null});
+  host.offWarning = () => !!OFF.warning();
+  /** a press while the warning is up, or the same one coming a second time: true when nobody else may have it */
+  host.offPress = name => { if (!OFF.warning()) return OFF.just(); OFF.press(name); return true; };
+  // the sleep timer as the pages show it
+  const sleepTimer = {chosen: OFF.timer.chosen, set: OFF.timer.set, next: () => sleepTimer.set(TIMER[(Math.max(0, TIMER.indexOf(sleepTimer.chosen())) + 1) % TIMER.length]), words: () => { const l = OFF.timer.left(); return l === null ? t('set.off') : t('pw.left', {n: Math.max(1, Math.ceil(l / 60000))}); }};
+  host.onFinish.push(() => OFF.stop());
   // ---- the home card ----
   // (23 Dec 2026: Resume, Restart, Settings, Quit, in the shared R36 screens. Volume, brightness and lights are in Settings > Display and sound; Home again quits)
   const CARD = hostLook(host, {id: 'sys-home', back: 'clear', text: () => G.ultraSettings && G.ultraSettings.textScale ? G.ultraSettings.textScale() : 1, sound: k => play({act: 'open', back: 'close'}[k] || k)}); let open = false;
   // (18 Dec, system-design-final 4.3: a new version of the open game landed: a line reloads it; never forced, never on A)
   const RELOAD = {on: false};
   const restart = () => { log('restart asked'); closeCard(true); if (G.location && G.location.reload) G.location.reload(); };
-  const rows = () => [{id: 'resume', kind: 'main', label: t('sys.card.resume'), act: () => closeCard()}, ...(RELOAD.on ? [{id: 'reload', label: t('Reload new version'), act: () => { closeCard(); host.log('live sync: reload'); host.quit(0); }}] : []),
-    {id: 'restart', label: t('sys.card.restart'), act: restart}, {id: 'settings', label: t('sys.settings'), act: () => { closeCard(true); SET && SET.open(); }}, {id: 'quit', label: t('sys.card.quit'), act: () => quitHome()}];
-  function draw() { if (!open) return; const d = new Date(), w = wifiNow(); CARD.panel({title: NAME, text: [(d.getHours() % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0'), bat && bat.battery != null ? t('bat.battery') + ' ' + bat.battery + '%' : '', w ? (w.up ? t('Connected') : t('Not connected')) : ''].filter(Boolean).join('  \u00b7  '), rows: rows(), onBack: () => closeCard()}).now(); }
-  function openCard() { if (open || going || isShell) return false; if (SET && SET.isOpen()) SET.close(); open = true; wsSeen = true; wifiLook(); if (host.sound && host.sound.pause) host.sound.pause(true); play('open'); CARD.panel(null); draw(); log('home card open'); if (host.warmMenu) host.warmMenu(); return true; }
+  // the song that plays on behind the game, and the game's own buttons (ultra_music.mjs; kit/shell says the buttons, or the game's file does)
+  let song = null, seeing = false, powers = false, rowsSaid = ''; const musicAsk = what => (host.door ? host.door.music(what) : import('./ultra_music.mjs').then(m => m.music(what))).catch(() => null).then(r => { song = r; draw(); });
+  // (a game has its own music: the person's song is paused where it is as any game starts, whoever started it, and goes on only when somebody presses Play, on the home card or in Music)
+  if (!isShell && !ARG.reloaded) musicAsk('pause');
+  const BTNS = /^(?:[ABXY]|[LR][123]|START|SELECT|d-?pad|left|right|stick|up|down|hold|tap|press|double|or|and|o|y|[\s+,\/&])+$/i;
+  const buttonsOf = () => { let l = null; try { l = G.__r36Buttons && G.__r36Buttons(); } catch {} if (!l || !l.length) l = cfg.controls; return (Array.isArray(l) ? l : []).filter(r => Array.isArray(r) && r[0] && r[1]).slice(0, 14).map(r => [String(r[0]), String(r[1])].map((s, i, l) => i && BTNS.test(l[0]) || !BTNS.test(s) ? s : faceKeys(s))); };   /* (a game says its buttons by their job names, in either column) */
+  const see = on => { seeing = on; CARD.panel(null); draw(); };
+  const loses = () => { try { return !!(G.__r36Loses && G.__r36Loses()); } catch { return false; } }; let asked = null;   /* (a run would be lost: Restart and Quit ask first, and No is the one chosen. kit/shell says so; a game packed before says nothing and leaves as it did) */
+  const orAsk = f => () => { if (!loses()) return f(); asked = f; log('leave this run? asked'); CARD.panel(null); draw(); };
+  const power = on => { powers = on; CARD.panel(null); draw(); }, turnTimer = d => { const n = TIMER.length, i = Math.max(0, TIMER.indexOf(sleepTimer.chosen())); sleepTimer.set(TIMER[(i + d + n) % n]); draw(); };
+  const rows = () => asked ? [{id: 'no', kind: 'main', label: t('play.no'), act: () => { asked = null; CARD.panel(null); draw(); }}, {id: 'yes', label: t('play.yes'), act: () => { const f = asked; asked = null; f(); }}] : seeing ? [...buttonsOf().map(([k, v], i) => ({id: 'c' + i, info: true, label: k, right: v, rightColour: 'text'})), {id: 'back', kind: 'button', label: t('Back'), act: () => see(false)}] : powers ? [{id: 'timer', kind: 'option', label: t('pw.timer'), value: sleepTimer.words(), act: () => turnTimer(1), turn: d => turnTimer(d)}, {id: 'sleep', label: t('pw.sleep'), act: () => suspend()}, {id: 'restartR36', label: t('pw.restart'), act: orAsk(() => powerScreen('restart'))}, {id: 'off', label: t('pw.off'), act: orAsk(() => powerScreen('off'))}, {id: 'back', kind: 'button', label: t('Back'), act: () => power(false)}]
+    : [{id: 'resume', kind: 'main', label: t('sys.card.resume'), act: () => closeCard()}, ...(song ? [{id: 'song', kind: 'option', label: '\u266a  ' + song.title, value: t(song.paused ? 'sys.card.songOff' : 'sys.card.songOn'), act: () => musicAsk('toggle'), turn: d => musicAsk(d > 0 ? 'next' : 'back')}]   /* (one row: A pauses and goes on, left and right the song before and the next) */ : []), ...(buttonsOf().length ? [{id: 'buttons', label: t('sys.card.buttons'), act: () => see(true)}] : []), ...(RELOAD.on ? [{id: 'reload', label: t('Reload new version'), act: () => { closeCard(); host.log('live sync: reload'); host.quit(0); }}] : []),
+    ...(host.ai && host.ai.connected() ? [{id: 'ai', label: t('ai.show'), act: () => { closeCard(); host.ai.show(); }}] : []), {id: 'restart', label: t('sys.card.restart'), act: orAsk(restart)}, {id: 'settings', label: t('sys.settings'), act: () => { closeCard(true); SET && SET.open(); }}, {id: 'power', label: t('pw.power'), act: () => power(true)}, {id: 'quit', label: t('sys.card.quit'), act: orAsk(() => quitHome())}];
+  function draw() { if (!open) return; const d = new Date(), w = wifiNow(); const R1 = rows(), key = R1.map(r => r.id).join(' | '); if (key !== rowsSaid) log('home card rows: ' + (rowsSaid = key)); CARD.panel({title: asked ? t('sys.card.leave') : seeing ? t('sys.card.buttons') : powers ? t('pw.power') : NAME, text: asked || seeing || powers ? '' : [(d.getHours() % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0'), bat && bat.battery != null ? t('bat.battery') + ' ' + bat.battery + '%' : '', w ? (w.up ? t('Connected') : t('Not connected')) : ''].filter(Boolean).join('  \u00b7  '), rows: R1, onBack: () => { if (seeing) return see(false); if (asked) { asked = null; CARD.panel(null); return draw(); } if (powers) return power(false); closeCard(); }}).now(); }
+  function openCard() { if (open || going || isShell) return false; if (host.ai) { host.ai.away(); host.ai.cardOpen(); } if (host.trust && host.trust.away) host.trust.away(); if (SET && SET.isOpen()) SET.close(); open = true; asked = null; seeing = powers = false; song = null; rowsSaid = ''; wsSeen = true; musicAsk('look'); wifiLook(); if (host.sound && host.sound.pause) host.sound.pause(true); play('open'); CARD.panel(null); draw(); log('home card open'); if (host.warmMenu) host.warmMenu(); return true; }
   function closeCard(silent = false) { if (!open) return; open = false; wsSeen = isShell; CARD.hide(); redraw(CARD.canvas); if (host.sound && host.sound.pause && !(SET && SET.isOpen())) host.sound.pause(false); if (!silent) play('close'); log('home card closed'); }
   const quitHome = () => { log('quit to home at', Date.now()); play('close'); closeCard(true); host.quitAsked(); };
-  const onKey = e => { if (e.type !== 'keydown') return false; const k = {PageUp: 'up', ArrowUp: 'up', PageDown: 'down', ArrowDown: 'down', Enter: 'a', ' ': 'b', Escape: 'b', Backspace: 'b'}[e.key];   // i18n-ok
+  const onKey = e => { if (e.type !== 'keydown') return false; const k = {PageUp: 'up', ArrowUp: 'up', PageDown: 'down', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', ' ': 'b', Escape: 'b', Backspace: 'b'}[e.key];   // i18n-ok
     if (k && !(e.repeat && (k === 'a' || k === 'b'))) { CARD.key(k); if (open) { CARD.now(); redraw(CARD.canvas); } } return true; };
   // (first in line: the card takes every key while it is up; the picture combo and the lights button work everywhere)
-  keyFilters.unshift(e => going ? true : open ? onKey(e) : false);
+  keyFilters.unshift(e => going || OFF.warning() ? true : open ? onKey(e) : false);
   // the home action. Returns true when it was handled here (the runtime then does not end the game).
-  host.onHome = () => { if (going) return true; if (process.env.ULTRA_HOME_QUITS === '1' || ARG.homequits) return false; if (isShell) { if (cfg.home && SET && SET.isOpen()) SET.close(); return !!cfg.home; } if (open) { quitHome(); return true; } return openCard(); };   /* (Settings and the Store close to the menu on Home, as a game's card does; settings open over the menu close) */
+  host.onHome = () => { if (going) return true; if (process.env.ULTRA_HOME_QUITS === '1' || ARG.homequits) return false; if (isShell) { if (cfg.home && SET && SET.isOpen()) SET.close(); return !!cfg.home; } if (open) { if (!asked) orAsk(quitHome)(); return true; } return openCard(); };   /* (Settings and the Store close to the menu on Home, as a game's card does; settings open over the menu close) */
   let fnAt = 0, fnAlone = false;
   pad.on((type, code, v) => { if (type !== 1) return;
     if (code === 116) { if (X.powerKey) host.powerKey(!!v); return; }   /* (tests feed the power button as a pad event) */
     if (v && SET && SET.waking && SET.waking()) { SET.wake(); fnAlone = false; return; }   /* (the screen was off: this press only brings it back) */
+    if (host.filmTakes) return;   /* (a film is on: its buttons are its own) */
     if (code === B.FN) { if (v) { fnAt = performance.now(); fnAlone = true; } else if (fnAlone && performance.now() - fnAt < 700) { if (X.fn === 'lights') stepLights(1); else if (X.fn === 'home') host.onHome(); } return; }
     if (v) fnAlone = false;
     if (X.shot && X.shot.includes(code)) { if (v && X.shot.every(c => c === code || pad.held(c))) { clearTimeout(shotHold); shotHold = setTimeout(() => { shotHold = 0; recordToggle(); }, 1000); }
@@ -434,7 +482,7 @@ export function mountSystem(host) {
   let shotHold = 0;
   setInterval(() => { if (open) draw(); }, 15000).unref();   /* (the clock and battery on the card) */
 
-  const api = {reloadReady: v => { RELOAD.on = !!v; }, experience: X, mark: drawMark, logo: drawLogo, pad: drawPad, brand: BRAND, safeArea: a => { if (a && typeof a === 'object') safe = {...safe, ...a}; return safe; }, wifi: wifiNow, wifiBox: () => wifiBox, statusBoxes: () => ({...boxes}), warmth: () => warmth, deviceArt, hasArt: () => !!(ART.map && ART.img), isOpen: () => open, open: openCard, close: closeCard, toast, holdRing, screenshot, record: recordToggle, recording: () => !!rec.p, statusBar, battery: () => bat, batteryInfo: () => BAT.info(), batteryRead: () => BAT.now(), batteryEta: i => etaWords(i || BAT.info()), batteryArt: (c, cx, cy, bw, pct, fill, bolt) => batteryArt(c, cx, cy, bw, pct, fill, bolt), link: () => link && {...link, text: linkSay()}, syncing: () => syncing && {...syncing, text: syncing.ready ? readyText(syncing) : syncingText(syncing)}, temperature: tempNow, powerOff: () => powerScreen('off'), updating: (on = true) => updating(on), batteryEmpty: () => powerScreen('empty'), batteryCard, sleepFade: (to = 1, ms = 160) => fade(to, ms),
+  const api = {reloadReady: v => { RELOAD.on = !!v; }, experience: X, mark: drawMark, logo: drawLogo, pad: drawPad, brand: BRAND, safeArea: a => { if (a && typeof a === 'object') safe = {...safe, ...a}; return safe; }, wifi: wifiNow, wifiBox: () => wifiBox, statusBoxes: () => ({...boxes}), comingIs: on => { coming = !!on; }, warmth: () => warmth, deviceArt, hasArt: () => !!(ART.map && ART.img), isOpen: () => open, open: openCard, close: closeCard, toast, holdRing, screenshot, record: recordToggle, recording: () => !!rec.p, statusBar, battery: () => bat, batteryInfo: () => BAT.info(), batteryRead: () => BAT.now(), batteryEta: i => etaWords(i || BAT.info()), batteryArt: (c, cx, cy, bw, pct, fill, bolt) => batteryArt(c, cx, cy, bw, pct, fill, bolt), link: () => link && {...link, text: linkSay()}, temperature: tempNow, powerOff: () => powerScreen('off'), restart: quiet => powerScreen('restart', quiet === true), updateWaits, updateMay, updateAsleep, updateOff: () => putOff(RUNL), updateIsOff: () => isOff(RUNL), sleepTimer, offWarning: () => OFF.warning(), updating: (on = true, title, sub, pct) => updating(on, title, sub, pct), batteryEmpty: () => powerScreen('empty'), batteryCard, sleepFade: (to = 1, ms = 160) => fade(to, ms),
     sleep: suspend, lights: X.lights ? {modes: LIGHT_MODES, names: LIGHT_NAMES, get: lightsMode, set: setLights, step: stepLights} : null,
     _powerDown: () => X.powerKey && host.powerKey(true), _powerUp: () => X.powerKey && host.powerKey(false),   /* (tests: the power button) */
     _probe: () => ({open, pick: rows().findIndex(r => r.id === CARD.chosen), rows: rows().map(r => r.id), going: going && going.kind, lights: X.lights ? lightsMode() : null, toast: !tc.hidden, holdRing: !hr.hidden, recording: !!rec.p, hot: heat.hot, battery: bat, warned: [...BAT.tracker.state.warned], batteryReads: BAT.reads()})};
@@ -442,5 +490,5 @@ export function mountSystem(host) {
   if (ARG.shot) setInterval(() => { for (const c of document.querySelectorAll('canvas[data-ultra-layer]')) if (!c.hidden) c.__dirty = true; redraw(tc); }, 300).unref();   /* (tests: a still screen draws no frames, and --shot keeps a picture only when one is drawn) */
   // (tests: --systest=powerOff@5,batteryEmpty@9,screenshot@3 calls that door so many seconds after the start)
   for (const part of String(ARG.systest || '').split(',').filter(Boolean)) { const [fn, at] = part.split('@'); if (typeof api[fn] === 'function') setTimeout(() => api[fn](), (+at || 1) * 1000).unref(); }
-  return {paused: () => open || !!going, ...api};
+  return {paused: () => open || !!going || !!OFF.warning(), ...api};
 }

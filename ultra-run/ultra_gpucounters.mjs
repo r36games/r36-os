@@ -8,6 +8,7 @@
 // A counter source is {ok, why, dump(u32, frameMs, mhz) -> ns spent, close()}: realSource reads the Mali through the native
 // addon; fakeSource makes counts from a profile, for tests and for runs with no Mali (the PC, qemu).
 
+import {performance} from './ultra_realtime.mjs';
 export const NAMES = ['gpuActive', 'js0', 'js1', 'tiler', 'frag', 'core', 'compute', 'rdBeats', 'wrBeats', 'rdStall', 'wrStall', 'tris', 'visible', 'quads', 'posShade', 'instr'];
 const I = Object.fromEntries(NAMES.map((n, i) => [n, i]));
 export const RESOURCES = ['cpu', 'vertex', 'fragment', 'memory', 'handoff'];
@@ -44,7 +45,10 @@ const r2 = v => Math.round(v * 100) / 100, r4 = v => Math.round(v * 1e4) / 1e4;
 // createSampler({source, mhz, budgetMs, now, keep}): frame({frameMs, jsMs, drawMs, swapMs}) after each frame's picture is handed
 // over; window() is the averages since it was last asked (the live report), summary() the run's limits table.
 const MORE = ['dumpNs', 'peakGBs', 'costMs'], COLS = ['frameMs', 'jsMs', 'drawMs', 'swapMs', 'memGBs', 'gpuPct', 'fragPct', 'tilerPct', 'vertexPct', 'memPct', 'memMB', 'tris', 'quads', 'mhz', 'bound', 'boundMs', 'over', 'slow', ...RESOURCES.map(k => k + 'Ms'), ...MORE];   /* (in the order a frame's record has them) */
-export function createSampler({source, mhz = () => 520, budgetMs = 1000 / 30, now = () => performance.now(), keep = 36000, mem = MEM} = {}) {
+export function createSampler({source, mhz = () => 520, budgetMs = 1000 / 30, now = () => performance.now(), keep = 36000, mem = MEM, stuckMs = 200, onStuck = () => {}} = {}) {
+  // (26 Dec 2026) ONE STUCK READ SWITCHES THE READER OFF for the rest of the run, and the summary says so. A read takes about 1 ms (35 ms the longest seen in 30 games); with Reactor Raid 1.1.0 every read
+  // waited a whole second, so the game showed 1 picture a second in every test run and 28 to 30 from Home. Why that game makes a read stick is not known.
+  let stuck = null;
   const u32 = new Uint32Array(NAMES.length), win = []; let budget = budgetMs;
   // every frame is kept to the end of the run, as numbers in one block (about 110 bytes a frame, and only what is used takes memory). It was an object a frame, 1974 bytes:
   // 3 MB a minute on the console, which looked like a leak in the game (23 Dec 2026)
@@ -55,7 +59,8 @@ export function createSampler({source, mhz = () => 520, budgetMs = 1000 / 30, no
   const frame = ({frameMs, jsMs = 0, drawMs = 0, swapMs = 0}) => {
     const a = now(), more = {dumpNs: null, peakGBs: null, costMs: null}; const f = {frameMs: r2(frameMs), jsMs: r2(jsMs), drawMs: r2(drawMs), swapMs: r2(swapMs)};
     const demand = {cpu: jsMs + drawMs, handoff: swapMs, vertex: null, fragment: null, memory: null};
-    if (source && source.ok && frameMs > 0) { const m = mhz(), ns = source.dump(u32, frameMs, m);
+    if (source && source.ok && frameMs > 0) { const m = mhz(), d0 = now(), ns = source.dump(u32, frameMs, m), took = now() - d0;
+      if (took > stuckMs) { stuck = {readMs: Math.round(took), atFrame: n}; source.ok = false; source.why = 'a read took ' + stuck.readMs + ' ms at picture ' + n + ': off for the rest of the run'; try { source.close(); } catch {} onStuck(source.why); }
       if (ns >= 0) { const perMs = m * 1000; more.dumpNs = ns;
         demand.fragment = u32[I.frag] / perMs; demand.vertex = Math.max(u32[I.js1], u32[I.tiler]) / perMs;
         const gbs = peakOf(), bytes = (u32[I.rdBeats] + u32[I.wrBeats]) * mem.beatBytes; demand.memory = bytes / (gbs * 1e6); f.memGBs = r2(gbs); more.peakGBs = gbs;   /* (bytes a ms at this dump's DDR rate) */
@@ -67,7 +72,7 @@ export function createSampler({source, mhz = () => 520, budgetMs = 1000 / 30, no
     win.push(f); if (win.length > 1200) win.shift();
     more.costMs = now() - a; if (n < keep) put(f, more); return f; };
   const stat = (list, k) => { const v = list ? list.map(f => f[k]).filter(x => x != null) : col(k); return v.length ? {p50: r2(pct(v, .5)), p95: r2(pct(v, .95)), max: r2(most(v))} : null; };
-  const window = () => { const w = win.splice(0); if (!w.length) return null; const o = {frames: w.length}; for (const k of RESOURCES) { const s = stat(w, k + 'Ms'); if (s) o[k] = s.p50; }
+  const window = (w = win.splice(0)) => { if (!w.length) return null; const o = {frames: w.length}; for (const k of RESOURCES) { const v = []; for (const f of w) if (f[k + 'Ms'] != null) v.push(f[k + 'Ms']); if (v.length) o[k] = r2(pct(v, .5)); }
     const slow = w.filter(f => f.slow); o.slow = slow.length; if (slow.length) { const c = {}; for (const f of slow) c[f.bound] = (c[f.bound] || 0) + 1; o.bound = Object.entries(c).sort((x, y) => y[1] - x[1])[0][0]; } return o; };
   const summary = () => {
     const isSlow = col('slow'), overs = col('over'), cost = col('costMs'), dumpNs = col('dumpNs'), peaks = col('peakGBs'), slow = col('bound').map((b, i) => ({bound: RESOURCES[b], over: overs[i], slow: isSlow[i]})).filter(f => f.slow), by = {}; for (const f of slow) by[f.bound] = (by[f.bound] || 0) + 1;
@@ -78,9 +83,9 @@ export function createSampler({source, mhz = () => 520, budgetMs = 1000 / 30, no
     return {frames: n, budgetMs: r2(budget), counters: source ? (source.ok ? (source.fake ? 'fake' : 'mali') : 'off: ' + source.why) : 'off', memSource: typeof mem.peakGBs === 'function' ? mem.peakGBs.source || 'read' : 'fixed ' + mem.peakGBs + ' GB/s', table, shares,
       slowFrames: slow.length, slowBoundBy: by, limit: worst ? worst[0] : null, limitOver: over,
       verdict: worst ? `${slow.length} of ${n} frames over ${r2(budget)} ms; ${worst[1]} of them held up by ${worst[0]} (median ${over}x the budget)` : `no frame over ${r2(budget)} ms`,
-      samplerMs: {p50: r4(pct(cost, .5)), p95: r4(pct(cost, .95)), max: r4(most(cost))}, memPeakGBs: peaks.length ? {p50: r2(pct(peaks, .5)), min: r2(peaks.reduce((m, x) => (x < m ? x : m), Infinity)), max: r2(most(peaks))} : null, dumpUs: dumpNs.length ? {p50: r2(pct(dumpNs, .5) / 1000), max: r2(most(dumpNs) / 1000)} : null};
+      ...(stuck && {stuck}), samplerMs: {p50: r4(pct(cost, .5)), p95: r4(pct(cost, .95)), max: r4(most(cost))}, memPeakGBs: peaks.length ? {p50: r2(pct(peaks, .5)), min: r2(peaks.reduce((m, x) => (x < m ? x : m), Infinity)), max: r2(most(peaks))} : null, dumpUs: dumpNs.length ? {p50: r2(pct(dumpNs, .5) / 1000), max: r2(most(dumpNs) / 1000)} : null};
   };
-  return {frame, window, summary, frames: () => Array.from({length: n}, (_, i) => frameAt(i)), setBudget: ms => { budget = ms; }, close: () => { if (source) source.close(); }};
+  return {frame, window, /** a window's pictures, taken now and counted later: window(cut()) */ cut: () => win.splice(0), summary, frames: () => Array.from({length: n}, (_, i) => frameAt(i)), setBudget: ms => { budget = ms; }, close: () => { if (source && !stuck) source.close(); }};
 }
 
 // the GPU clock now, for turning busy cycles into time (devfreq; the runtime never sets it, standing rule). Read at EVERY dump

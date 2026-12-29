@@ -5,7 +5,7 @@
 // key, an altered item, another console or an unsigned store package are refused and not marked; 503 (not signing) is quiet;
 // the door off (404) is quiet and waits 30 minutes; the unit code comes from the file, then the account, then the cache.
 //   node --test ultra-run/ultra_store_inbox.test.mjs
-import test from 'node:test';
+import './own_tmp.mjs'; import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,7 +35,8 @@ const man = JSON.stringify({id: G, version: '1.0.0', name: 'SENT TEST', size: 16
 const signed = Buffer.from(JSON.stringify({manifest: man, sig: {alg: 'ed25519', key: PUB, sig: crypto.sign(null, Buffer.concat([Buffer.from('r36games-package-v1\0', 'latin1'), Buffer.from(man)]), privateKey).toString('hex')}}));
 const unsigned = Buffer.from(JSON.stringify({manifest: man.replace(G, 'zz-unsigned'), sig: null}));
 const asset = Buffer.from('glTF-model-bytes');
-const BLOBS = {'/pkg/game.json': signed, '/u/unsigned.json': unsigned, '/a/crate.glb': asset, '/a/bad.glb': asset,
+const broken = zip({'x/index.html': 'x'.repeat(40)}); broken.writeUInt16LE(8, broken.length - 22 - 58 + 10);   // (says it is packed, and is not)
+const BLOBS = {'/b/broken.zip': broken, '/pkg/game.json': signed, '/u/unsigned.json': unsigned, '/a/crate.glb': asset, '/a/bad.glb': asset,
   '/b/maze.zip': zip({'maze/index.html': '<html></html>', 'maze/ultra-game.json': '{"name":"MAZE RUN"}', 'maze/main.mjs': '// maze\n'}),
   '/c/props.zip': zip({'barrel.glb': 'glb1', 'tex/wood.png': 'png1'})};
 
@@ -47,7 +48,7 @@ function minePkg(g, v, files, key = site.privateKey) {
   for (const [rel, b0] of Object.entries(files)) { const b = Buffer.from(b0), sha = h(b); MINEFILES[sha] = b; list[rel] = {sha256: sha, size: b.length}; urls[rel] = 'http://SITE/m/' + sha; size += b.length; }
   const manifest = JSON.stringify({id: g, version: v, name: g, size, files: list, by: 'site'});
   return {manifest, sig: crypto.sign(null, Buffer.from(manifest), key).toString('base64'), urls}; }
-let door = true, signing = true, items = [], mine = {code: 'ACDEF-HJKMN', product: 'R36 Ultra', warranty: {from: '2026-12-01', to: '2027-12-01', order: 'R-1'}}, mineUp = true;
+let hiccup = 0, door = true, signing = true, items = [], mine = {code: 'ACDEF-HJKMN', product: 'R36 Ultra', warranty: {from: '2026-12-01', to: '2027-12-01', order: 'R-1'}}, mineUp = true;
 const received = [], authSeen = [], PUBS = [];
 const statusPosts = [];   // per-console status (17 Dec): what the console told the site
 const srv = http.createServer(async (q, r) => { const u = new URL(q.url, 'http://x'), j = (c, v) => { r.writeHead(c, {'content-type': 'application/json'}); r.end(JSON.stringify(v)); };
@@ -64,7 +65,7 @@ const srv = http.createServer(async (q, r) => { const u = new URL(q.url, 'http:/
     return j(404, {}); }
   if (u.pathname.startsWith('/m/')) { const b = MINEFILES[decodeURIComponent(u.pathname.slice(3))]; mineGets.push(decodeURIComponent(u.pathname.slice(3))); if (!b) { r.writeHead(404); return r.end(); } r.writeHead(200); return r.end(b); }
   const p = u.pathname.startsWith('/pkg/') && u.pathname !== '/pkg/game.json' ? FILES[decodeURIComponent(u.pathname.slice(5))] : BLOBS[u.pathname];
-  if (!p) { r.writeHead(404); return r.end(); } r.writeHead(200); r.end(p); });
+  if (hiccup > 0) { hiccup--; r.writeHead(503); return r.end(); } if (!p) { r.writeHead(404); return r.end(); } r.writeHead(200); r.end(p); });
 await new Promise(k => srv.listen(0, '127.0.0.1', k));
 const SITE = 'http://127.0.0.1:' + srv.address().port;
 // an inbox item as the site makes it: the manifest fields, the manifest string and its signature; over changes the item after signing
@@ -115,6 +116,11 @@ test('refused and not marked: bad sha, unsigned store package, rogue key, altere
     assert.ok(logs.some(l => l.includes(id) && why.test(l)), id + ' ' + why);
   const n = logs.length; await c.inbox(true); assert.equal(logs.slice(n).filter(l => /bbbbbb0/.test(l)).length, 0, 'not tried again'); });
 
+test('the file cannot be fetched this moment (503), in English and in Spanish: it stays waiting and comes the next time', async () => { const {setLanguage} = await import('./kit/shell/strings.mjs'); await import('./lang/index.mjs');
+  for (const [lang, id] of [['en', 'dddddd01'], ['es-419', 'dddddd02']]) { setLanguage(lang); received.length = 0; items = [item(id, '/a/crate.glb', 'community')]; hiccup = 9; const c = client(); assert.deepEqual((await c.inbox(true)).done, [], id); hiccup = 0; assert.deepEqual((await c.inbox(true)).done, [id], lang); assert.deepEqual(received, [id]); } setLanguage('en'); });
+test('a wrong sum is final in Spanish too, a zip that cannot be opened is final, and a mark from before 26 Dec is asked about once more', async () => { const {setLanguage} = await import('./kit/shell/strings.mjs'), box = path.join(L.store, 'sent-bad.json');
+  setLanguage('es-419'); items = [item('eeeeee01', '/a/bad.glb', 'community', {signed: {sha256: h(Buffer.from('other'))}}), item('eeeeee02', '/b/broken.zip', 'builder')]; const c = client(); assert.deepEqual((await c.inbox(true)).done, []); const n = logs.length; await c.inbox(true); assert.equal(logs.slice(n).filter(l => /eeeeee0/.test(l)).length, 0, 'not tried again'); setLanguage('en');
+  const old = item('eeeeee03', '/a/crate.glb', 'community'); fs.writeFileSync(box, JSON.stringify({eeeeee03: old.sig + old.sha256})); items = [old]; assert.deepEqual((await client().inbox(true)).done, ['eeeeee03']); });
 test('the site not signing yet (503): quiet, asked again later', async () => {
   signing = false; const c = client(), n = logs.length;
   assert.deepEqual(await c.inbox(), {notSigning: true}); assert.equal(logs.length, n); assert.deepEqual(await c.inbox(), {skipped: true}); signing = true; });
@@ -154,7 +160,7 @@ test('a signed remove note: Removed with Undo until the next sync, then removed 
   assert.equal(c.removing()[G].by, 'account', 'shown as removed at once'); assert.ok(fs.existsSync(path.join(L.site, G)), 'not gone yet: Undo until the next sync');
   c.undoRemove(G); await c.inbox(true); assert.ok(fs.existsSync(path.join(L.site, G)), 'undone: it stays');
   items = [note('rrrrrr05', G)]; await c.inbox(true); assert.ok(c.removing()[G]); await new Promise(k => setTimeout(k, 5));
-  await c.inbox(true); assert.ok(!fs.existsSync(path.join(L.site, G)), 'removed at the next sync'); assert.deepEqual(c.removing(), {});
+  await c.inbox(true); assert.ok(fs.existsSync(path.join(L.site, G)), 'reading the letters again takes nothing off'); await c.removePending(Date.now()); assert.ok(!fs.existsSync(path.join(L.site, G)), 'removed at the next sync'); assert.deepEqual(c.removing(), {});
   assert.equal(fs.readFileSync(path.join(saves, 'save.json'), 'utf8'), '{"lap":3}', 'saves kept'); });
 
 // (18 Dec) Share over the cable: the console at the other end serves the signed package (link.mjs /v1/share); a tampered file is refused

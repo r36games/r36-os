@@ -49,7 +49,8 @@ export function drawBadge(g, label, cx, cy, r, family, font = 'sans-serif') {
   g.fillStyle = '#f3f1ec'; const wide = label.length > 2, w = r * (0.9 + label.length * 0.42);
   if (wide) rr(g, cx - w / 2, cy - r, w, r * 2, r * 0.6); else { g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); } g.fill();
   g.fillStyle = '#101116'; g.strokeStyle = '#101116'; g.lineWidth = Math.max(2, r * 0.18);
-  if (family === 'playstation' && /^(Cross|Circle|Square|Triangle)$/.test(label)) { const q = r * 0.5; g.beginPath();
+  label = {'\u2715': 'Cross', '\u25CB': 'Circle', '\u25A1': 'Square', '\u25B3': 'Triangle'}[label] || label;
+  if (/^(Cross|Circle|Square|Triangle)$/.test(label)) { const q = r * 0.5; g.beginPath();
     if (label === 'Cross') { g.moveTo(cx - q, cy - q); g.lineTo(cx + q, cy + q); g.moveTo(cx + q, cy - q); g.lineTo(cx - q, cy + q); }
     else if (label === 'Circle') g.arc(cx, cy, q, 0, Math.PI * 2); else if (label === 'Square') g.rect(cx - q, cy - q, 2 * q, 2 * q);
     else { g.moveTo(cx, cy - q); g.lineTo(cx + q, cy + q * 0.8); g.lineTo(cx - q, cy + q * 0.8); g.closePath(); } g.stroke(); return wide ? w : 2 * r; }

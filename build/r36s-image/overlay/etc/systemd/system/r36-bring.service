@@ -1,0 +1,14 @@
+# Checked-against: bring-over.sh, r36-home.service (Wants this one, so it needs no enabling), r36-setup.service (slot.sh boot, runs beside it). 25 Dec 2026.
+# Before everything that reads or writes the player's things. Nothing to do at an ordinary start: one look at a note and a drive number
+[Unit]
+Description=R36: the player's things come along to a new system, before the menu
+DefaultDependencies=no
+After=local-fs.target
+Before=r36-home.service r36-store.service r36-link.service r36-library.service r36-setup-import.service r36-wifi-import.service r36-ultra-wifi.service r36-firstboot.service r36-rumble.service r36-clock.service r36-memguard.service bluetooth.service ultra-lights.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+# (a test card that got a version for users: its test settings go first, before the Store and the menu read them)
+ExecStartPre=-/bin/bash /usr/local/lib/r36/test-files-off.sh
+ExecStart=/bin/bash /usr/local/lib/r36/bring-over.sh

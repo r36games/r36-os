@@ -3,7 +3,7 @@
 // every precheck failed 'save: first launch with no save: 1 fault' because the run did mkdir HERE/state (16 Dec 2026). 18 Dec 2026.
 // The runtime is run from a folder of links to this one (so HERE/state is a fresh path to watch); the native addon and node_modules
 // come from ULTRA_RUN_NATIVE_DIR. With neither present the test is skipped.
-import {test} from 'node:test';
+import './own_tmp.mjs'; import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

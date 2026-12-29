@@ -25,7 +25,8 @@ def rd(p, d=''):
 # ---- the battery current (mA drawn: positive is more load)
 def current_ma():
     for p in sorted(glob.glob(SYS + '/sys/class/power_supply/*/type')):
-        if open(p).read().strip() == 'Battery':
+        sc = os.path.dirname(p) + '/scope'
+        if open(p).read().strip() == 'Battery' and not (os.path.exists(sc) and open(sc).read().strip() == 'Device'):
             try: return -int(open(os.path.dirname(p) + '/current_now').read()) / 1000
             except (OSError, ValueError): return None
     return None

@@ -4,7 +4,7 @@ const s = readFileSync(fileURLToPath(new URL('../ultra_webgl2.mjs', import.meta.
 class VAO { constructor(id) { this._ = id; } }
 const calls = [], sh = {vao: 7}; let marks = 0;
 const n = {drawList: (at, w, k, vao) => calls.push({at, w: Uint32Array.from(w), k, vao}), deleteVertexArray: () => {}};
-const seen = {corners: 0, draws: 0}, SZ = {count: (c, i) => { seen.corners += c * i; seen.draws++; }}, gl = new Function('n', 'sh', 'mark', 'WebGLVertexArrayObject', 'SZ', `const bound = {}, VAO0 = {}; let vao = VAO0; const gl = {${s.slice(i, j)} ${d}}; return gl;`)(n, sh, () => marks++, VAO, SZ);   // (bound, VAO0, vao: what the wrapper keeps beside its calls since 25 Dec 2026)
+const seen = {corners: 0, draws: 0}, SZ = {count: (c, i) => { seen.corners += c * i; seen.draws++; }}, gl = new Function('n', 'sh', 'mark', 'WebGLVertexArrayObject', 'SZ', `let vao = null; const VAO0 = {}, bound = {}, gl = {${s.slice(i, j)} ${d}}; return gl;`)(n, sh, () => marks++, VAO, SZ);
 const M = Array.from({length: 16}, (_, k) => k + .5), US = 0x1403, last = () => calls.at(-1);
 assert.equal(gl.ultraList.version, 1);
 const l = gl.ultraList(4), a = new VAO(3), b = new VAO(4);

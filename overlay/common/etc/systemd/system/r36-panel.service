@@ -1,9 +1,0 @@
-[Unit]
-Description=R36 Games: screen check until a button is pressed
-After=r36-home.service
-ConditionPathExists=!/boot/firmware/r36-panel-ok
-[Service]
-Type=simple
-ExecStart=/usr/bin/python3 /usr/local/lib/r36/panel.py
-[Install]
-WantedBy=multi-user.target

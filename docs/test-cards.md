@@ -1,5 +1,7 @@
 # Test cards (0.3.10)
 
+*Working notes, for people changing the OS. Dates and old version numbers are left as they were written.*
+
 A test card is a card whose version ends in `-TEST` and a number, built with `TEST_KEY=~/r36os-build/keys/test-ed25519.pub`. It carries the public half of the test key at `/etc/r36/test-key.pub`. `image-gate.sh` refuses any other card that has it, `patch-image.sh` takes it off every other card, and the console itself looks at the version too. The private half never leaves the build machine, is not the release key, and the release key is never used for a test.
 
 ## Trying a runtime in one game, without a new card
@@ -10,9 +12,9 @@ A test card is a card whose version ends in `-TEST` and a number, built with `TE
 
 All of this has to be true at once: a test card, developer mode on, a computer trusted on that console, and the test key's signature on that very runtime. On a customer's card the routes answer 404.
 
-- Only a game starts this way, never the menu or one of the console's own apps, and never while a child is playing. The memory guard and the daily play limit are the normal ones.
+- Only a game starts this way, never the menu or one of the console's own apps. The memory guard is the normal one.
 - It has its own saves and its own code cache. `"saves": "player"` uses the player's saves.
-- The console says "Test runtime" when the game starts. It does not ask for an A press for each one: the trusted computer can press A over the link itself, so a press would prove nothing. The signature is the yes.
+- The console says "Test runtime" when the game starts. It does not ask for a press for each one: the trusted computer can press the bottom button over the link itself, so a press would prove nothing. The signature is the yes.
 - The permission is in memory. After the next start nothing of it can be started and its folders are gone. The last three are kept until then.
 
 ## Trying a whole system, without a new card
@@ -40,7 +42,7 @@ Two ways to start lie on the BOOT drive.
 | Graphics voltage by chip grade | no | yes, for the steps the maker has rows for |
 | Kernel | `/Image` | `/trial-best/Image` (0010 added) |
 
-The processor's voltage by grade, the heat limits, battery care and the power off are the same in both. The maker has no 600 MHz row, so that step uses his highest graphics voltage for every chip.
+The processor's voltage by grade, the heat limits, battery care and the power off are the same in both. The maker has no 600 MHz row, so that step uses the maker's highest graphics voltage for every chip.
 
 **The first start of a new card is the plain one. Switch it off and on once, and every start from then on is the best one.** Each best start is asked for again only when the start before it ended in order. If a best start hangs, restarts by itself or is cut off, the next one is plain, with nobody doing anything. After two bad ends in a row it stays plain until it is asked for.
 

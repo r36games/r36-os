@@ -5,10 +5,11 @@
 // opens the address (or scans the code), types the 6-digit PIN shown here, and sends or takes games, movies, music and photos, and
 // takes screenshots. Uploads go straight to disk as they arrive (a 1 GB console never holds a file in memory) as ".<name>.part",
 // renamed when whole; a broken upload leaves nothing. Leaving the page stops the server and ends every session.
+import {setTimeout, clearTimeout, setInterval, clearInterval} from '../ultra_realtime.mjs';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {readFileSync, writeFileSync, createReadStream, createWriteStream, mkdirSync, readdirSync, statSync, statfsSync, renameSync, unlinkSync, existsSync} from 'node:fs';
+import {readFileSync, writeFileSync, createReadStream, createWriteStream, mkdirSync, readdirSync, statSync, renameSync, unlinkSync, existsSync} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
 import {networkInterfaces} from '../ultra_netcards.mjs';
 import path from 'node:path';
@@ -31,7 +32,7 @@ export function lanAddress() {
   const w = all.find(a => /^(wl|ap|uap)/.test(a.n)) || all[0]; return w ? w.a : null; }
 
 const cleanName = n => { const b = path.basename(String(n || '')).replace(/[\x00-\x1f/\\:*?"<>|]/g, '').trim().slice(0, 200); return b && !b.startsWith('.') ? b : null; };
-const freeOf = d => { try { const f = statfsSync(d); return f.bavail * f.bsize; } catch { return 0; } };
+import {freeRoom} from '../ultra_room.mjs'; const freeOf = d => freeRoom(d) || 0;
 const newPin = () => String(crypto.randomInt(0, 1e6)).padStart(6, '0');
 
 // The server. onChange() is called (at most 4 times a second) when something a person would see on the console has changed.

@@ -15,6 +15,10 @@ for b in /sys/block/mmcblk[0-9]; do [ "$(cat $b/device/type 2>/dev/null)" = MMC 
 S=$(cat /var/lib/r36/clock 2>/dev/null); [ "${S:-0}" -gt "$(date +%s)" ] && date -s "@$S" >/dev/null
 # (0.3.7) the RTC when the board has one and it is ahead (it was written after an NTP sync or by timeset.py): newest of the three wins
 RT=$(cat /sys/class/rtc/rtc0/since_epoch 2>/dev/null); [ "${RT:-0}" -gt "$(date +%s)" ] && [ "${RT:-0}" -lt 4102444800 ] && date -s "@$RT" >/dev/null
+# THE TIME ZONE (28 Dec 2026): one console lost its own and stood on world time without a word. The one chosen last lies in /var/lib/r36/zone (timeset.py); a console on UTC or with none takes it back, one that has a zone and no copy yet keeps a copy
+Z=$(cat "${R36_ROOT:-}/var/lib/r36/zone" 2>/dev/null); L=$(readlink "${R36_ROOT:-}/etc/localtime" 2>/dev/null); L=${L#*zoneinfo/}; case "$L" in ''|UTC|GMT|Etc/UTC|Etc/UCT|Etc/GMT|Etc/Zulu|Etc/Universal) U=1;; *) U=0;; esac
+if [ $U = 1 ] && [ -n "$Z" ] && [ "$Z" != "$L" ] && [ -f "${R36_ROOT:-}/usr/share/zoneinfo/$Z" ]; then ln -sfn "/usr/share/zoneinfo/$Z" "${R36_ROOT:-}/etc/localtime.new" && mv -Tf "${R36_ROOT:-}/etc/localtime.new" "${R36_ROOT:-}/etc/localtime" && echo "$Z" > "${R36_ROOT:-}/etc/timezone"; echo "setup: the time zone was lost, back to $Z"
+elif [ $U = 0 ] && [ "$Z" != "$L" ]; then mkdir -p "${R36_ROOT:-}/var/lib/r36"; echo "$L" > "${R36_ROOT:-}/var/lib/r36/zone"; fi
 # MEMORY (16 Dec 2026: an R36 Ultra game and a clone R36S ran out of memory): compressed swap in RAM at half the RAM, lz4, and the kernel
 # swaps to it eagerly and a page at a time (swappiness 100, page-cluster 0: zram has no seek cost)
 modprobe zram 2>/dev/null; if [ -e /sys/block/zram0 ] && ! grep -q zram0 /proc/swaps; then echo lz4 > /sys/block/zram0/comp_algorithm; echo $(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 2 ))K > /sys/block/zram0/disksize; mkswap /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0; fi

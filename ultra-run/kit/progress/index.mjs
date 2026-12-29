@@ -74,11 +74,11 @@ export function createProgress({game, manifest = {}, player = null, onUnlock = n
     if (r.n >= (a.goal || 1)) return P.unlock(id);
     S.write(); return false;
   };
-  P.submit = (id, v, {ghost = null} = {}) => {
+  P.submit = (id, v, {ghost = null, car = ''} = {}) => {
     const b = byB[id]; if (!b || P.paused || typeof v !== 'number' || !Number.isFinite(v)) return -1;
     const L = S.data.boards[id] = Array.isArray(S.data.boards[id]) ? S.data.boards[id] : [];
     const who = (player && player.profile) || 'PLAYER';
-    L.push({v, who, at: Date.now()}); L.sort((x, y) => b.order === 'asc' ? x.v - y.v : y.v - x.v); L.length = Math.min(L.length, TOP);
+    L.push({v, who, at: Date.now(), ...(car ? {car} : {})}); L.sort((x, y) => b.order === 'asc' ? x.v - y.v : y.v - x.v); L.length = Math.min(L.length, TOP);
     const rank = L.findIndex(e => e.v === v && e.who === who);
     if (rank === 0) { let g = null; try { g = ghost ? (typeof ghost === 'string' ? ghost : serialiseTape(ghost)) : null; } catch (e) {}
       out('score', id, v, {order: b.order, ...(g ? {ghost: g} : {})}); }

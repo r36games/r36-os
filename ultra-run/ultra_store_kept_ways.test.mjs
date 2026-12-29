@@ -1,7 +1,7 @@
 // Checked-against: ultra_store_client.mjs, ultra_mygames.mjs (pull), ultra_fits.mjs, ultra_store_kept.test.mjs (its small store is taken as it is). 24 Dec 2026.
 // A version that needs more memory than this console has goes on by NO way: each way is tried first on a console with the memory (it goes on: the way is real), then on one without (it does not, and says so),
 // with the need said in the Store's list, in the signed package, or only in the game's own file.
-import test from 'node:test';
+import './own_tmp.mjs'; import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -55,5 +55,5 @@ test('found out only from the files: said once, not fetched again; the version a
   assert.equal((await client().state()).updates, 1); assert.equal((await client().install(G)).ok, true); assert.equal(at(), '// game 1.2.0'); });
 test('the open game: no "new version ready", nothing waits for its close', async () => { says = 'list'; own(false); await back(); small(true); const c = makeClient(L, {log: () => {}, running: async () => G}); await c.state(); assert.equal(await c.mygames.pull({id: G, version: '1.1.0'}), 'kept'); assert.deepEqual(c.afterQueue(), {}); assert.equal(fs.existsSync(path.join(T, 'state', '_reload.json')), false); });
 test('every signed package goes through the one door that asks, before a file of it is fetched and again before it goes live', () => {
-  const src = fs.readFileSync(new URL('./ultra_store_client.mjs', import.meta.url), 'utf8'), body = src.slice(src.indexOf('async function installSigned('), src.indexOf('async function swapIn(')), first = body.indexOf('hold(g, pkg.version, pkg)'), last = body.lastIndexOf('hold(g, pkg.version, rj('), get = body.search(/download\(|fetchFile\(|stage/);
-  assert.ok(first > 0 && last > first, 'asked twice'); assert.ok(body.indexOf('swapIn(') < 0 || last < body.indexOf('swapIn('), 'before it goes live'); assert.ok(get < 0 || first < body.indexOf('download('), 'before the download'); });
+  const src = fs.readFileSync(new URL('./ultra_store_client.mjs', import.meta.url), 'utf8'), body = src.slice(src.indexOf('async function installSigned('), src.indexOf('async function swapIn(')), first = body.indexOf('hold(g, pkg.version, pkg)'), last = body.lastIndexOf('hold(g, pkg.version, rj('), get = body.search(/steady\(|fetchFile\(|stage/);
+  assert.ok(first > 0 && last > first, 'asked twice'); assert.ok(body.indexOf('swapIn(') < 0 || last < body.indexOf('swapIn('), 'before it goes live'); assert.ok(get < 0 || first < body.indexOf('steady({download'), 'before the download'); });

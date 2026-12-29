@@ -12,6 +12,7 @@
 # unit wanted by multi-user), the copy is started and then removed: the card image itself is never changed. Inside the emulator the
 # check prints "QEMU-CHECK PASS ..." or "QEMU-CHECK FAIL ..." lines to the serial port before the first-start screen check's 90 s
 # power-off: the Library answers on 127.0.0.1:8738 (any HTTP answer) and r36-library has NRestarts=0. Any FAIL, or no result: exit 1.
+# (29 Dec 2026) and every service of ours is started once: one that stops, starts again, misses a file or complains is a FAIL (services-check.sh; what an emulator cannot have: services-known.txt).
 set -euo pipefail; W=/w/qemu; mkdir -p $W
 command -v socat >/dev/null || { apt-get -qq update >/dev/null; apt-get -qq install -y qemu-system-arm mtools fdisk socat e2fsprogs >/dev/null 2>&1; }
 export MTOOLS_SKIP_CHECK=1
@@ -34,7 +35,7 @@ slots() { local S N; read S N < <(part "$1" 1); dd if="$1" of=$W/p1 bs=512 skip=
   echo "   BOOT: $(mtype -i $W/p1 ::extlinux/extlinux.conf | grep DEFAULT | tr -d '\r') | $(mtype -i $W/p1 ::r36slot.txt | tr -d '\r' | tr '\n' ' ')"; }
 if [ "$1" != ab ]; then D=$1
   # CHECK=1: the in-guest check (see the top), written into a copy of the image; the card image itself is never changed
-  if [ "${CHECK:-0}" = 1 ]; then D=$W/check.img; trap 'rm -f $W/check.img $W/check-p2 $W/qemu-check.sh $W/r36-qemu-check.service $W/check-cmds' EXIT; cp --sparse=always "$1" $D
+  if [ "${CHECK:-0}" = 1 ]; then D=$W/check.img; trap 'rm -f $W/check.img $W/qemu-check.sh $W/r36-qemu-check.service $W/check-cmds' EXIT; cp --sparse=always "$1" $D
     cat > $W/qemu-check.sh <<'SH'
 #!/bin/sh
 # QEMU ONLY: written into a copy of the image by build/qemu-boot.sh CHECK=1, never on a card
@@ -57,13 +58,16 @@ print("QEMU-CHECK %s early report %s s after the marker (power section: %s)" % (
 if systemctl cat r36-charge.service >/dev/null 2>&1; then [ "$(systemctl is-failed r36-charge.service)" != failed ] && echo "QEMU-CHECK PASS r36-charge let the start go on (no charger here)" || echo "QEMU-CHECK FAIL r36-charge.service failed"
 else echo "QEMU-CHECK FAIL no r36-charge.service on the card"; fi
 [ "$(systemctl is-active r36-charge-on.service)" = active ] && echo "QEMU-CHECK PASS r36-charge-on active (the charger left on at power off)" || echo "QEMU-CHECK FAIL r36-charge-on.service is not active"
+# (29 Dec 2026) every service of ours once, and what it says (build/services-check.sh)
+sh /usr/local/lib/r36/services-check.sh
 echo "QEMU-CHECK DONE"
 SH
     printf '[Unit]\nDescription=QEMU ONLY: in-guest check (never on a card)\nAfter=r36-library.service\n[Service]\nType=oneshot\nExecStart=/bin/sh /usr/local/lib/r36/qemu-check.sh\n[Install]\nWantedBy=multi-user.target\n' > $W/r36-qemu-check.service
-    read S2 N2 < <(part $D 2); dd if=$D of=$W/check-p2 bs=512 skip=$S2 count=$N2 status=none
-    printf 'write %s /usr/local/lib/r36/qemu-check.sh\nsif /usr/local/lib/r36/qemu-check.sh mode 0100755\nwrite %s /etc/systemd/system/r36-qemu-check.service\nsymlink /etc/systemd/system/multi-user.target.wants/r36-qemu-check.service /etc/systemd/system/r36-qemu-check.service\n' $W/qemu-check.sh $W/r36-qemu-check.service > $W/check-cmds
-    debugfs -w -f $W/check-cmds $W/check-p2 >/dev/null 2>&1; debugfs -R "stat /etc/systemd/system/r36-qemu-check.service" $W/check-p2 2>/dev/null | grep -q Inode || { echo "CHECK: the check could not be written into the copy"; exit 1; }
-    dd if=$W/check-p2 of=$D bs=512 seek=$S2 conv=notrunc status=none; rm -f $W/check-p2; echo "in-guest check written into a copy of the image (the card image is unchanged)"; fi
+    read S2 N2 < <(part $D 2); P2="$D?offset=$((S2 * 512))"   # (29 Dec 2026: written into the copy in place; a second copy of the system drive took 3.5 GB more)
+    printf 'write %s /usr/local/lib/r36/services-check.sh\nwrite %s /usr/local/lib/r36/services-known.txt\n' "$(dirname "$0")/services-check.sh" "$(dirname "$0")/services-known.txt" > $W/check-cmds
+    printf 'write %s /usr/local/lib/r36/qemu-check.sh\nsif /usr/local/lib/r36/qemu-check.sh mode 0100755\nwrite %s /etc/systemd/system/r36-qemu-check.service\nsymlink /etc/systemd/system/multi-user.target.wants/r36-qemu-check.service /etc/systemd/system/r36-qemu-check.service\n' $W/qemu-check.sh $W/r36-qemu-check.service >> $W/check-cmds
+    debugfs -w -f $W/check-cmds "$P2" >/dev/null 2>&1; debugfs -R "stat /etc/systemd/system/r36-qemu-check.service" "$P2" 2>/dev/null | grep -q Inode || { echo "CHECK: the check could not be written into the copy"; exit 1; }
+    echo "in-guest check written into a copy of the image (the card image is unchanged)"; fi
   boot1 "$D" ${2:-600} "${EXTRA:-} ${QEMU_APPEND:-}"; grep -a -E "Started|Failed|FAILED|r36|login|Reached target" $W/serial.txt | tail -40
   if [ "${CHECK:-0}" = 1 ]; then C=$(sed "s/\x1b\[[0-9;]*m//g" $W/serial.txt | grep -a -o "QEMU-CHECK [A-Z]*.*" | tr -d '\r' | sort -u || true); echo "${C:-QEMU-CHECK: no lines}"; fi
   # THE RESTART SOAK (16 Dec: on test7 r36-library restarted 954 times and r36-wifi 597): over the whole run, every r36-* unit starts

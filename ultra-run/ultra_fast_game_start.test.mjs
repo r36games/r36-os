@@ -1,7 +1,7 @@
 // Checked-against: ultra-run.mjs (FAST GAME START: with ULTRA_AFTER_PID it loads everything, then waits for that program to go before
 // native.open) and the OS's pack/launcher.mjs, which starts a game's node beside the closing menu. 17 Dec 2026, 0.3.7.
 //   node --test ultra_fast_game_start.test.mjs
-import {test} from 'node:test';
+import './own_tmp.mjs'; import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, writeFileSync} from 'node:fs';
 import path from 'node:path'; import os from 'node:os';

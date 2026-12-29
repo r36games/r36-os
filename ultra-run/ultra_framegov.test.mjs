@@ -1,90 +1,61 @@
-// node --test ultra_framegov.test.mjs: the frame governor on a recorded frame trace (dev/govtraces), with its own clock
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {createFrameGovernor, governOn, readTrace, classify, AXES} from './ultra_framegov.mjs';
+// Checked-against: ultra_framegov.mjs, ultra-run.mjs (tick feeds it, both pacers take res() from it), tests/drives (four drives on R36 Ultras, 26 Dec 2026: one row a picture, [ms since the picture before, code, draw calls, hand-over, dots, corners, memory, size it was drawn at]). 26 Dec 2026.
+// node --test ultra_framegov.test.mjs   THE ONE KEEPER OF WHAT IS DRAWN, on a pretend chip and on the recorded drives, with its own clock
+import test from 'node:test'; import assert from 'node:assert/strict'; import {readFileSync} from 'node:fs'; import {gunzipSync} from 'node:zlib';
+import {createFrameGovernor, governOn, startFrom, why, AXES, SIZES, sizesFor, boardStart, boardTier, boardOf} from './ultra_framegov.mjs';
+const B = 1000 / 30, SLOT = 1000 / 60, close = (a, b, d, m) => assert.ok(Math.abs(a - b) <= d, (m || '') + ' ' + a + ' for ' + b);
 
-const B = 1000 / 30, TRACE = readTrace(readFileSync(new URL('./dev/govtraces/demo-30-fake.jsonl', import.meta.url), 'utf8'));
-// play the trace (looped to `seconds`) through a governor; map(rec, i, gov, t) may change each record
-const play = (seconds, map = r => r, opts = {}) => { let t = 0; const g = createFrameGovernor({budgetMs: B, now: () => t, ...opts});
-  for (let i = 0; t < seconds * 1000; i++) { const r = map({...TRACE[i % TRACE.length]}, i, g, t); t += Math.max(B, r.frameMs || B); g.frame(r, true); g.changed(); }
-  return g.report(); };
-const gpuHeavy = r => { const f = Math.max(50, (r.fragmentMs || 10) * 4.8); return {...r, frameMs: f, fragmentMs: f, bound: 'fragment'}; };
-const cpuHeavy = r => ({...r, frameMs: 45, jsMs: 38, drawMs: 4, swapMs: 0, fragmentMs: 8, vertexMs: 4, memoryMs: 5, cpuMs: 42, bound: 'cpu'});
+/** a pretend chip: dots(t) is what the full size costs in ms; a picture that is not ready waits at the hand-over and comes one or more refreshes late. code(t): ms of code in a picture, which makes the NEXT one late when it is too long, as on the console */
+function play(seconds, {dots = () => 10, code = () => 6, corners = () => 3, start = 1, counters = true, heat = () => ({}), playing = () => true, opts = {}, rebuild = 0, level = 30} = {}) { let next = level * 1000, t = 0, owed = 0, was = null, built = 0; const G = createFrameGovernor({budgetMs: B, start, now: () => t, ...opts}), sizes = [];
+  while (t < seconds * 1000) { if (t >= next) { next += level * 1000; G.open(); } const s = G.res(), held = JSON.stringify(G.values()), js = code(t), f = dots(t) * s * s; if (was !== null && s !== was) { built = rebuild; } was = s; const need = Math.max(f + built, corners(t)), late = need > B; built = 0;
+    const d = late ? Math.ceil(need / SLOT) * SLOT : owed > B ? Math.ceil(owed / SLOT) * SLOT : B; owed = js; t += d;
+    G.frame({frameMs: d, jsMs: js, drawMs: 1, swapMs: late ? need - B + 8 : .01, ...(counters ? {fragmentMs: need === corners(t) ? f : need, vertexMs: corners(t), memoryMs: f / 2} : {})}, playing(t), heat(t)); assert.equal(JSON.stringify(G.values()), held, 'something changed while a level ran'); G.changed(); if (!sizes.length || sizes.at(-1)[1] !== G.res()) sizes.push([+(t / 1000).toFixed(1), G.res()]); }
+  return {...G.report(), sizes, res: G.res(), held: G.held(), G}; }
+const both = f => { for (const counters of [true, false]) f(counters, counters ? 'with counters' : 'without counters'); };
 
-test('the recorded demo trace at its locked 30 holds full detail (nothing to cut, nothing flickers)', () => {
-  const rep = play(60); assert.equal(rep.level, 0, JSON.stringify(rep.steps)); assert.equal(rep.values.res, 1);
-});
+test('a game that fits is drawn whole, and nothing moves', () => both((counters, m) => { const r = play(120, {counters}); assert.deepEqual(r.steps, [], m); assert.equal(r.res, 1); }));
+test('one stop of 72 ms at the end of a round, or ten of them: nothing gets smaller', () => both((counters, m) => { const r = play(120, {counters, code: t => (t % 12000 < B ? 72 : 6)}); assert.deepEqual(r.steps, [], m); assert.ok(r.late.cpu >= 8, 'they were put down to the code: ' + JSON.stringify(r.late)); }));
+test('dots too slow: the next level opens at the size that fits (without counters it is found in a few), and the code\'s cuts are left alone', () => both((counters, m) => { const r = play(200, {counters, dots: () => 48}); assert.equal(r.res, .8, m + JSON.stringify(r.sizes)); assert.ok(r.steps.filter(s => s[1] === 'down').every(s => s[3] === 'res')); assert.equal(r.values.animEvery, 1); }));
+test('dots cured later: whole again a few levels later', () => both((counters, m) => { const r = play(600, {counters, dots: t => (t < 30000 ? 60 : 12)}), up = r.sizes.find(s => s[1] === 1 && s[0] > 30); assert.ok(up && up[0] < (counters ? 200 : 480), m + JSON.stringify(r.sizes)); assert.equal(r.res, 1); }));
+test('a late picture for another cause does not start the wait again', () => { const r = play(100, {start: .7, dots: () => 12, code: t => (t % 2000 < B ? 60 : 6)}); assert.equal(r.res, 1, JSON.stringify(r.sizes)); assert.ok(r.sizes.at(-1)[0] < 32, JSON.stringify(r.sizes)); });
+test('slow code: far animation and far updates give way, the size never; they come back when the code is quick again', () => both((counters, m) => { const r = play(40, {counters, code: () => 45}); assert.equal(r.steps[0][3], 'animEvery', m); assert.equal(r.res, 1); assert.ok(r.values.farUpdateEvery > 1); const b = play(400, {counters, code: t => (t < 20000 ? 45 : 6)}); assert.equal(b.level, 0, JSON.stringify(b.steps)); }));
+test('corners too slow: detail and distance first, not the size', () => { const r = play(40, {corners: () => 45}); assert.equal(r.steps[0][3], 'lodBias'); assert.equal(r.res, 1); });
+test('a hand-over that waits although the chip had room is not the chip\'s fault', () => { let t = 0; const G = createFrameGovernor({budgetMs: B, start: 1, now: () => t}); for (let i = 0; i < 1200; i++) { t += 50; G.frame({frameMs: 50, jsMs: 3, drawMs: 1, swapMs: 30, fragmentMs: 9, vertexMs: 2, memoryMs: 4}, true); } assert.equal(G.res(), 1); assert.ok(G.report().late.other > 900); });
+test('on time before sharp: four pictures in a thousand late for the chip are enough, and a size that failed is not tried at every level', () => { const r = play(600, {start: .8, dots: t => (t % 9000 < B && t > 40000 ? 46 : 27)}), whole = r.steps.filter(s => s[1] === 'up' && s[4] === 1).length; assert.ok(whole <= 3, JSON.stringify(r.steps)); });
+test('a wait for the chip inside our own drawing of the layers is not slow code: the far animation is left alone', () => { let t = 0; const G = createFrameGovernor({budgetMs: B, start: 1, now: () => t}); for (let i = 0; i < 1200; i++) { t += 50; G.frame({frameMs: 50, jsMs: 1, drawMs: 32, swapMs: 0, fragmentMs: 4, vertexMs: 1, memoryMs: 2}, true); } assert.equal(G.report().level, 0, JSON.stringify(G.report())); });
+test('our own change is not judged: a game that builds its picture again at each size settles, it does not fall through', () => both((counters, m) => { const r = play(160, {counters, start: .7, dots: () => 14, rebuild: 120}); assert.equal(r.res, 1, m + JSON.stringify(r.sizes)); assert.ok(r.steps.every(s => s[1] === 'up'), JSON.stringify(r.steps)); }));
+test('no swaying: a load that comes and goes every 12 s, and one that lies just between two sizes', () => both((counters, m) => { const r = play(600, {counters, dots: t => (Math.floor(t / 12000) % 2 ? 50 : 12)}); assert.ok(r.sizes.length <= 20, m + r.sizes.length + ' ' + JSON.stringify(r.sizes)); const e = play(600, {counters, dots: () => 34.5}); assert.ok(e.sizes.length <= 12, m + JSON.stringify(e.sizes)); }));
+test('a console that ran hot opens the next level smaller, a warm one does not go up, a cool one gives it back', () => { const w = play(60, {start: .7, heat: () => ({cool: false})}); assert.equal(w.res, .7); const r = play(120, {heat: t => (t > 10000 && t < 20000 ? {cool: false, hot: true} : t < 60000 && t > 20000 ? {cool: false} : {})}); assert.ok(r.sizes.some(s => s[1] === .9), JSON.stringify(r.sizes)); assert.ok(r.sizes.filter(s => s[0] > 31 && s[0] < 89).length === 0, JSON.stringify(r.sizes)); assert.equal(r.res, 1); });
+test('the player\'s own fixed sharpness: the size is not touched, the other cuts still work', () => { const r = play(40, {dots: () => 60, heat: () => ({sizeFixed: true})}); assert.equal(r.res, 1); assert.equal(r.steps[0][3], 'effects'); });
+test('menus, loading and the first 8 s of play are not judged', () => { assert.deepEqual(play(60, {dots: () => 80, playing: () => false}).steps, []); assert.deepEqual(play(7.5, {dots: () => 80}).steps, []); });
+test('a tier\'s floors are never crossed; without cuts (a PC) only the size moves', () => { const r = play(300, {dots: () => 200, opts: {floors: {res: .8, effects: 1}}}); assert.equal(r.res, .8); assert.equal(r.values.effects, 1); const p = play(60, {dots: () => 200, opts: {cuts: false}}); assert.equal(p.res, .65); assert.ok(p.steps.every(s => s[3] === 'res')); });
+test('why: this turn\'s code, the turn before\'s, the chip, or neither', () => { const w = (r, b) => why({frameMs: 60, jsMs: 4, drawMs: 1, swapMs: .01, ...r}, b, B); assert.equal(w({jsMs: 50}), 'cpu'); assert.equal(w({}, {jsMs: 50, drawMs: 2}), 'cpu'); assert.equal(w({fragmentMs: 40, vertexMs: 3, memoryMs: 20}, {jsMs: 50}), 'fragment'); assert.equal(w({swapMs: 14}, {jsMs: 5}), 'fragment'); assert.equal(w({swapMs: 14}, {jsMs: 60}), 'cpu', 'the wait after a stop is the stop\'s'); assert.equal(w({fragmentMs: 9, vertexMs: 3, memoryMs: 5, swapMs: 14}), 'other'); assert.equal(w({}), 'other'); });
+test('the size that held is the next start', () => { assert.deepEqual([startFrom(1), startFrom(.95), startFrom(.85), startFrom(.7), startFrom(.4), startFrom(undefined), startFrom(null)], [1, .9, .8, .7, .7, .7, .7]); assert.equal(play(200, {start: .7}).held, 1); const a = play(40, {dots: () => 48, counters: false}), mem = a.G.rests(); assert.ok(mem.length && mem[0][2] > 0, JSON.stringify(mem)); const b = play(70, {start: a.held, dots: () => 48, counters: false, opts: {rests: mem}}); assert.equal(b.res, a.held, 'what failed yesterday is not tried first thing today'); assert.deepEqual(play(5, {opts: {rests: [['effects1', 1, 1], 'x', ['res1', 99, 1]]}}).G.rests(), []); });
 
-test('GPU-bound (fragment counters): render scale comes down first, then effect caps; CPU cuts untouched', () => {
-  const rep = play(40, gpuHeavy);
-  assert.ok(rep.level >= 3, 'stepped down: ' + rep.level); assert.equal(rep.steps[0][3], 'res'); assert.equal(rep.steps[0][4], .95);
-  assert.ok(rep.values.res < 1 && rep.values.res >= .65); assert.equal(rep.values.animEvery, 1); assert.equal(rep.values.farUpdateEvery, 1);
-  assert.ok(rep.steps.every(s => s[1] === 'down'), 'never gave a step back while still GPU-bound');
-});
+/** a recorded drive through the keeper: each picture keeps its own code, stops and corners; only its dots (and half its memory) follow the size asked for now: dots x (size now / size then) squared */
+function drive(name, counters, level = 60000) { const rows = JSON.parse(gunzipSync(readFileSync(new URL('./tests/drives/' + name + '.json.gz', import.meta.url)))).rows; let t = 0, next = level, sum = 0, late = 0, moves = 0, was = null; const G = createFrameGovernor({budgetMs: B, now: () => t});
+  for (const [dt, js, draw, present, fr, ti, me, s0] of rows) { if (t >= next) { next += level; G.open(); } const s = G.res(), k = (s / s0) ** 2, then = Math.max(fr, ti, me), f = fr * k, m = me * (.5 + .5 * k), need = Math.max(f, ti, m), wasLate = dt > B * 1.25; let d, w = present;
+    if (need > B) { d = Math.max(Math.ceil(need / SLOT) * SLOT, wasLate && then <= B ? dt : 0); w = Math.max(6, need - B + 8); } else { d = wasLate && then <= B ? dt : B; if (then > B) w = .01; }
+    t += d; sum += s * d; late += d > B * 1.25; moves += was !== null && was !== s; was = s; G.frame({frameMs: d, jsMs: js, drawMs: draw, swapMs: w, ...(counters ? {fragmentMs: f, vertexMs: ti, memoryMs: m} : {})}, true); }
+  return {size: sum / t, late: late / rows.length, moves}; }
+// (what the two keepers of 0.3.13 did on the same rows: Sunny Rally .73 of the lines, 2.0 % late; Last Light .65, 2.4 %; Convoy's first pack .66, 95 %; its painted one .71, 4.7 %)
+test('Sunny Rally, ten minutes in levels of one: it was held at 504 lines by stops of its code; from the second level it is whole, and not one picture more is late', () => both((c, m) => { const r = drive('sunny-rally-ten', c); assert.ok(r.size > (c ? .96 : .93), m + JSON.stringify(r)); assert.ok(r.late <= .0205, JSON.stringify(r)); assert.ok(r.moves <= (c ? 4 : 9), JSON.stringify(r)); }));
+test('Convoy Command\'s first pack, whose dots took 36 to 45 ms: small at once, and it stays there', () => both((c, m) => { const r = drive('ironwake-part1-M0', c); assert.ok(r.size < .665, m + JSON.stringify(r)); assert.ok(r.moves <= 2, JSON.stringify(r)); }));
+test('Convoy Command after its cure settles in the middle; Last Light, whose scenes differ, does not sway', () => both((c, m) => { const r = drive('ironwake-paint-M3', c); close(r.size, .70, .04, m); assert.ok(r.late < .049, m + JSON.stringify(r)); /* (without counters a bigger size can only be tried, and a try is a whole level, one size at a time) */ assert.ok(r.moves <= 7, JSON.stringify(r)); const l = drive('last-light-ten', c); assert.ok(l.size >= .65, m + JSON.stringify(l)); assert.ok(l.late < .0285, JSON.stringify(l)); assert.ok(l.moves <= 20, JSON.stringify(l)); }));
 
-test('CPU-bound: animation rate, then far-object updates; never the render scale', () => {
-  const rep = play(40, cpuHeavy);
-  assert.equal(rep.steps[0][3], 'animEvery'); assert.equal(rep.values.res, 1); assert.ok(rep.values.farUpdateEvery > 1, JSON.stringify(rep.values));
-});
+test('never the clocks or the rate: only what is drawn comes out, and the module touches no file or pacer', () => { const r = play(40, {dots: () => 80}); assert.deepEqual(Object.keys(r.values).sort(), Object.keys(AXES).sort()); assert.ok(r.sizes.every(s => SIZES.includes(s[1]))); const src = readFileSync(new URL('./ultra_framegov.mjs', import.meta.url), 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n'); for (const bad of ['/sys/', 'writeFile', 'scaling_', 'max_freq', 'setCap', 'import {performance, ', 'node:']) assert.ok(!src.includes(bad), bad); });
+test('a board on a television: sizes counted in lines, each in the shape of the screen; the consoles keep theirs', () => { const px = (w, h) => sizesFor('rpi4', w, h).map(s => Math.floor(w * s) + 'x' + Math.floor(h * s)); assert.equal(sizesFor('r36ultra', 720, 720), SIZES); assert.equal(sizesFor('r36s', 640, 480), SIZES); assert.equal(sizesFor('other', 1920, 1080), SIZES);
+  assert.deepEqual(px(1280, 720), ['1280x720', '1120x630', '960x540', '848x477', '768x432', '640x360']); assert.deepEqual(px(1920, 1080), ['1920x1080', '1600x900', '1280x720', '1120x630', '960x540', '848x477', '768x432', '640x360']); assert.equal(sizesFor('rpi5', 1920, 1080).length, 8);
+  for (const [w, h] of [[1280, 720], [1920, 1080], [1024, 768], [1366, 768], [1920, 1200], [800, 480]]) for (const s of sizesFor('rpi4', w, h)) assert.ok(Math.abs(Math.floor(w * s) / Math.floor(h * s) / (w / h) - 1) < .004, w + 'x' + h + ' at ' + s); });
+test('a board starts at 360 lines, or what the game says for it, or what it learned, also on another television; never what was measured on an Ultra', () => { const a = sizesFor('rpi4', 1280, 720), b = sizesFor('rpi4', 1920, 1080), L = (s, h, ...o) => Math.floor(h * boardStart(s, h, ...o)); assert.deepEqual([L(a, 720), L(b, 1080), L(a, 720, null, 540), L(a, 720, {res: .6, h: 720}), L(b, 1080, {res: .6, h: 720}), L(a, 720, {res: .5, h: 1080}), L(a, 720, {res: 7})], [360, 360, 540, 432, 432, 540, 360]);
+  const Q = {tiers: {ultra: {fps: 60, p99: 9, res: 1}, r36s: {res: .9}}}; assert.deepEqual(boardTier(Q, 'rpi4'), {}); assert.deepEqual(boardTier({tiers: {rpi4: {lines: 540}}}, 'rpi4'), {lines: 540}); assert.deepEqual(boardTier(null, 'rpi4'), {}); assert.equal(boardOf({id: 'rpi4'}), 'rpi4'); for (const id of ['r36s', 'r36-ultra', '', undefined]) assert.equal(boardOf({id}), ''); assert.equal(boardOf(null), ''); });
+test('the keeper on a board: slow dots go down to 360 lines and no further, a game with room climbs', () => { const s = sizesFor('rpi4', 1280, 720), G = o => play(300, {start: s.at(-1), counters: false, ...o, opts: {sizes: s}}); assert.equal(Math.round(720 * play(120, {start: 1, dots: () => 100, counters: false, opts: {sizes: s}}).held), 360); assert.equal(G({dots: () => 10}).held, 1); });
+test('the other cuts: off on a PC, on on both consoles, --govern decides', () => { assert.equal(governOn('other'), false); assert.equal(governOn('offscreen'), false); assert.equal(governOn('r36s'), true); assert.equal(governOn('r36ultra'), true); assert.equal(governOn('rpi4'), true); assert.equal(governOn('rpi5'), true); assert.equal(governOn('rpi4', undefined, false), false); assert.equal(governOn('r36ultra', '0'), false); assert.equal(governOn('other', '1'), true); assert.equal(governOn('r36ultra', undefined, false), false, 'a PC run at 720x720 is not a console'); });
 
-test('without counters (normal play): over budget while our code fits is GPU-bound and gets the render-scale ladder', () => {
-  assert.equal(classify({frameMs: 45, jsMs: 5, drawMs: 2, swapMs: 1}, B).bound, 'fragment');
-  assert.equal(classify({frameMs: 45, jsMs: 36, drawMs: 2, swapMs: 1}, B).bound, 'cpu');
-  const rep = play(30, () => ({frameMs: 46, jsMs: 4, drawMs: 3, swapMs: 1}));
-  assert.equal(rep.steps[0][3], 'res'); assert.ok(rep.level >= 2);
-});
-
-test('a spike drops at once, inside the window', () => {
-  const rep = play(20, (r, i, g, t) => (t > 12000 && t < 12300 ? {...r, frameMs: 90, fragmentMs: 85, bound: 'fragment'} : r));
-  assert.equal(rep.steps.length, 1, JSON.stringify(rep.steps)); assert.equal(rep.steps[0][2], 'spike:fragment');
-  assert.ok(rep.steps[0][0] < 12.4, 'stepped within the spike: ' + rep.steps[0][0]);
-});
-
-test('recovers slowly: no step back before 10 s clean, then all the way back, one step at a time', () => {
-  const rep = play(200, (r, i, g, t) => (t < 30000 ? gpuHeavy(r) : r));
-  const firstUp = rep.steps.find(s => s[1] === 'up'), lastDown = [...rep.steps].reverse().find(s => s[1] === 'down');
-  assert.ok(firstUp, 'gave steps back'); assert.ok(firstUp[0] - lastDown[0] >= 10, 'first step back ' + (firstUp[0] - lastDown[0]) + ' s after the last cut');
-  assert.equal(rep.level, 0, 'back to full detail'); assert.equal(rep.values.res, 1);
-  const ups = rep.steps.filter(s => s[1] === 'up').map(s => s[0]); for (let i = 1; i < ups.length; i++) assert.ok(ups[i] - ups[i - 1] >= 9.9, 'steps back 10 s apart');
-});
-
-test('hysteresis: a load that comes and goes every 3 s does not flicker the picture', () => {
-  const rep = play(240, (r, i, g, t) => (Math.floor(t / 3000) % 2 ? gpuHeavy(r) : r));
-  const ups = rep.steps.filter(s => s[1] === 'up').length;
-  assert.ok(ups <= 1, 'gave back at most once in 4 min: ' + ups + ' ' + JSON.stringify(rep.steps.slice(0, 12)));
-});
-
-test('a step lost again within 30 s of coming back rests 2 min before it is given back again', () => {
-  // one rung only (floors): heavy 20 s, light until it comes back, heavy again at once, then light
-  let back = 0; const rep = play(400, (r, i, g, t) => { if (!back && g.level() === 0 && t > 20000) back = t; return t < 20000 || (back && t > back + 2000 && t < back + 15000) ? gpuHeavy(r) : r; }, {floors: {res: .95, effects: 0}});
-  const ups = rep.steps.filter(s => s[1] === 'up').map(s => s[0]);
-  assert.ok(ups.length >= 2, JSON.stringify(rep.steps)); assert.ok(ups[1] - ups[0] >= 120, 'rested: ' + (ups[1] - ups[0]));
-});
-
-test('tier floors are never crossed', () => {
-  const rep = play(60, gpuHeavy, {floors: {res: .8, effects: 1}}); assert.ok(rep.values.res >= .8); assert.ok(rep.values.effects <= 1);
-});
-
-test('a slow hand-off is logged, not cut', () => {
-  const rep = play(30, r => ({...r, frameMs: 50, jsMs: 3, drawMs: 1, swapMs: 30, fragmentMs: 4, vertexMs: 2, memoryMs: 2, handoffMs: 30, bound: 'handoff'}));
-  assert.equal(rep.level, 0); assert.ok(rep.handoffSlow > 0);
-});
-
-test('menus, loading and the first 8 s of play are not judged', () => {
-  let t = 0; const g = createFrameGovernor({budgetMs: B, now: () => t});
-  for (let i = 0; i < 600; i++) { t += 60; g.frame({frameMs: 60, jsMs: 2, swapMs: 0, drawMs: 1}, false); } assert.equal(g.level(), 0);
-  for (let i = 0; i < 120; i++) { t += 60; g.frame({frameMs: 60, jsMs: 2, swapMs: 0, drawMs: 1}, true); } assert.equal(g.level(), 0, 'first 7.2 s of play');
-});
-
-test('never the clocks or the rate: only content axes come out, and the module touches no file or pacer', () => {
-  const rep = play(40, gpuHeavy); assert.deepEqual(Object.keys(rep.values).sort(), Object.keys(AXES).sort());
-  const src = readFileSync(new URL('./ultra_framegov.mjs', import.meta.url), 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
-  for (const bad of ['/sys/', 'writeFile', 'scaling_', 'max_freq', 'setCap', 'import ']) assert.ok(!src.includes(bad), 'governor code has ' + bad);
-});
-
-test('off on PC, on on both consoles, --govern overrides', () => {
-  assert.equal(governOn('other'), false); assert.equal(governOn('offscreen'), false); assert.equal(governOn('r36s'), true); assert.equal(governOn('r36ultra'), true);
-  assert.equal(governOn('r36ultra', '0'), false); assert.equal(governOn('other', '1'), true);
-  assert.equal(governOn('r36ultra', undefined, false), false, 'a PC run at 720x720 is not a console');
-});
+test('timed from start to start: at 60, code that takes 2 ms in one picture and 8 in the next is not late, and a small wait at the hand-over is not the chip\'s fault', () => { const go = cured => { let t = 0; const G = createFrameGovernor({budgetMs: SLOT, start: 1, now: () => t}); for (let i = 0; i < 3600; i++) { t += SLOT; const long = i % 6 === 0; G.frame({frameMs: long ? 23 : 15.4, jsMs: long ? 8 : 2, drawMs: .4, swapMs: long ? 6 : .01}, true, cured ? {sinceStart: SLOT, follows: true} : {}); if (i % 900 === 899) G.open(); } return G.report(); };
+  assert.deepEqual(go(true).steps, []); assert.ok(go(false).steps.length > 1, 'timed from end to end it is cut again and again: the fault of 26 Dec'); });
+test('a result page that draws every third turn on purpose: nothing gets smaller, before or after it', () => { let t = 0; const G = createFrameGovernor({budgetMs: B, start: 1, now: () => t}); for (let i = 0; i < 9000; i++) { t += B; const end = i % 3000 > 2500; if (end && i % 3) continue; const gap = end ? 3 * B : B; G.frame({frameMs: gap, jsMs: 3, drawMs: 1, swapMs: end ? 9 : .01}, true, {sinceStart: gap, follows: !end}); } assert.deepEqual(G.report().steps, []); });
+test('from start to start a chip that is really behind is still found, with counters and without', () => both((counters, m) => { let t = 0; const G = createFrameGovernor({budgetMs: B, start: 1, now: () => t}); for (let i = 0; i < 4000; i++) { const f = 48 * G.res() ** 2, late = f > B, d = late ? 50 : B; t += d; G.frame({frameMs: d, jsMs: 5, drawMs: 1, swapMs: late ? 18 : .01, ...(counters ? {fragmentMs: f, vertexMs: 2, memoryMs: 5} : {})}, true, {sinceStart: d, follows: true}); if (i % 400 === 399) G.open(); } assert.equal(G.res(), .8, m + JSON.stringify(G.report().steps)); }));
+test('the runtime feeds it that way', () => { const s = readFileSync(new URL('./ultra-run.mjs', import.meta.url), 'utf8'); assert.match(s, /sinceStart: govAt \? r0 - govAt : null, follows: rafRuns === govRun \+ 1/); assert.match(s, /govAt = r0; govRun = rafRuns/); });
+test('ten minutes of a drive that is one single level: not one change in it, only the word that it is too slow', () => both((c, m) => { let told = 0; const rows = JSON.parse(gunzipSync(readFileSync(new URL('./tests/drives/ironwake-part1-M0.json.gz', import.meta.url)))).rows; let t = 0; const G = createFrameGovernor({budgetMs: B, start: 1, now: () => t, onSlow: () => { told++; }}); G.changed(); let moved = 0;
+  for (const [dt, js, draw, present, fr, ti, me] of rows) { t += dt; G.frame({frameMs: dt, jsMs: js, drawMs: draw, swapMs: present, ...(c ? {fragmentMs: fr, vertexMs: ti, memoryMs: me} : {})}, true); moved += G.changed() ? 1 : 0; } assert.equal(moved, 0, m); assert.equal(told, 1); assert.equal(G.res(), 1); assert.equal(G.open(), true); assert.ok(G.res() < 1); }));
+test('the runtime chooses at the menu\'s word and nowhere else, and learns from the last level when the game is left', () => { const s = readFileSync(new URL('./ultra-run.mjs', import.meta.url), 'utf8'), at = [...s.matchAll(/GOV\.open\(\)/g)].length; assert.equal(at, 2); assert.match(s, /addL\('ultra-level-opens', \(\) => \{ if \(GOV\.open\(\)\)/); assert.equal([...s.matchAll(/ultraGovern\(/g)].length, 1); assert.match(s, /out\.governor = GOV\.report\(\); GOV\.open\(\);/); });

@@ -5,8 +5,8 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 const ROOT = process.argv[2] || '.', files = execFileSync('git', ['-C', ROOT, 'ls-files', '-co', '--exclude-standard', '-z'], {maxBuffer: 1e8}).toString().split('\0').filter(Boolean), have = new Set(files), base = new Set(files.map(f => path.posix.basename(f)));
 const dirs = new Set(files.flatMap(f => f.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))));
-// made during a build or part of Rockchip's rkbin, or run only when present
-const MADE = /(^|\/)(ultra_native\.node|rk915\.ko|rk915_(fw|patch)\.bin|ultra-splash|r36-landing|r36-memguard|private-gate\.json)$|^(dist|work)\/|^build\/ddr5?\.txt$|^tools\/(ddrbin_tool\.py|visual_check\.mjs|i18n_check\.mjs)$/;
+// made during a build or part of Rockchip's rkbin, or run only when present; made-up names inside a test, and a stand-in for a version's name
+const MADE = /(^|\/)(ultra_native\.node|rk915\.ko|rk915_(fw|patch)\.bin|ultra-splash|r36-landing|r36-memguard|r36-bt-pair|private-gate\.json)$|^(dist|work)\/|^build\/ddr5?\.txt$|^ultra-run\/(a\.mjs|a\.test\.mjs|net\/x\.sh)$|^docs\/release-notes\/VERSION\.json$|^tools\/(ddrbin_tool\.py|visual_check\.mjs|i18n_check\.mjs)$/;
 let bad = 0, seen = 0; const miss = (f, i, r) => { bad++; console.log(`${f}:${i + 1}: names ${r}, which is not here`); };
 for (const f of files) { const sh = /\.(sh|py)$/.test(f) && /^(build|devices|tools|ultra-run\/(pack|native|tools|kit\/shell))\//.test(f) || f === 'Makefile' || f.startsWith('.github/workflows/'), md = f.endsWith('.md') && !/(^|\/)(CHANGELOG|THIRD)/.test(f); if (!sh && !md) continue;
   readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((l, i) => {

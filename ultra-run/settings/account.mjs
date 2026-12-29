@@ -3,22 +3,21 @@
 // 16 Dec 2026.
 // SETTINGS > ACCOUNT: the account this console is signed in to, how its library is doing, and Sync now. A game the account removed
 // stays on the console until the player says yes here (pressed twice).
+import {setInterval, clearInterval} from '../ultra_realtime.mjs';
 import {t} from '../lang/index.mjs';
 import * as LIB from '../library_sync.mjs';
 import path from 'node:path';
 import {makePeople} from '../ultra_people.mjs';
-import {isKid} from './profiles.mjs';
 
 const ago = ms => { const m = Math.round((Date.now() - ms) / 6e4); return m < 2 ? t('acct.ago.now') : m < 60 ? t('acct.ago.min', {n: m}) : t('acct.ago.h', {n: Math.round(m / 60)}); };
 const hostOf = u => { try { return new URL(u).host; } catch { return u || ''; } };
 
 // SETTINGS > PEOPLE (system-design Settings, 5.10, 9.4): the people this console has played with, Remove on each; nothing is
-// added here (people are made by playing). On a kid profile the child is told a parent can see the list.
+// added here (people are made by playing).
 function peopleSection(k) {
   const st = path.join(k.HERE, 'state'), P = () => makePeople({state: st, device: () => ''});
   const page = () => ({title: t('people.title'), rows: () => { const L = P().played();
-    return [...(isKid(st) ? [k.info(t('people.parent'), '')] : []),
-      ...(L.length ? L.map(p => k.action(t('people.remove', {name: p.name}), () => { P().forget(p.device); k.toast(t('people.removed')); k.draw(); })) : [k.info(t('people.none'), '')])]; }});
+    return [...(L.length ? L.map(p => k.action(t('people.remove', {name: p.name}), () => { P().forget(p.device); k.toast(t('people.removed')); k.draw(); })) : [k.info(t('people.none'), '')])]; }});
   return {id: 'people', under: 'main', page, row: () => k.sub(t('people.title'), page, () => String(P().played().length))}; }
 
 export function sections(k) { return [section(k), peopleSection(k)]; }

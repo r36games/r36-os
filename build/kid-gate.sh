@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checked-against: build/image-gate.sh (reads the files, starts nothing), build/test-kid-start.sh (the cases). 19 Dec 2026.
-# THE CHILD BLOCK, PROVEN ON A FINISHED CARD IMAGE: the launcher, the kid-mode rule and every game's own ultra-game.json are read out of the image, and every game is asked for as a child
-# and as a parent. The image is only read.   NODE=<node 22> bash build/kid-gate.sh IMAGE
+# KIDS ONLY HIDES, PROVEN ON A FINISHED CARD IMAGE: the launcher, the one rating rule and every game's own ultra-game.json are read out of the image; which games the menu shows with Kids on, and that every game still starts,
+# Kids on or off. The menu itself, page by page, is doors-gate.sh. The image is only read.   NODE=<node 22> bash build/kid-gate.sh IMAGE
 set -euo pipefail; I=$1; H=$(cd "$(dirname "$0")" && pwd); W=$(mktemp -d "${TMPDIR:-/tmp}/kid-gate.XXXXXX"); P=$(command -v sfdisk || echo /usr/sbin/sfdisk); D=$(command -v debugfs || echo /usr/sbin/debugfs)
 read -r S N < <("$P" -d "$I" | awk -F'[=,]' '/2 :/{gsub(/ /,"");print $2, $4}'); dd if="$I" of=$W/p2 bs=1M iflag=skip_bytes,count_bytes skip=$((S*512)) count=$((N*512)) conv=sparse status=none
 mkdir -p $W/rt $W/games; for d in settings kit lang; do "$D" -R "rdump /opt/r36/$d $W/rt" $W/p2 2>/dev/null; done; "$D" -R "rdump /opt/r36/pack $W" $W/p2 2>/dev/null

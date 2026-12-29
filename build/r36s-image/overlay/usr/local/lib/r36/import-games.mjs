@@ -5,10 +5,13 @@
 // index.html. Copied into the player's games folder (ext4), so the drive can be unplugged or pulled at any moment. Taken off the
 // drive: the tile goes, the saves stay. A file that cannot be used is named, with the reason, in "GAMES WITH PROBLEMS.txt".
 import {readdirSync, statSync, existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, renameSync, cpSync, copyFileSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import {execFile, execFileSync} from 'node:child_process';
 import path from 'node:path';
 const FROM = process.env.R36_DRIVE || '/games', SITE = process.env.R36_SITE || '/opt/r36/games', MARK = '.from-my-drive.json', MAX = 600e6;
 const NOTE = 'GAMES WITH PROBLEMS.txt', skip = n => /^[.~]|^(system volume information|\$recycle\.bin|lost\+found|found\.\d+|library|movies|music|photos|screenshots|saves)$/i.test(n);
+// (29 Dec 2026) while a game is unpacked the menu's restart card stays away: the note link.mjs writes for a file from a computer. It counts for a minute, so it is written again and again
+const NOTED = process.env.ULTRA_DOWNLOAD_MARK || '/run/r36-downloading', note = () => { try { writeFileSync(NOTED, String(Date.now())); } catch {} };
+const unzip = (src, to) => new Promise((ok, no) => { note(); const t = setInterval(note, 5000); execFile('unzip', ['-qq', '-o', src, '-d', to], {maxBuffer: 32 << 20}, e => { clearInterval(t); note(); e ? no(e) : ok(); }); });
 const slug = n => 'my-' + (n.toLowerCase().replace(/\.(html?|zip)$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'game');
 const title = n => n.replace(/\.(html?|zip)$/i, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || 'My game';
 const inner = n => /^[.~]/.test(n);   // (24 Dec 2026) inside a game only hidden files stay out: a game's own music, photos or library folder was left out in silence, as if it were the drive's
@@ -46,7 +49,12 @@ const {fits, isSystem} = await import(path.join(process.env.R36_RUNTIME || '/opt
 const inZip = f => { try { const l = execFileSync('unzip', ['-Z1', f], {maxBuffer: 16 << 20}).toString().split('\n').filter(x => /(^|\/)ultra-game\.json$/.test(x) && !/[*?[\]\\]/.test(x)).sort((a, b) => a.split('/').length - b.split('/').length)[0]; return l ? JSON.parse(execFileSync('unzip', ['-p', f, l], {maxBuffer: 1 << 20}).toString()) : null; } catch { return null; } };
 const newer = (a, b) => { const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0; } return false; };
 // (19 Dec) THE ROOM KEPT FOR UPDATES: the runtime's one rule (ultra_room.mjs), the same the Store client asks; a runtime without it has no rule
-const {roomFor} = await import(path.join(process.env.R36_RUNTIME || '/opt/r36', 'ultra_room.mjs')).catch(() => ({roomFor: () => ({ok: true})}));
+const RT = process.env.R36_RUNTIME || '/opt/r36', {roomFor, places = files => ({bigBytes: 0, sysBytes: Object.values(files).reduce((n, f) => n + f.size, 0)}), driveRoom = () => ({ok: true})} = await import(path.join(RT, 'ultra_room.mjs')).catch(() => ({roomFor: () => ({ok: true})}));
+// (25 Dec 2026) a game's big pictures, sounds and models go straight to the games drive, named by their sum; code and small files stay here (ultra_bigfiles.mjs). A runtime without it, a locked drive or a system on trial: all of it here, as before
+const BIG = await import(path.join(RT, 'ultra_bigfiles.mjs')).catch(() => null), ON = !!(BIG && BIG.bringIn && BIG.bigReady());
+/** {rel: {size}} of a zip or a folder, before anything is unpacked */
+const filesOf = (src, zip) => { const o = {}; if (zip) { for (const l of execFileSync('unzip', ['-l', src], {maxBuffer: 32 << 20}).toString().split('\n')) { const m = /^\s*(\d+)\s+\S+\s+\S+\s{2,}(.+)$/.exec(l); if (m && !m[2].endsWith('/')) o[m[2]] = {size: +m[1]}; } return o; } const w = p => { for (const e of readdirSync(p, {withFileTypes: true})) { if (inner(e.name)) continue; const f = path.join(p, e.name); if (e.isDirectory()) w(f); else if (e.isFile()) o[path.relative(src, f)] = {size: statSync(f).size}; } }; w(src); return o; };
+const TESTS = rj(path.join(SITE, '.tests.json')) || {};   // (28 Dec 2026) {file name: true}: sent with ?test=1 (link.mjs)
 const bad = [], want = new Set(); let made = 0, gone = 0;
 let names = null; try { names = readdirSync(FROM).filter(n => !skip(n)); } catch (e) { console.log('no games drive:', e.message); process.exit(0); }
 if (!existsSync(path.join(FROM, '.r36games')) && !/ \/games vfat /.test((() => { try { return readFileSync('/proc/mounts', 'utf8'); } catch { return ''; } })())) { console.log('the games drive is not mounted: nothing changed'); process.exit(0); }   // (never take tiles away because a mount failed)
@@ -67,25 +75,25 @@ for (const n of names) { const src = path.join(FROM, n), dir = statSync(src).isD
     const need = c0b ? fits({...c0b, id: c0b.id || b || w || n.replace(/\.zip$/i, '')}) : {ok: true}; if (!need.ok) throw new Error('this version needs more memory than this console has (' + need.need + ' MB, ' + need.there + ' MB there)');
     if (b && newer((rj(path.join(existsSync(st) ? st : live, 'ultra-game.json')) || {}).version, c0.version)) {
       if (old && existsSync(st)) { clear(live); renameSync(st, live); } console.log('kept', id, 'built in: newer than', n); continue; }
-    if (old && old.sig === sig) continue;
+    if (old && old.sig === sig) { if (!!old.test !== !!TESTS[n]) { const {test, ...m} = old; writeFileSync(path.join(live, MARK), JSON.stringify(TESTS[n] ? {...m, test: true} : m)); } continue; }
     // (24 Dec 2026) the Store brought a newer version into this folder since: an older file on the drive never takes it back
     if (old && c0b && existsSync(path.join(live, '.ultra-store.json')) && newer((rj(path.join(live, 'ultra-game.json')) || {}).version, c0b.version)) { writeFileSync(path.join(live, MARK), JSON.stringify({...old, sig, from: n})); console.log('kept', id, 'from the Store: newer than', n); continue; }
     if (existsSync(live) && !old && !b) throw new Error('a game with this name is already on the console');
-    const un = dir || !/\.zip$/i.test(n) ? 0 : +((execFileSync('unzip', ['-Zt', src]).toString().match(/(\d+) bytes uncompressed/) || [])[1] || 0), put = un || bytes;   // (a zip is unpacked beside its copy first, so it needs twice its size for a moment)
-    const room = roomFor(SITE, put - (old ? size(live)[0] : 0), {temp: un ? un * 2 : bytes}); if (!room.ok) throw new Error('no room on the console: it needs ' + Math.ceil(room.need / 1e6) + ' MB more. Delete a game you are done with, then start the console again');
+    const zip = !dir && /\.zip$/i.test(n), P = places(dir || zip ? filesOf(src, zip) : {[n]: {size: bytes}}, {on: ON}), un = !zip ? 0 : +((execFileSync('unzip', ['-Zt', src]).toString().match(/(\d+) bytes uncompressed/) || [])[1] || 0), put = un || bytes;   // (a zip is unpacked beside its copy first, so it needs twice its size for a moment)
+    const room = roomFor(SITE, (P.bigBytes ? P.sysBytes : put) - (old ? size(live)[0] : 0), {temp: BIG && BIG.bringIn ? un || P.sysBytes : un ? un * 2 : bytes}), dr = driveRoom(P.bigBytes, {dir: FROM}); if (!dr.ok) throw new Error('no room on the games drive: it needs ' + Math.ceil(dr.need / 1e6) + ' MB more. Delete a film or a game you are done with'); if (!room.ok) throw new Error('no room on the console: it needs ' + Math.ceil(room.need / 1e6) + ' MB more. Delete a game you are done with, then start the console again');
     if (b && existsSync(live) && !old) { clear(st); renameSync(live, st); }
-    clear(tmp); clear(raw); mkdirSync(tmp, {recursive: true}); const take = h => cpSync(h, tmp, {recursive: true, filter: p => p === h || !inner(path.basename(p))});
-    if (dir) take(home(src));
+    note(); clear(tmp); clear(raw); mkdirSync(tmp, {recursive: true}); const take = async (h, move) => { if (BIG && BIG.bringIn) await BIG.bringIn(h, tmp, {on: ON, move, skip: inner}); else cpSync(h, tmp, {recursive: true, filter: p => p === h || !inner(path.basename(p))}); };
+    if (dir) await take(home(src));
     else if (/\.zip$/i.test(n)) { mkdirSync(raw); const list = execFileSync('unzip', ['-Zt', src]).toString().match(/(\d+) bytes uncompressed/); if (list && +list[1] > MAX) throw new Error('bigger than 600 MB unpacked');
-      execFileSync('unzip', ['-qq', '-o', src, '-d', raw], {stdio: 'ignore'}); const h = home(raw); if (!h) throw new Error('no index.html in this zip'); take(h); }
+      await unzip(src, raw); const h = home(raw); if (!h) throw new Error('no index.html in this zip'); await take(h, true); }
     else copyFileSync(src, path.join(tmp, 'index.html'));
     const c = rj(path.join(tmp, 'ultra-game.json')) || {}; c.name = c.name || title(n); c.tagline = c.tagline || 'Added from your computer'; c.order = c.order ?? 5; for (const k of ['home', 'settingsApp', 'menu', 'needsWifi', 'storeApp']) delete c[k];
     if (!existsSync(path.join(tmp, 'ultra-game.json'))) adapt(tmp, c);   /* (a game that carries its settings file was made for the player: left as it is) */
-    writeFileSync(path.join(tmp, 'ultra-game.json'), JSON.stringify(c, null, 1)); writeFileSync(path.join(tmp, MARK), JSON.stringify({sig, from: n, over: !!b, ...(w ? {own: true} : {})}));
+    writeFileSync(path.join(tmp, 'ultra-game.json'), JSON.stringify(c, null, 1)); writeFileSync(path.join(tmp, MARK), JSON.stringify({sig, from: n, over: !!b, ...(w ? {own: true} : {}), ...(TESTS[n] ? {test: true} : {})}));
     const prev = path.join(SITE, '.old-' + id); clear(prev); if (existsSync(live)) renameSync(live, prev); renameSync(tmp, live); clear(prev); made++; console.log('added', id, 'from', n);
   } catch (e) { const why = /^Command failed/.test(e.message || '') ? 'this zip is damaged' : String(e.message || e).split('\n')[0]; bad.push(n + ': ' + why); console.log('problem', n, why); } finally { clear(tmp); clear(raw); } }
 clear(path.join(SITE, '.removed'));   // (games taken off from a computer were kept here, on the drive games and updates share; their own files wait in the games drive's .removed)
-for (const id of readdirSync(SITE)) { const m = /^\./.test(id) || want.has(id) ? null : rj(path.join(SITE, id, MARK)); if (!m || !(/^my-/.test(id) || m.over || m.own)) continue;
+for (const id of readdirSync(SITE)) { const m = /^\./.test(id) || want.has(id) ? null : rj(path.join(SITE, id, MARK)); if (!m || m.stays || !(/^my-/.test(id) || m.over || m.own)) continue;   // (stays: the console took the zip away itself, once the game was here and played: ultra_store_client.mjs zipGone)
   clear(path.join(SITE, id)); const st = path.join(SITE, '.builtin-' + id); if (existsSync(st)) renameSync(st, path.join(SITE, id)); gone++; console.log('taken off', id); }
 try { mkdirSync(path.join(FROM, '.r36'), {recursive: true}); const f = path.join(FROM, '.r36', 'problems.json'), t = JSON.stringify(bad); let was = ''; try { was = readFileSync(f, 'utf8'); } catch {} if (t !== was) writeFileSync(f, t); } catch {}   // (the desktop app shows them beside the game)
 try { const f = path.join(FROM, NOTE); if (bad.length) writeFileSync(f, 'These could not be added to your R36:\r\n\r\n' + bad.join('\r\n') + '\r\n'); else if (existsSync(f)) rmSync(f); } catch {}

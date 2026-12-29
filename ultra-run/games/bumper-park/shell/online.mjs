@@ -121,7 +121,7 @@ export function createOnline(sh, o) {
       x.font = sh.font(18, 400); x.fillStyle = sh.T.dim; x.textAlign = 'center'; x.fillText(t('orNumber') + ' ' + codeToNumber(mine), W / 2, y); return y + sh.px(18) * 1.6; },
       sub: mine ? '' : (st.msg || t('offline')),
       items: [{icon: 'join', label: t('theirCode'), act: () => picker(t('theirCode'), async code => {
-          let w = 'friendAdded'; try { const r = await api('POST', '/api/invites/redeem', {code}); if (r.waiting) w = 'askGrownUp'; } catch (e) { w = 'badCode'; }
+          let w = 'friendAdded'; try { const r = await api('POST', '/api/invites/redeem', {code}); if (r.waiting) w = 'asked'; } catch (e) { w = 'badCode'; }
           sh.open({kind: 'tiles', title: t(w), items: [{icon: 'go', label: t('done'), act: () => { sh.back(); sh.back(); }}]}); })},
         ...(mine ? [{icon: 'share', label: t('share'), act: () => share(mine)}] : []), {icon: 'back', label: t('back'), act: () => sh.back()}]};
     sh.open(m); }

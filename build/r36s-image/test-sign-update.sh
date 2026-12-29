@@ -3,8 +3,9 @@
 # A system update holds the system's own folders and no game. A made-up runtime and a throwaway key in a folder of its own (HOME is set there, so the real key is never looked at).
 #   bash build/r36s-image/test-sign-update.sh        needs openssl 3, zstd. Leaves its small folder behind and says where.
 set -euo pipefail
-R=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d); export HOME=$T/me; mkdir -p "$HOME/r36os-build/keys"; openssl genpkey -algorithm ed25519 -out "$HOME/r36os-build/keys/test.pem" 2>/dev/null; G=$T/rto/opt/r36/games; SF=$R/build/r36s-image/overlay/usr/local/lib/r36/system-folders
+R=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d); export HOME=$T/me NEEDS_GATE=off; mkdir -p "$HOME/r36os-build/keys"; openssl genpkey -algorithm ed25519 -out "$HOME/r36os-build/keys/test.pem" 2>/dev/null; G=$T/rto/opt/r36/games; SF=$R/build/r36s-image/overlay/usr/local/lib/r36/system-folders
 for d in $(grep -v '^#' "$SF") heave blackline .hidden-game my-own; do mkdir -p "$G/$d"; echo x > "$G/$d/index.html"; done; echo rt > "$T/rto/opt/r36/runtime.txt"
+export NOTES=$T/notes; mkdir -p "$NOTES"; note() { python3 -c 'import json,sys; v,about,l,k=sys.argv[1:]; json.dump({"version":about,"en":[l]*int(k),"es":["Línea ñ"]},open(sys.argv[1]+".json","w",encoding="utf-8"))' "$NOTES/$1" "$2" "$3" "$4"; }; note 9.9.9 9.9.9 "Plain words." 1; note 9.9.8 9.9.8 "Other words." 1; note 9.9.7 9.9.7 "Seven." 1
 n=0; ok() { n=$((n + 1)); if eval "$2"; then echo "ok $1"; else echo "NOT OK $1"; exit 1; fi; }
 for DEV in r36s r36-ultra; do [ -f "$R/devices/$DEV/device.json" ] || continue; O=$T/out-$DEV
   if RTO=$T/rto KEY=$T/me/r36os-build/keys/test.pem bash "$R/build/sign-update.sh" 9.9.8 $DEV "$T/none-$DEV" > "$T/none.log" 2>&1; then echo "NOT OK a runtime without a commit was signed"; exit 1; fi; ok "$DEV: a runtime whose commit is not known is not signed" 'grep -q RTO_COMMIT "$T/none.log" && [ ! -e "$T/none-$DEV" ]'
@@ -31,4 +32,11 @@ for DEV in r36s r36-ultra; do [ -f "$R/devices/$DEV/device.json" ] || continue; 
   if [ -n "$P" ]; then mkdir -p "$H/art" "$H/pack"; echo x > "$H/art/$P-hero.jpg"; ok "$DEV: a picture of a private title in the menu: no update is made" 'plant art && grep -q "private title" "$T/art.log"'; rm "$H/art/$P-hero.jpg"
   echo x > "$H/pack/$P.t.jpg"; ok "$DEV: the same in the menu's pack: no update is made" 'plant pack'; rm "$H/pack/$P.t.jpg"; else echo "skip $DEV: a planted title (build/private-titles.txt is empty)"; fi
   echo madeupname > "$T/words"; export PRIVATE_EXTRA=$T/words; echo "// asked for by Madeupname" > "$T/rto/opt/r36/comment.mjs"; ok "$DEV: a private word in a comment: no update is made, the file is named, the word is not said" 'plant word && grep -q "comment.mjs:1" "$T/word.log" && ! grep -qi "asked for by" "$T/word.log"'; rm "$T/rto/opt/r36/comment.mjs"
+  # (25 Dec 2026) what's new: in the signed manifest, and always this version's own
+  ok "$DEV: what's new is in the manifest, in both languages" 'python3 -c "import json,sys; j=json.load(open(sys.argv[1],encoding=\"utf-8\")); assert j[\"notes\"]=={\"en\":[\"Plain words.\"],\"es\":[\"Línea ñ\"]} and \"important\" not in j" "$O/manifest.json"'
+  mk() { r=0; RTO=$T/rto RTO_COMMIT=0123abcd KEY=$T/no-key.pem UNSIGNED=1 bash "$R/build/sign-update.sh" "$1" $DEV "$T/n-$DEV-$1" > "$T/n.log" 2>&1 || r=$?; }
+  mk 9.9.3; ok "$DEV: no notes: nothing is made" '[ $r != 0 ] && grep -q "there is no" "$T/n.log" && [ ! -e "$T/n-$DEV-9.9.3" ]'
+  note 9.9.6 9.9.5 "Six." 1; mk 9.9.6; ok "$DEV: notes about another version: nothing is made" '[ $r != 0 ] && grep -q "is about 9.9.5" "$T/n.log"'
+  note 9.9.4 9.9.4 "Plain words." 1; mk 9.9.4; ok "$DEV: another version's text: nothing is made" '[ $r != 0 ] && grep -q "the same text as 9.9.9.json" "$T/n.log"'; note 9.9.4 9.9.4 "Four." 2; mk 9.9.4; ok "$DEV: a line without its Spanish: nothing is made" '[ $r != 0 ] && grep -q "2 lines in English, 1 in Spanish" "$T/n.log"'
+  mk 9.9.9-TEST1; ok "$DEV: a test version takes the notes of its version" '[ $r = 0 ] && grep -q "Plain words" "$T/n-$DEV-9.9.9-TEST1/manifest.json"'
 done; [ $n -ge 5 ] || { echo "NOT RUN: no device found"; exit 1; }; echo "SIGN UPDATE TEST PASSED ($n checks), folder $T"

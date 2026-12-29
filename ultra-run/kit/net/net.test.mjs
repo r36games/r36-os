@@ -139,3 +139,5 @@ test('session: a first connection that gets no answer is tried again; what the r
   const t0 = Date.now(); await assert.rejects(openSession({url, game: 'test', ver: '0', op: 'join', code: a.code, name: 'B', WebSocket: Never, tryMs: 800}), /closed/); assert.ok(Date.now() - t0 < 3000);
   done();
 });
+test('a silent line is given up in its time, in a browser as on a console: nobody is asked anything before it', async () => {
+  const {a, url, done} = await pair({lag: 0, jitter: 0, loss: 0, players: 1}), {openSession} = await import('./index.mjs'); class Silent { close() {} } const t0 = Date.now(); await assert.rejects(openSession({url, game: 'test', ver: '0', op: 'join', code: a.code, name: 'B', WebSocket: Silent, tryMs: 800}), /closed/); assert.ok(Date.now() - t0 < 3000); done(); });

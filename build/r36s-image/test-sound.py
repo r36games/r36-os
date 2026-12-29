@@ -114,7 +114,14 @@ mx, vl, _ = start('', 0); ok(len(mx) >= 1 and len(vl) == 1, 'no word from the so
 K6 = os.path.join(HERE, 'kernel-patches/linux/0006-rk817-sound-wakes-quiet.patch'); t = open(K6).read() if os.path.exists(K6) else ''; ok(t.count('+\t{ RK817_CODEC_DDAC_VOLL, MASK_ALL, 0x60 }') == 2 and t.count('+\t{ RK817_CODEC_DDAC_VOLR, MASK_ALL, 0x60 }') == 2, 'kernel patch 0006: before any of our programs run, the chip wakes at -36 dB on both sides')
 src = open(os.path.join(L, 'r36-keys.py')).read()
 ok(re.search(r"hp_route\(False, start=True\); vol\(cfg\['volume'\], False\)", src) is not None, 'main(): the route first, at level 0, then the player\'s own level')
-ok("if t == 5 and c == 2: hp_route(bool(v))" in src, 'A5: a headphone switch event (EV_SW, SW_HEADPHONE_INSERT) moves the route at once')
+ok("if t == 5 and c == 2: sock.event(bool(v), time.time())" in src and "sock.tick(now)" in src and "or sock.want is not None else 1)" in src, 'A5: a headphone switch event (EV_SW, SW_HEADPHONE_INSERT) moves the route, a quarter of a second after it last changed')
+# ---- 25 Dec 2026: a loose socket: the speaker is not switched on and off with it, and the changes are counted
+m = keys(ULTRA); m._restore(); did = []; wrote = {}; m.hp_route = did.append; m.write = lambda p, t: wrote.__setitem__(p, t); m.rtext = lambda p: 'this start: 7 changes, 2 taken\nthe start before: none\n' if p == m.HPLOG else ''
+s = m.Socket(); s.inside = False; t = 100.
+for i in range(20): s.event(i % 2 == 0, t); s.tick(t); t += .05
+s.tick(t + 1); ok(did == [] and s.seen == 20, 'twenty flickers in a second that end where they began: the speaker is left alone (%s)' % did)
+s.event(True, 200.); s.tick(200.1); ok(did == [], 'put in: not before a quarter of a second'); s.tick(200.26); ok(did == [True], 'then once'); s.tick(200.9); s.event(False, 201.); s.tick(201.3); ok(did == [True, False], 'and out again')
+ok(wrote == {}, 'nothing written to the card meanwhile'); s.tick(212.); ok(wrote == {m.HPLOG: 'this start: 22 changes, 2 taken\nthe start before: 7 changes, 2 taken\n'}, 'ten seconds later the counts are kept, with the start before: %s' % wrote); wrote.clear(); s.tick(300.); ok(wrote == {}, 'and written once')
 ok("fcntl.ioctl(f, 0x8008451b, bytes(8)))[0] & 4" in src and "if k == 'headphone'" in src, 'A5: headphones already in at start are read (EVIOCGSW, bit SW_HEADPHONE_INSERT) before the menu plays')
 # hardware.py hands r36-keys the route: speaker and headphones keys in /run/r36-board.json
 H = open(os.path.join(L, 'hardware.py')).read()

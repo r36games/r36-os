@@ -1,0 +1,13 @@
+[Unit]
+Description=R36 Games: a pad that pairs by its cable is stored (only while it is on the cable)
+After=bluetooth.service
+Requires=bluetooth.service
+PartOf=bluetooth.service
+
+[Service]
+ExecStart=/usr/local/lib/r36/r36-bt-pair
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=bluetooth.service

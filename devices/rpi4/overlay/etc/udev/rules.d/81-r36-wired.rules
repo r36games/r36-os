@@ -1,0 +1,2 @@
+# a network socket on the board (Raspberry Pi): its address by cable (r36-wired@.service)
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="eth*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="r36-wired@%k.service"

@@ -22,4 +22,13 @@ mkdir -p $T/boot $T/state $T/run $T/etcr; rm -f $T/root/etc/timezone; ln -sfn /u
 echo '{"version": 1, "name": "Test Ultra", "timezone": "Australia/Sydney", "utc_time": "2026-12-17T10:00:00Z"}' > $T/boot/r36-setup.json
 o=$(env $E R36_BOOT=$T/boot R36_STATE=$T/state R36_RUN=$T/run R36_ETC=$T/etcr R36_SETUP_MARK=$T/state/mark.json python3 -B $L/setup-import.py)
 ok "setup-import applies the time from the card: $(echo "$o" | tr '\n' ' ')" '[ "$(readlink $T/root/etc/localtime)" = /usr/share/zoneinfo/Australia/Sydney ] && grep -qx -- "-u -s @1797501600" $T/date.txt && grep -q "\"time\"" $T/boot/r36-setup.done'
+# (28 Dec 2026) the zone that got lost: the start's own lines (setup.sh) take the last chosen one back; a console that has one and no copy keeps a copy; somebody who chose UTC stays on it
+ok "a copy is kept with the console's own notes" '[ "$(cat $T/root/var/lib/r36/zone)" = Australia/Sydney ]'
+sed -n '/^# THE TIME ZONE/,/^elif/p' $L/setup.sh > $T/zone.sh; start() { R36_ROOT=$T/root bash $T/zone.sh; }; at() { readlink $T/root/etc/localtime; }
+ok "the lines are found" '[ "$(wc -l < $T/zone.sh)" -ge 4 ]'
+ln -sfn /usr/share/zoneinfo/Etc/UTC $T/root/etc/localtime; start; ok "lost, on UTC: back" '[ "$(at)" = /usr/share/zoneinfo/Australia/Sydney ] && [ "$(cat $T/root/etc/timezone)" = Australia/Sydney ]'
+rm -f $T/root/etc/localtime; start; ok "lost, no file at all: back" '[ "$(at)" = /usr/share/zoneinfo/Australia/Sydney ]'
+rm -f $T/root/var/lib/r36/zone; start; ok "a zone and no copy yet: kept" '[ "$(cat $T/root/var/lib/r36/zone)" = Australia/Sydney ]'
+run --timezone Etc/UTC > /dev/null; start; ok "UTC chosen by a person stays" '[ "$(at)" = /usr/share/zoneinfo/Etc/UTC ]'
+rm -f $T/root/var/lib/r36/zone; start; ok "never chosen: stays, for the first start to ask" '[ "$(at)" = /usr/share/zoneinfo/Etc/UTC ] && [ ! -e $T/root/var/lib/r36/zone ]'
 [ $bad = 0 ] && echo "timeset: all passed" || { echo "timeset: FAILED"; exit 1; }

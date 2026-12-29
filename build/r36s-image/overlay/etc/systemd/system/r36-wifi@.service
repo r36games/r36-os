@@ -1,7 +1,7 @@
 [Unit]
 Description=R36 Games: Wi-Fi on %i (the built-in radio or a USB dongle); networks are joined from Settings, Wi-Fi with the pad
 BindsTo=sys-subsystem-net-devices-%i.device
-After=sys-subsystem-net-devices-%i.device
+After=sys-subsystem-net-devices-%i.device r36-bring.service
 # (16 Dec 2026, test7 on the R36 Ultra: the RK915 firmware never came up, wlan0 stayed DOWN, wpa_supplicant failed and the unit
 # restarted 600 times, each restart a 3 s firmware reset in the driver during games. A radio that cannot come up now costs nothing:
 # the restarts back off from 5 s to 5 min, and after 12 failed starts in an hour it stops until the next start of the console;

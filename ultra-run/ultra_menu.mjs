@@ -8,6 +8,8 @@
 // class), and {"sel": "#volume", "label": "VOLUME", "range": true} moves the game's own slider a step at a time.
 // The first screen whose "when" element is showing is drawn; an item's words are the button's own text unless given.
 // A new game should draw its menus itself on a layer canvas instead (one code path in a browser and here).
+import {ownLayer} from './ultra_over.mjs';
+import {setTimeout, clearTimeout, setInterval} from './ultra_realtime.mjs';
 import {textScale as TS} from './ultra_settings.mjs';   // (Settings > Display > Text size)
 import {t} from './lang/index.mjs';
 import {createKeyboard, drawKeyboard, sheetHeight, lineRect, keyRect, sheetSign} from './kit/keyboard/index.mjs';   // (the one console keyboard)
@@ -59,7 +61,7 @@ export function mountMenu(host) {
     items.forEach((it, i) => { const col = Math.floor(i / per), y = top + (i - col * per) * rowH, on = i === pick, w = Math.min(cols > 1 ? RW / 2 - 8 * u : RW, (it.choice || it.range ? 520 : 380) * u), cx = cols > 1 ? CX - RW / 4 + col * RW / 2 : CX;
       x.fillStyle = on ? '#e9e4d8' : 'rgba(255,255,255,.07)'; x.fillRect(cx - w / 2, y, w, rowH - gap);
       x.fillStyle = it.off ? '#5c636a' : on ? '#06080a' : '#e9e4d8'; let fs = Math.min(22 * u, rowH * .42); x.font = '700 ' + Math.round(fs * TS()) + 'px ' + FONT; while (fs > 9 * u && x.measureText(it.label).width > w - 10 * u) { fs -= u; x.font = '700 ' + Math.round(fs * TS()) + 'px ' + FONT; } x.fillText(it.label, cx, y + (rowH - gap) / 2); });
-    if (cfg.menuHint && !cur.at) { x.fillStyle = '#6d747b'; x.font = Math.round(15 * u * TS()) + 'px ' + FONT; x.fillText(cfg.menuHint, S.w / 2, S.h - 28 * u); } };
+    if (cfg.menuHint && !cur.at) { x.fillStyle = '#6d747b'; x.font = Math.round(15 * u * TS()) + 'px ' + FONT; x.fillText((host.oldText || String)(cfg.menuHint), S.w / 2, S.h - 28 * u); } };
   setInterval(() => { try { read(); } catch (e) { host.fault(e); } }, 100).unref();
   const step = d => { if (!items.length) return; moved = true; for (let n = 0; n < items.length; n++) { pick = (pick + d + items.length) % items.length; if (!items[pick].off) break; } read(); };
   keyFilters.push(e => { if (cur && e.type === 'keydown') read();   /* (a menu that has just closed must not swallow the first key of the drive) */
@@ -85,9 +87,9 @@ export function mountMenu(host) {
 // Resolves with the text, or null when B is pressed on an empty field.
 export function mountKeyboard(host) {
   const {document, screen: S, keyFilters, cfg} = host, u = Math.min(S.w, S.h) / 720, FONT = cfg.font || 'Space, "DejaVu Sans", sans-serif';   // i18n-ok
-  const H = sheetHeight(S.w, S.h), c = document.createElement('canvas'); c.setAttribute('data-ultra-layer', 'keyboard'); c.setAttribute('data-ultra-top', '2'); c.width = S.w; c.height = H; c.hidden = true; document.body.appendChild(c);
-  // (20 Dec 2026, "super slow" on the Ultra) the entry line and the chosen key are layers of their own over the sheet: a move sends one key, a letter one line, and the sheet only when it changes itself (a page, caps, the legend)
-  const part = n => { const p = document.createElement('canvas'); p.setAttribute('data-ultra-layer', 'keyboard-' + n); p.setAttribute('data-ultra-top', '2'); p.width = p.height = 8; p.hidden = true; document.body.appendChild(p); return p; }, cl = part('line'), ck = part('key');
+  const H = sheetHeight(S.w, S.h), c = ownLayer(document.createElement('canvas'), true); c.setAttribute('data-ultra-layer', 'keyboard'); c.setAttribute('data-ultra-top', '2'); c.width = S.w; c.height = H; c.hidden = true; document.body.appendChild(c);
+  // (20 Dec 2026, very slow on the Ultra) the entry line and the chosen key are layers of their own over the sheet: a move sends one key, a letter one line, and the sheet only when it changes itself (a page, caps, the legend)
+  const part = n => { const p = ownLayer(document.createElement('canvas'), true); p.setAttribute('data-ultra-layer', 'keyboard-' + n); p.setAttribute('data-ultra-top', '2'); p.width = p.height = 8; p.hidden = true; document.body.appendChild(p); return p; }, cl = part('line'), ck = part('key');
   const x = c.getContext('2d'), xl = cl.getContext('2d'), xk = ck.getContext('2d'); let top = S.h, sheetWas = '', lineWas = '', keyWas = '', kr = null; const lr = lineRect(S.w, u);
   const at = (p, r) => p.setAttribute('style', 'left:' + r.x + 'px;top:' + (Math.round(top) + r.y) + 'px;width:' + r.w + 'px'), place = y => { top = y; at(c, {x: 0, y: 0, w: S.w}); at(cl, lr); if (kr) at(ck, kr); };
   let open = null, kb = null, rep = 0, repKey = '';
@@ -110,8 +112,7 @@ export function mountKeyboard(host) {
     else if (k === 'Enter') act(kb.press); else if (k === 'Escape') act(kb.done); else if (k === 'Backspace' || k === 'Delete') back(k);   // i18n-ok
     else if (k === 's') act(kb.togglePage); else if (k === 'r') act(kb.toggleCaps); else if (k === 'x') act(kb.left);
     else if (k === 'c' || k === 'Tab') act(kb.toggleShow);   // i18n-ok
-    else if (k === ' ') { const p = host.pad, which = w => w === 0x137 ? act(kb.right) : w === 0x139 ? act(kb.toggleScroll) : w === 0x138 ? 0 : back(' ');
-      if (!p || !p.live()) which(0x130); else setTimeout(() => { if (open) which(p.recent([0x130, 0x137, 0x138, 0x139], 250)); }, 60); }
+    else if (k === ' ') back(' '); else if (k === 'e') act(kb.right); else if (k === 'f') act(kb.toggleScroll);
     return true; };
   host.keyboard = (o = {}) => new Promise(resolve => { if (open) close(kb.typed);
     open = {...o, resolve}; kb = createKeyboard(o); keyFilters.unshift(filter); sheetWas = lineWas = keyWas = ''; draw(); c.hidden = false; cl.hidden = !PARTS;

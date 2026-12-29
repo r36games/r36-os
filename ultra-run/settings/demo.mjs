@@ -2,7 +2,7 @@
 // (window.ultraVideo.play: the hardware decoder, mpv where there is none), ultra-run.mjs (host.pad: every button and stick event;
 // host.quit ends this program and the launcher shows the home menu again through ultra-run-console.sh) and games/_home/home.mjs
 // (KID hides the Store tab the same way). 15 Dec 2026.
-// SHOP DEMO: a console on a shop shelf. Turned on in Settings > About > Shop demo with the Parents PIN (set here the first time).
+// SHOP DEMO: a console on a shop shelf. Turned on in Settings > About > Shop demo with the Parents PIN.
 // While it is on: 60 s with no input plays the attract movie full screen (games/_home/attract.mp4, looped; a drawn card where no
 // movie can play); any button ends it (inside a game: back to the menu); 3 min with no input starts the console clean (the game
 // ends, everything played since the last clean start is thrown away: ultra-run-console.sh keeps state/ on a tmpfs overlay while
@@ -11,6 +11,8 @@
 // state/, so they outlast the clean start and a power off (the console starts straight back in demo mode).
 // THE REAL TRAILER: replace games/_home/attract.mp4 (H.264 .mp4, the console's screen size). The one in the repo is a slideshow
 // of the menu art made with ffmpeg (proof/s5-demo/make-attract.sh).
+import {ownLayer} from '../ultra_over.mjs';
+import {performance, setTimeout, setInterval, clearInterval} from '../ultra_realtime.mjs';
 import {readFileSync, writeFileSync, renameSync, existsSync} from 'node:fs';
 import path from 'node:path';
 import * as PROFILES from './profiles.mjs';
@@ -25,15 +27,11 @@ export const readDemo = HERE => { try { return {on: false, ...JSON.parse(readFil
 const writeDemo = (HERE, d) => { const f = fileOf(HERE); writeFileSync(f + '.new', JSON.stringify({on: !!d.on})); renameSync(f + '.new', f); };
 const ASK_STAFF = () => t('demo.askstaff');
 
-// the staff PIN is the Parents PIN (settings/profiles.mjs, state/profiles.json): one PIN on the console. Asked for, or set (typed
-// twice) when there is none yet, and then it is the Parents PIN too; true when it is right
+// the staff PIN is the Parents PIN (settings/profiles.mjs, state/profiles.json): one PIN on the console, 0000 until it is changed. It is asked for here as on every other page and never set here: this page once let anybody set the
+// first one, so a child could choose the PIN that turns Kids off (25 Dec 2026)
 async function staffPin(HERE, keyboard, toast) {
-  const st = path.join(HERE, 'state'), ask = async title => { const v = await keyboard({title, value: '', max: PROFILES.PINMAX, mode: '123'}); return v == null ? null : String(v).trim(); };
-  if (!PROFILES.hasPin(st)) { const a = await ask(t('demo.setpin')); if (a == null || a === '') return false;
-    if (!PROFILES.pinGood(a)) { toast(t('prof.pin4'), T.bad); return false; }
-    if (await ask(t('demo.again')) !== a) { toast(t('demo.differ'), T.bad); return false; }
-    PROFILES.setPin(st, a); toast(t('demo.pinset')); return true; }
-  const a = await ask(t('prof.pintitle')); if (a == null || a === '') return false;
+  const st = path.join(HERE, 'state'), ask = async title => { const v = await keyboard({title, note: !PROFILES.isKid(st) && PROFILES.pinOk(st, PROFILES.STARTPIN) ? t('kids.start') : '', value: '', max: PROFILES.PINMAX, mode: '123', secret: true}); return v == null ? null : String(v).trim(); };
+  const a = await ask(t('kids.pin')); if (a == null || a === '') return false;
   const r = PROFILES.tryPin(st, a); if (!r.ok) { toast(r.wait ? t('prof.wrongwait', {s: r.wait}) : t('prof.wrongpin'), T.bad); return false; } return true; }
 
 // ---- the Settings section: a row at the end of System and its page ----
@@ -56,7 +54,7 @@ export function mount(c) {
   G.ultraDemo = {on: () => on, locked: id => on && (id === 'store' || id === 'ultra-settings'), askStaff: () => toast(ASK_STAFF())};
   const leave = (why, mark) => { if (leaving) return; leaving = true; log('demo:', why); if (mark) try { writeFileSync(RESET_MARK, String(Date.now())); } catch {} setTimeout(() => host.quit(0), mark ? 0 : 2500); };
   // the attract card: drawn under the movie, and alone where no movie can play (the sim, a console with no decoder)
-  const u = Math.min(host.screen.w, host.screen.h) / 720, card = document.createElement('canvas'); card.setAttribute('data-ultra-layer', 'demo'); card.setAttribute('data-ultra-top', '1');
+  const u = Math.min(host.screen.w, host.screen.h) / 720, card = ownLayer(document.createElement('canvas')); card.setAttribute('data-ultra-layer', 'demo'); card.setAttribute('data-ultra-top', '1');
   card.width = host.screen.w; card.height = host.screen.h; card.hidden = true; card.setAttribute('style', 'left:0px;top:0px;width:' + host.screen.w + 'px'); document.body.appendChild(card);
   const drawCard = () => { const x = card.getContext('2d'), W = card.width, H = card.height, g = x.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, T.buttonText); g.addColorStop(.55, T.raised); g.addColorStop(1, T.gold); x.fillStyle = g; x.fillRect(0, 0, W, H);

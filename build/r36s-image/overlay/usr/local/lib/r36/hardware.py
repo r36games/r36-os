@@ -30,7 +30,7 @@ BOARDS = {
  'v20,r36s': ('r36s-clone-type3', R36S), 'typec,r36s': ('r36s-clone-type4', R36S), 'sauce,r36s': ('r36s-sauce', R36S),
  'gameconsole,r36splus': ('r36splus', {}), 'gameconsole,r45h': ('r45h', {}), 'gameconsole,r50h': ('r50h', {}), 'gameconsole,r50s': ('r50s', {}),
  'gameconsole,xgb36': ('xgb36', {}), 'gameconsole,hg36': ('k36', {}), 'aislpc,k36s': ('k36s', {}), 'aislpc,r36t': ('r36t', {}),
- 'aislpc,r36tmax': ('r36tmax', {}), 'xifan,r36max': ('xifan-r36max', {}), 'xifan,r36max2': ('xifan-r36max2', {}), 'xifan,r36pro': ('xifan-r36pro', {})}
+ 'aislpc,r36tmax': ('r36tmax', {}), 'xifan,r36max': ('xifan-r36max', {}), 'xifan,r36Max': ('xifan-r36max', {}), 'gameconsole,rg36': ('rg36', {}), 'xifan,r36max2': ('xifan-r36max2', {}), 'xifan,r36pro': ('xifan-r36pro', {})}
 MODELS = {'Game Console R36Ultra V2': 'r36ultra-v2', 'Game Console R40XX': 'r40xx', 'Game Console R40XX ProMax': 'r40xx-promax', 'Game Console R46H': 'r46h'}
 SAFE = {'speaker': 'SPK', 'headphones': 'HP', 'volume': 60}
 VOL_AMP, VOL_CODEC = 50, 70        # a speaker amplifier is loud at the codec's level; a speaker on the codec alone needs more

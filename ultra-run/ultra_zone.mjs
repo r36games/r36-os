@@ -6,8 +6,8 @@ const root = () => process.env.R36_ROOT || '', rd = f => { try { return readFile
 /** the zone the system is on ('Australia/Sydney', 'Etc/UTC'), or '' when there is nothing to read (not a console) */
 export function zoneNow() { let l = ''; try { l = readlinkSync(root() + '/etc/localtime'); } catch {} const m = /zoneinfo\/(.+)$/.exec(l); return m ? m[1] : rd(root() + '/etc/timezone').trim(); }
 const UTC = /^(Etc\/)?(UTC|UCT|GMT|Zulu|Universal)$/;
-/** nobody has chosen one yet: the card's own UTC */
-export const zoneUnset = () => { const z = zoneNow(); return !!z && UTC.test(z); };
+/** nobody has chosen one yet: the card's own UTC, or a console with no zone at all (28 Dec 2026: the Raspberry Pi's system has no /etc/localtime; it was taken for "not a console", never asked, and stood on UTC) */
+export const zoneUnset = () => { const z = zoneNow(); return z ? UTC.test(z) : canSet(); };
 export const zoneName = z => { if (!z) return ''; if (UTC.test(z)) return 'UTC'; const p = z.split('/').map(s => s.replace(/_/g, ' ')); return p.length > 2 ? p[p.length - 1] + ', ' + p.slice(1, -1).join(', ') : p[p.length - 1]; };   // i18n-ok (a place's name)
 /** how far from UTC this program's clock is now: 'UTC+10:30' */
 export const zoneOffset = (d = new Date()) => { const m = -d.getTimezoneOffset(), a = Math.abs(m); return 'UTC' + (m < 0 ? '-' : '+') + Math.floor(a / 60) + (a % 60 ? ':' + String(a % 60).padStart(2, '0') : ''); };
@@ -19,5 +19,5 @@ export function zones() { if (all) return all; const by = {}; for (const l of rd
 let told = null; export function follow() { const z = zoneNow(); if (!z || z === told) return false; const was = told; told = z; if (was === null && !process.env.TZ && new Date().getTimezoneOffset() === offsetOf(z)) return false; process.env.TZ = z; return true; }
 const offsetOf = z => { const was = process.env.TZ; process.env.TZ = z; const o = new Date().getTimezoneOffset(); if (was === undefined) delete process.env.TZ; else process.env.TZ = was; return o; };
 /** choose one: the system first, then this program's clock at once. Resolves to the zone in use, or '' when it could not be set */
-export const canSet = () => !!zoneNow() && existsSync(process.env.ULTRA_TIMESET || '/usr/local/lib/r36/timeset.py') && zones().length > 0;
+export const canSet = () => existsSync(process.env.ULTRA_TIMESET || '/usr/local/lib/r36/timeset.py') && zones().length > 0;
 export const setZone = z => new Promise(done => { execFile('python3', ['-B', process.env.ULTRA_TIMESET || '/usr/local/lib/r36/timeset.py', '--timezone', z], {timeout: 15000}, e => { if (e || zoneNow() !== z) return done(''); told = null; process.env.TZ = z; told = z; done(z); }); });

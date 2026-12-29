@@ -5,7 +5,7 @@
 //
 //   const inp = createDrive(); every frame: const c = inp.read()  -> {steer -1..1, throttle 0..1, brake 0..1, clutch 0..1,
 //      handbrake 0..1, shiftUp, shiftDown (true once), a, b, start (true once), device: {kind, family, id}}
-//   glyph('A', inp.family) -> the label the player's own pad shows ('A', 'Cross', 'B' on Nintendo...)
+//   glyph('A', inp.family) -> the label the player's own pad shows ('A', the cross as a sign, 'B' on Nintendo...). For words on the screen use kit/controls/hand.mjs face()
 //   tier() -> {name, scale, shadows, particles, drawDist}: drawing only; physics, tick and rules never change by tier.
 //   rumble(strength 0..1, ms) / pulse('hit') -> a short buzz on impacts, landings, collisions, strikes (see RUMBLE below).
 //
@@ -26,18 +26,18 @@ export function familyOf(id = '') {
   return id ? 'xbox' : 'keyboard';
 }
 
-// What each family prints on its buttons, by the shell's names (A = choose, B = back, START = pause)
+// What each family prints on its buttons, by the shell's job names (A = choose, the bottom one; B = back, the right one; X the left, Y the top; START = pause). ultra: our consoles say it themselves (window.ultraPad), an older system has the jobs on the printed letters
 const GLYPHS = {
   xbox: {A: 'A', B: 'B', X: 'X', Y: 'Y', START: 'Menu', SELECT: 'View', L: 'LB', R: 'RB'},
-  playstation: {A: 'Cross', B: 'Circle', X: 'Square', Y: 'Triangle', START: 'Options', SELECT: 'Share', L: 'L1', R: 'R1'},
-  nintendo: {A: 'A', B: 'B', X: 'Y', Y: 'X', START: '+', SELECT: '-', L: 'L', R: 'R'},
+  playstation: {A: '\u2715', B: '\u25CB', X: '\u25A1', Y: '\u25B3', START: 'Options', SELECT: 'Share', L: 'L1', R: 'R1'},
+  nintendo: {A: 'B', B: 'A', X: 'Y', Y: 'X', START: '+', SELECT: '-', L: 'L', R: 'R'},
   ultra: {A: 'A', B: 'B', X: 'X', Y: 'Y', START: 'START', SELECT: 'SELECT', L: 'L1', R: 'R1'},
   wheel: {A: 'A', B: 'B', X: 'X', Y: 'Y', START: 'Menu', SELECT: 'View', L: 'Left paddle', R: 'Right paddle'},
   keyboard: {A: 'Enter', B: 'Space', X: 'S', Y: 'R', START: 'Esc', SELECT: 'C', L: 'X', R: 'E'},   // (the shell's keys: kit/shell KEYS)
 };
 // Shapes for the prompt badge: PlayStation uses symbols, everything else a letter in a circle
 export const SYMBOL = {playstation: {A: 'x', B: 'o', X: 'square', Y: 'triangle'}};
-export const glyph = (b, family = 'xbox') => (GLYPHS[family] || GLYPHS.xbox)[b] || b;
+export const glyph = (b, family = 'xbox') => ((family === 'ultra' || family === 'keyboard') && globalThis.ultraPad && (globalThis.ultraPad.faces || {})[b]) || (GLYPHS[family] || GLYPHS.xbox)[b] || b;
 
 function axisCal() {   // a pedal or trigger axis: rest value learnt, then 0 at rest, 1 fully pressed
   let rest = null, far = null;

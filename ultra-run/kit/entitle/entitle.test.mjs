@@ -10,5 +10,5 @@ test('premium not owned: free part only, cached answer kept offline', () => { me
   assert.equal(createEntitlement({manifest: m, G: L}).full, true, 'offline after a yes'); });
 // the card's words come from lang/ through ultraT (kit/shell/strings.mjs); the test reads them in English
 const EN = (await import('../../lang/en.mjs')).default;
-test('kid card never names a store', () => { const c = createEntitlement({manifest: {premium: {sku: 'y'}}, player: {kid: true}, G: {...L, ultraT: id => EN[id] ?? id}}).card(); assert.ok(!/STORE/i.test(c.lines.join(' '))); assert.ok(/grown-up/.test(c.lines.join(' '))); });
+test('kid card never names a store', () => { const c = createEntitlement({manifest: {premium: {sku: 'y'}}, player: {kid: true}, G: {...L, ultraT: id => EN[id] ?? id}}).card(); assert.ok(!/STORE/i.test(c.lines.join(' '))); assert.deepEqual(c.lines, ['That is the end of the free part.']); });
 test('qa force', () => { assert.equal(createEntitlement({manifest: {premium: {sku: 'z'}}, G: {location: {search: '?qa&owned=1'}}}).full, true); });

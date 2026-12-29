@@ -1,7 +1,7 @@
-# Checked-against: tools/live/ultra-live-agent.py (RAM ring /run/ultra-live, POST a minute to /etc/ultra-live.conf url). 15 Dec 2026.
-# R36 Games OS: the live telemetry agent. Lowest priority, capped at 1% of one core, no disk writes (RuntimeDirectory is tmpfs).
+# Checked-against: tools/live/ultra-live-agent.py (developer mode only, memory ring /run/ultra-live, sends nothing). 25 Dec 2026.
+# R36 Games OS: the measuring agent. Lowest priority, capped at 1% of one core, no disk writes (RuntimeDirectory is tmpfs).
 [Unit]
-Description=R36 Games OS live telemetry (heat, clocks, battery, fps, crashes; opt-in on customer consoles)
+Description=R36 Games OS measuring (heat, clocks, battery, fps, crashes; developer mode only, sent nowhere)
 After=network.target
 
 [Service]

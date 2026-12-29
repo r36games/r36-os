@@ -34,7 +34,7 @@
 //     If the Wi-Fi link changed while the system was being asked, it is asked again; after three tries, shut. When nothing of
 //     the app is open any more, or internet appears, or the network changes, the device's network is forgotten: its gateway
 //     is heard again only after the app is let through again.
-//  5. Not on a child's profile (until a parent's setting for it exists).
+//  5. (Kids mode changes nothing here since 25 Dec 2026: it only hides games and online play.)
 //  6. Limits: 12 things open at once (a place is taken before the first wait), 400 sends and 1 MB a second, one video, only
 //     a Uint8Array is sent and it is copied first. New addresses: 16 a minute; 40 a second for at most a minute after
 //     search(), which works once a minute and only after a fresh press.
@@ -56,6 +56,7 @@
 //   search(ms) -> bool      video(source) -> {onframe: jpegBytes => {}, close()}
 //       source: {kind: 'rtsp', url} | {kind: 'h264-udp' | 'h265-udp' | 'rtp-jpeg-udp', port, from}   (from: the device that sends it)
 // Every refusal is an Error whose .refused says which rule.
+import {setTimeout, clearTimeout, setInterval, clearInterval} from './ultra_realtime.mjs';
 import dgram from 'node:dgram';
 import net from 'node:net';
 import tls from 'node:tls';
@@ -210,7 +211,7 @@ export function rtspRelay(ip, port, log = () => {}, connect = o => net.connect(o
 }
 
 /** createDoor(o) -> the door. Everything outside it is handed in, so each rule can be tested by itself:
- *  o.listed (a reviewed copy of a listed app); o.entry (the app's entry: {device: {udp, tcp}}); o.kid() and o.kidAllowed();
+ *  o.listed (a reviewed copy of a listed app); o.entry (the app's entry: {device: {udp, tcp}});
  *  o.consent {get() -> true | false | undefined, set(v), ask() -> Promise<bool>}; o.store and o.netStore {read(), write(v)}
  *  (the app's kept file; the system's kept answers about networks); o.nets() -> the Wi-Fi's networks; o.gateway() -> the
  *  router's address or null; o.hosting() -> this console hosts the hotspot; o.internet() -> (a promise of) internet through
@@ -237,10 +238,9 @@ export function createDoor(o = {}) {
     seen = {gw: null, net: null, key: null, hosting: false, token: null}; seenAt = -1e12; return seen; };   // (three tries and the link was never still: not known, so shut)
   const facts = age => { if (!(age > 0)) return lookNow(); const token = mark(); if (seen && token !== null && token === seen.token && now() - seenAt <= age) return Promise.resolve(seen); return shared || (shared = lookNow().then(f => { shared = null; return f; }, e => { shared = null; throw e; })); };
   const kept = () => { try { return store.read(); } catch (e) { throw e && e.refused ? e : refuse('store', 'the door\'s kept file cannot be read'); } };
-  // rules 1, 2 and 5, asked before anything is opened
+  // rules 1 and 2, asked before anything is opened
   async function gate() {
     if (!o.listed) throw refuse('not-listed', 'this app may not use the remote door');
-    if (o.kid && o.kid() && !(o.kidAllowed && o.kidAllowed())) throw refuse('child', 'not on a child\'s profile');
     kept();
     let said = o.consent ? o.consent.get() : false;
     if (said === undefined) { asking = asking || Promise.resolve().then(() => o.consent.ask()).then(v => { if (v === true || v === false) o.consent.set(v); asking = null; return v === true; }, () => { asking = null; return false; }); said = await asking; }   // (only a plain yes or a plain no is kept; anything else is "not now": refused, and asked again next time)
@@ -401,12 +401,11 @@ export function systemFacts(wifi = () => (ownNets()[0] || {}).name || 'wlan0', a
 /** mounts window.ultraRemote for a reviewed, pinned copy of a listed app (host.PIN, from pinPack in ultra-run.mjs). Any other game gets nothing: the name is not even defined. */
 export async function mountRemote(host, facts = null) {
   const {G, log, game} = host, pin = host.PIN; if (!pin || pin.game !== game || !pin.entry) return null;
-  const {isKid} = await import('./settings/profiles.mjs');
   const gstLaunch = ['/usr/bin/gst-launch-1.0', '/usr/local/bin/gst-launch-1.0'].find(existsSync) || null, inspect = el => new Promise(res => { try { execFile(gstLaunch.replace('launch', 'inspect'), [el], {timeout: 4000}, e => res(!e)); } catch { res(false); } });
   const gst = {launch: gstLaunch, h264: null, h265: null, hw: false};
   if (gstLaunch) (async () => { for (const el of ['v4l2slh264dec', 'v4l2h264dec', 'avdec_h264', 'openh264dec']) if (await inspect(el)) { gst.h264 = el; gst.hw = el.startsWith('v4l2'); break; } for (const el of ['v4l2slh265dec', 'avdec_h265']) if (await inspect(el)) { gst.h265 = el; break; } })();
-  // ONE state folder: where the profiles are kept (as settings/profiles.mjs mountPlayTime reads it). The child rule reads it, and
-  // the door's own files sit in it; only a run that was handed a state folder of its own (--state: tests) keeps its files there instead.
+  // ONE state folder: where the profiles are kept .
+  // The door's own files sit in it; only a run that was handed a state folder of its own (--state: tests) keeps its files there instead.
   const root = path.join(host.HERE || '.', 'state'), mine = path.join(host.STATE || root, '_remote'), store = fileStore(path.join(mine, game + '.json')), netStore = fileStore(path.join(mine, '_networks.json'));
   const es = () => { try { return ((G.ultraSettings && G.ultraSettings.get('access')) || {}).lang === 'es'; } catch { return false; } };
   // (a run that presses keys by itself: no question is put, nothing is kept, and the answer is no)
@@ -415,7 +414,7 @@ export async function mountRemote(host, facts = null) {
     ask: () => scripted ? notAsked() : askOnScreen(host, [pin.entry.name, es() ? 'quiere hablar con dispositivos de tu Wi-Fi.' : 'wants to talk to devices on your Wi-Fi.', es() ? 'Solo cosas de tu casa. Nunca internet.' : 'Only things in your home. Never the internet.'], es())};   // i18n-ok
   let pressAt = 0; if (host.keyFilters) host.keyFilters.push(e => { if (e && e.type === 'keydown' && !e.repeat) pressAt = mono(); return false; });
   const F = facts || systemFacts();
-  const door = createDoor({listed: true, entry: pin.entry, log, store, netStore, consent, identity: identityIn(store, pin.entry.name), gst, kid: () => { try { return isKid(root); } catch { return true; } },
+  const door = createDoor({listed: true, entry: pin.entry, log, store, netStore, consent, identity: identityIn(store, pin.entry.name), gst,
     gateway: F.gateway, hosting: F.hosting, network: F.network, internet: F.internet, moved: F.moved, pressed: () => pressAt, now: mono,
     askNetwork: name => scripted ? notAsked() : askOnScreen(host, [String(name).replace(/[^\x20-\x7e]/g, '?').slice(0, 32), es() ? '¿Es el Wi-Fi de tu dron o auto con cámara?' : 'Is this the Wi-Fi of your drone or camera car?', es() ? 'Di que no si es el Wi-Fi de tu casa.' : 'Say no if it is your home Wi-Fi.'], es())});   // i18n-ok
   const out = {}; for (const k of ['can', 'udp', 'tcp', 'tls', 'forget', 'identity', 'keep', 'kept', 'open', 'alive', 'me', 'mac', 'search', 'video']) out[k] = door[k]; G.ultraRemote = Object.freeze(out);
@@ -430,11 +429,12 @@ const keysFirst = (list, f) => { const put = (i, v) => ownProp(list, i, {value: 
   return () => { const n = list.length; let at = -1; for (let i = 0; i < n; i++) if (list[i] === f) { at = i; break; } if (at < 0) return; for (let i = at; i < n - 1; i++) put(i, list[i + 1]); list.length = n - 1; }; };
 /** a question on the system's own layer. host.systemLayer() (ultra-run.mjs) gives a picture that is not in the app's page, drawn
  *  after every layer the page has, with the runtime's own copies of the drawing calls; host.systemKeys(reader) gives it every
- *  key before any filter. A is yes, B is no. A press counts only when it is fresh: made wait milliseconds or more after the
+ *  key before any filter. The bottom button (job A) is yes, the right one (job B) is no. A press counts only when it is fresh: made wait milliseconds or more after the
  *  question appeared, by a clock taken at load, and not a button already held. A YES counts only after the screen has really
  *  drawn the question (L.shownAt()): a question nobody could have seen is never a yes. The answer is true, false, or null for
  *  a B pressed before the wait was over (not now: nothing is kept). No such layer: no question, and no.
  *  This keeps a person from a mistake and holds for an app that behaves; see the header for what it is not. */
+const OURS = {A: 'B', B: 'A'};   // (what is printed on both our consoles: the bottom button and the right one)
 export function askOnScreen(host, lines, es = false, wait = 500) {
   return new Promise(done => {
     const L = host && typeof host.systemLayer === 'function' ? host.systemLayer() : null, keys = host && (typeof host.systemKeys === 'function' ? host.systemKeys : host.keyFilters ? f => keysFirst(host.keyFilters, f) : null);
@@ -442,7 +442,8 @@ export function askOnScreen(host, lines, es = false, wait = 500) {
     const W = L.w, H = L.h, u = (W < H ? W : H) / 720, px = n => (n * u + 0.5) | 0, line = (t, y, size, col, w = 700) => L.text(String(t), W / 2, y * u, w + ' ' + px(size) + 'px "DejaVu Sans", sans-serif', col);
     L.fill('rgb(14,8,34)');   // (the whole screen: what is on it is the question and only the question)
     line(lines[0], 230, 40, '#b9a2ff'); line(lines[1], 300, 26, '#f3efff', 400); line(lines[2], 344, 22, '#c9c0e8', 400);
-    line(es ? 'A  Sí' : 'A  Yes', 450, 30, '#ffd34d'); line('B  No', 506, 30, '#f3efff');   // i18n-ok
+    const on = (typeof host.systemFaces === 'function' && host.systemFaces()) || OURS;   // (what is on the two buttons of the pad in the hand, from the runtime and not from anything the app can write)
+    line(on.A + (es ? '  Sí' : '  Yes'), 450, 30, '#ffd34d'); line(on.B + '  No', 506, 30, '#f3efff');   // i18n-ok
     L.touch(); const drawn = mono(); let off = null, over = false;
     const end = v => { if (over) return; over = true; if (off) off(); try { L.remove(); } catch {} done(v); };
     const reader = e => { if (over || !e || e.type !== 'keydown' || e.repeat === true) return true; const t = mono();

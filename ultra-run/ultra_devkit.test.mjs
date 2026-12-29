@@ -3,7 +3,7 @@
 // The devkit run inside the runtime, with a made-up host: the per-frame record and its causes, the fixed seed, input recording,
 // replay at the same frames and the end after it, live params on the window.__params registry, two-target net.
 //   node ultra-run/ultra_devkit.test.mjs
-import {mkdtempSync, readFileSync, writeFileSync, existsSync} from 'node:fs';
+import './own_tmp.mjs'; import {mkdtempSync, readFileSync, writeFileSync, existsSync} from 'node:fs';
 import fs from 'node:fs';
 import path from 'node:path'; import os from 'node:os'; import assert from 'node:assert/strict';
 import http from 'node:http'; import {execFileSync} from 'node:child_process';
@@ -31,15 +31,27 @@ gl.compileShader(); gl.compileShader(); gl.texImage2D(); gl.drawArrays(4, 0, 300
 globalThis.__juice.fire = {fx: 1, snd: 1, rum: 1};
 frame(t += 16.7, 5);
 for (const f of subs) f(1, 0x131, 0); gl.ultraList.drawn.draws += 7; gl.ultraList.drawn.tris += 500; frame(t += 33.4, 4);   // (that frame drew one list: 7 things, 500 triangles)
+frame(t += 16.7, 2);   // (a row is written when the next picture starts: the fourth lets the third go)
 await sleep(700);
 const lines = readFileSync(path.join(R, 'frames.ndjson'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
 assert.equal(lines.length, 3); assert.deepEqual([lines[1].f, lines[1].dt, lines[1].js, lines[1].budget], [2, 16.7, 5, 16.67]);
 assert.equal(lines[1].c.sh, 2); assert.equal(lines[1].c.tex, 1); assert.equal(lines[1].c.fsw, 1); assert.ok(lines[1].c.parse > 0); assert.equal(lines[1].j, 3); assert.equal(lines[1].in, 1);
 assert.deepEqual([lines[1].draws, lines[1].tris, lines[2].draws, lines[2].tris], [4, 2200, 7, 500]); assert.equal(lines[1].draw, null); assert.equal(lines[0].c, undefined); assert.equal(shaders, 2);
+assert.deepEqual(lines.map(l => l.own), [16.7, 33.4, 16.7]); assert.deepEqual(lines.map(l => l.kind), [2, undefined, undefined]);
 ok('frames: draws 4 and tris 2200 (100 + 2000 + 10 x 10 strip, lines 0), reset each frame, and a list of 7 things counted in the next; f, dt, js, budget; causes this frame: 2 shader builds, 1 texture upload, 1 file write, JSON parse ms, juice 3, 1 pad event; draw null without the counter lane');
 process.emit('exit'); const rec = JSON.parse(readFileSync(path.join(R, 'input.json'), 'utf8'));
 assert.deepEqual(rec.events, [[2, 1, 0x131, 1], [3, 1, 0x131, 0]]); assert.equal(rec.seed, 42); assert.equal(rec.game, 'spin');
 ok('recording: each pad event with the frame it reached the game (2 and 3), the seed and the game');
+
+// what made a picture long stands in its own row (29 Dec 2026: seventeen late pictures "without any work" had been read out of a file whose dt belongs to the row before)
+{ const R4 = mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'udk-')), h4 = {ARG: {devrun: R4}, log: () => {}, game: 'spin', quit() {}, pad: {on() {}, feed() {}}, pace: {slot: () => 33.33}}, m4 = mountDevkit(h4, {glNow: () => null});
+  const {performance: P} = await import('./ultra_realtime.mjs'), v8 = await import('node:v8'), vm = await import('node:vm'); v8.setFlagsFromString('--expose_gc'); const gather = vm.runInNewContext('gc');
+  let u = P.now(); m4.frame(u, 10); m4.frame(u += 33.3, 60); m4.frame(u += 66.7, 10); m4.frame(u += 33.3, 10);
+  await sleep(260); m4.frame(P.now(), 10); gather(); gather(); await sleep(40); m4.frame(P.now(), 11); await sleep(20); m4.frame(P.now(), 12); process.emit('exit');
+  const l4 = readFileSync(path.join(R4, 'frames.ndjson'), 'utf8').trim().split('\n').map(l => JSON.parse(l)); assert.equal(l4.length, 7);
+  assert.deepEqual(l4.filter(l => l.own > 41.7).slice(0, 1).map(l => [l.f, l.js, l.own]), [[2, 60, 66.7]]); assert.deepEqual(l4.filter(l => l.dt > 41.7).slice(0, 1).map(l => [l.f, l.js]), [[3, 10]]);
+  const gc = l => (l.c && l.c.gc) || 0; assert.ok(gc(l4[4]) > 0 && gc(l4[4]) > gc(l4[5]), 'the pause for memory stands with the picture that waited: ' + gc(l4[4]) + ', ' + gc(l4[5])); assert.equal(l4[6].own, undefined);
+  ok('own: the picture with 60 ms of code is the one that is long, dt still points at the one after it; a pause for memory between two pictures stands with the first; the last row is written at the end, without own'); }
 
 // params through the run folder
 globalThis.__params = {'drift-car': [{grip: 1}]}; writeFileSync(path.join(R, 'params-in.json'), JSON.stringify({seq: 9, set: {'drift-car.grip': 1.25}}));

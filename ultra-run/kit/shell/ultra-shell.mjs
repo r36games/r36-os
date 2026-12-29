@@ -13,7 +13,7 @@
 // copies this file to <game>/shell/ultra-shell.mjs; import it as ./shell/ultra-shell.mjs (API: the comments below).
 //
 //   const shell = createShell({id, title, version, save: {key, version, defaults, migrate}, settings, controls,
-//     credits: 'credits/CREDITS.md', tips, logo: 'art/logo.png', theme, onNew, onContinue, hasContinue, onQuit, onPause, onResume,
+//     credits: 'credits/CREDITS.md', tips, logo: 'art/logo.png', theme, picture: 'art/cover.webp' (behind the menu; left out: what the game shows itself), places: [...], onNew, onContinue, hasContinue, onQuit, onPause, onResume,
 //     player, progress});   (13 Dec, standard v4: player = createPlayer() from ./player.mjs sets the language and scales every
 //     text size by the console's Text size; progress = createProgress() from ./progress.mjs adds an Awards tile to pause)
 //   kit: createControls({...}) from ./kit/controls/index.mjs: the shared button card and its settings in pause (14 Dec)
@@ -27,16 +27,23 @@
 //  - sound: at most MAX_VOICES at once (oldest effect stolen), no stacked copies of one sound inside 35 ms;
 //  - START pauses and resumes, the screen going off pauses and saves, quit saves first.
 
-// 12 Dec 2026, UX-STANDARD.md: one menu grammar for every game. Title and pause are big icon tiles with one word
-// (Play, Play with friends, Join a game, Start a game for friends, Settings, Quit); A chooses, B goes back, START pauses;
-// a prompt bar shows the player's own pad's buttons; a pointing hand teaches the first three choices. Words: strings.mjs.
+// 25 Dec 2026: ONE MENU FOR EVERY GAME. A game says WHAT its menus hold (the same calls as before: titleMenu, pauseItems, settings, sh.open({title, items}));
+// how they look and move is shell/one-look.mjs, the same screens as BLACKLINE, the console's own menu and Android TV. The title has the places Play, Online (a game
+// that plays online), the game's own (places: [{id, icon, label, menu: sh => ({title, items})}]) and Settings, at the left, along the bottom on an upright phone, over the
+// game's own picture (what it shows at the title, or picture: 'art/cover.webp'). Everything over a paused game is a form. A chooses, B goes back, START pauses.
+// Drawn only when something on it changed. A menu with its own draw(x, m, sh) still draws itself on the same layer. Words: strings.mjs.
 import {drawPillBar} from './brand/splash.mjs';
 import {t, setLanguage} from './strings.mjs';
-import {drawIcon, drawBadge, drawHand, ICON_COLOR, rr} from './menu-icons.mjs';
+import {drawBadge, rr} from './menu-icons.mjs';
+import {createLook, FONT as LOOK_FONT} from './one-look.mjs';
+import {replaysPlace} from './replay-screen.mjs';   // (the one design: every menu below is drawn with it)
 import {familyOf, glyph as glyphFor} from './input.mjs';
-import {hand, handIs, handSig, padSpots, clear as clearOf} from './hand.mjs';   // (what the person is using, and where a page's on-screen buttons stand)
+import {faceKeys, hand, handIs, handSig, padSpots, clear as clearOf} from './hand.mjs';   // (what the person is using, and where a page's on-screen buttons stand)
 import {createOnline} from './online.mjs';
 import {createPlayer} from './player.mjs';
+import {createEasy, hasSave} from './easy.mjs';
+import {cardTurns, turn, inTurns} from './turns.mjs';
+cardTurns();   // (the loading card gets its turn between two files: turns.mjs)
 import {SHELL} from './brand/tokens.mjs';
 export {t};
 
@@ -67,12 +74,15 @@ function sameShape(def, v) {
   return typeof v === typeof def ? v : def;
 }
 
-export function createSave({key, version = 1, defaults = () => ({}), migrate = {}}) {
+// flat: true, for a game that had a save of its own under this key before it had the shell (25 Dec 2026): it is written back the way the game always wrote it, its own fields at the top, with ours in one more
+// (_r36), so the version that is out can still open it. Without it the shell's own shape: {v, at, data}.
+export function createSave({key, version = 1, defaults = () => ({}), migrate = {}, flat = false}) {
   const read = k => {
     try {
       const raw = localStorage.getItem(k); if (!raw) return null;
       const w = JSON.parse(raw); if (!w || typeof w !== 'object') return null;
-      let v = Number.isInteger(+w.v) && +w.v > 0 ? +w.v : 1, d = w.data && typeof w.data === 'object' ? w.data : w;   // an older unwrapped save is its own data; a damaged version counts as 1 (v: -1e200 hung the loop below)
+      const own = w._r36; delete w._r36;   // (a flat save: the game's own fields as they are, a v or a data of its own too)
+      const wv = own ? own.v : w.v; let v = Number.isInteger(+wv) && +wv > 0 ? +wv : 1, d = !own && w.data && typeof w.data === 'object' && !(flat && !('at' in w)) ? w.data : w;   // an older unwrapped save is its own data; a damaged version counts as 1 (v: -1e200 hung the loop below)
       while (v < version) { const f = migrate[v]; if (f) d = f(d) || d; v++; }
       return d;
     } catch (e) { return null; }
@@ -80,70 +90,68 @@ export function createSave({key, version = 1, defaults = () => ({}), migrate = {
   let data = null, from = 'defaults';
   for (const k of [key, key + '-bak']) { const d = read(k); if (d) { data = d; from = k; break; } }
   data = sameShape(defaults(), data || {});
+  // nobody has played here yet: only what a new save holds, a setting or a volume at most
+  const bare = d => JSON.stringify({...d, settings: 0, mix: 0});
   const S = {
     data, from, ok: true,
+    get blank() { try { return bare(S.data) === bare(sameShape(defaults(), {})); } catch (e) { return false; } },
     write() {
       try {
         const prev = localStorage.getItem(key);
-        if (prev) { try { JSON.parse(prev); localStorage.setItem(key + '-bak', prev); } catch (e) { /* never back up a broken save */ } }
-        localStorage.setItem(key, JSON.stringify({v: version, at: Date.now(), data: S.data}));
+        if (prev) { try { const p = JSON.parse(prev); let was = p.data; if (p._r36) { delete p._r36; was = p; } if (JSON.stringify(was) !== JSON.stringify(S.data)) localStorage.setItem(key + '-bak', prev); } catch (e) { /* never back up a broken save */ } }   // (the same again is no copy: it would push out the last one that was different)
+        localStorage.setItem(key, JSON.stringify(flat ? {...S.data, _r36: {v: version, at: Date.now()}} : {v: version, at: Date.now(), data: S.data}));
         S.ok = true;
       } catch (e) { S.ok = false; }       // storage full or read-only: play on, say so in the pause menu
       return S.ok;
     },
-    reset() { S.data = defaults(); S.write(); return S.data; },
+    reset() { S.data = defaults(); S.write(); return S.data; }, key,
   };
   return S;
 }
 
-// the same 32-bit FNV-1a as saveHash in ultra_store_client.mjs: the push names the exact save it wrote
-export const saveHash = s => { let h = 0x811c9dc5; s = String(s); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
-
-// save sync: a game whose ultra-game.json says "saves": "sync" has its save backed up by the console's store client
-// (ultra_store_client.mjs, 127.0.0.1:8083) on quit and after 5 idle minutes. The push names the save by its hash and the client
-// sends it only once the runtime has that exact save on disk (else nothing). The cloud copy is taken BEFORE the page loads, by
-// ultra-run.mjs (adoptNewer), so nothing here ever changes a save the game holds. Offline every call fails quietly.
 // cloud saves (16 Dec 2026, every game on the shell, no game code): the account's copy of this game's save through
 // kit/modules/r36state cloud (window.r36cloud) or, without that module, the runtime's door (window.ultraCloud, ultra_account.mjs
-// cloudApi) directly. title(): the first time the title shows, the server copy is taken when its version is newer than this
-// console's (the runtime keeps the versions), only while the title is up, never in play; it goes through createSave again, so
-// an older save version migrates. title() and pause() then save to the cloud and send the batched stats. No door, no token,
-// offline: nothing changes, nothing waits, nothing throws.
-export function createCloudSync({save, key, id, saveOpts = {}, win = typeof window === 'undefined' ? globalThis : window, onAdopt = () => {}, screen = () => 'title'}) {
+// cloudApi) directly. ask(): the account's copy is asked for as the game starts to load. title(): it is taken when it is newer than this console's (the runtime keeps the versions), only while the title is up, never in play; it goes through
+// createSave again, so an older save version migrates. title(), pause() and quit then send what changed, and the batched stats.
+// WHAT A PERSON PLAYED IS NEVER REPLACED (26 Dec 2026: two sessions begun before the copy was here were only left in '-bak'). The save as it was last sent or taken is remembered by its sum in '<key>-synced', over a power off too. A save that is not
+// that one goes up, on the version from before, so the site sees a clash and keeps both; one that is takes the newer copy and sends nothing. What a game changes by itself before its first title does not count.
+// A SAVE NOBODY HAS PLAYED ON IS NOT SENT (28 Dec 2026: a console's first start without Wi-Fi, one setting changed, and its empty save won over the account's). Settings and volumes alone are no progress; once this console was in step, starting again counts like anything else.
+// No door, no token, offline: nothing changes, nothing waits, nothing throws.
+export function createCloudSync({save, key = save.key, id, saveOpts = {}, win = typeof window === 'undefined' ? globalThis : window, onAdopt = () => {}, screen = () => 'title'}) {
   const door = () => { try { if (win.r36cloud && win.r36cloud.flush) return win.r36cloud; const u = win.ultraCloud; if (!u || typeof u.save !== 'function') return null;
     return {friends: {list: () => Promise.resolve(u.friends && u.friends()).catch(() => null), invite: (f, g, r) => Promise.resolve(u.invite && u.invite(f, g, r)).catch(() => ({local: 'error'})), rooms: () => Promise.resolve(u.rooms && u.rooms()).catch(() => null), clear: i => Promise.resolve(u.clearRoom && u.clearRoom(i)).catch(() => false)},
       load: g => Promise.resolve(u.load(g)).catch(() => null), save: (g, d) => u.save(g, d), playing: g => u.playing && u.playing(g), flush: () => Promise.resolve(u.flush && u.flush()).catch(() => 0)}; } catch (e) { return null; } };
-  let loaded = null;
+  // the save that was taken goes into the very objects the game holds, a part it keeps by its own name (its options, its garage) too
+  const pour = (a, b) => { if (Array.isArray(a)) { a.length = 0; for (const v of b) a.push(v); return; } for (const k of Object.keys(a)) if (!(k in b)) delete a[k]; for (const k of Object.keys(b)) { const x = a[k], y = b[k]; if (x && y && typeof x === 'object' && typeof y === 'object' && Array.isArray(x) === Array.isArray(y)) pour(x, y); else a[k] = y; } };
+  const MARK = key + '-synced', get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, sum = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0; return s.length + '-' + h.toString(16); };
+  // a save's own part and its time, in both shapes: the shell's {v, at, data}, and a flat one (createSave flat: the game's fields at the top, v and at in _r36)
+  const core = w => { if (w._r36) { const {_r36, ...d} = w; return {d, at: +_r36.at || 0}; } return {d: w.data && typeof w.data === 'object' ? w.data : w, at: +w.at || 0}; };
+  const now = () => JSON.stringify(save.data), same = s => { still = s; own = 'no'; try { localStorage.setItem(MARK, sum(s)); } catch (e) {} };
+  // own: does the save here hold something of the person's that the account was never given? yes, no, or '?' (from before this was written down: the answer about the copy says)
+  let own = 'no', wroteAt = 0, still = null, asked = null, missed = false, over = false, stepped = false; try { stepped = win.ultraCloud.version(id) > 0; } catch (e) {}
+  try { const w = JSON.parse(get(key) || 'null'), m = get(MARK); if (w && typeof w === 'object') { const c = core(w), had = JSON.stringify(c.d); wroteAt = c.at; own = m ? (m === sum(had) ? 'no' : 'yes') : had === JSON.stringify(sameShape(saveOpts.defaults ? saveOpts.defaults() : {}, {})) ? 'no' : '?'; if (own !== 'no' && save.blank && !stepped) own = 'no'; } } catch (e) {}
+  const changed = () => own === 'yes' || (still !== null && now() !== still);
   const C = {
     playing(g) { try { const d = door(); return d && d.playing ? d.playing(g) : null; } catch (e) { return null; } },
-    push() { try { const d = door(); if (!d) return null; save.write(); const raw = localStorage.getItem(key); const r = raw ? d.save(id, raw) : null; d.flush(); return r; } catch (e) { return null; } },
-    title() { try { const d = door(); if (!d) return Promise.resolve(false);
-      if (!loaded) loaded = Promise.resolve(d.load(id)).then(r => {
-        if (!r || typeof r.data !== 'string' || screen() !== 'title') return false;
-        let w = null; try { w = JSON.parse(r.data); } catch (e) {} if (!w || typeof w !== 'object' || !w.data || typeof w.data !== 'object') return false;
-        const prev = localStorage.getItem(key); if (prev) localStorage.setItem(key + '-bak', prev); localStorage.setItem(key, r.data);
-        const fresh = createSave(Object.assign({}, saveOpts, {key})).data; for (const k of Object.keys(save.data)) delete save.data[k]; Object.assign(save.data, fresh);
-        try { onAdopt(r); } catch (e) {} return true; }).catch(() => false);
-      C.playing(null); return loaded.then(took => { C.push(); return took; }); } catch (e) { return Promise.resolve(false); } } };
+    /** what changed goes to the account. all: also when nothing did. A promise when the answer is still to come, else null */
+    push(all = false) { try { const d = door(); if (!d) return null; const s = now(); if (!all && own === 'no' && s === still) { d.flush(); return null; }
+      save.write(); if (save.blank && !stepped) { d.flush(); return null; } stepped = true; const raw = get(key), r = raw ? d.save(id, raw) : null, ok = x => { if (x && x.queued) same(s); return x; }; d.flush(); const p = r && (r.told || (r.then && r)); if (p) return Promise.resolve(p).then(ok).catch(() => null); ok(r); return r; } catch (e) { return null; } },
+    ask() { try { const d = door(); if (d && !asked && !changed()) asked = Promise.resolve(d.load(id)).catch(() => null); } catch (e) {} return asked; },
+    title() { try { const d = door(); if (!d) return Promise.resolve(false); C.playing(null);
+      if (still === null) { still = now(); if (own === 'no') same(still); }
+      if (changed() || over) { C.push(); return Promise.resolve(false); }
+      if (missed) { missed = false; asked = null; }
+      return C.ask().then(r => { if (over) return false; if (screen() !== 'title') { missed = true; d.flush(); return false; } over = true;
+        let w = null; try { w = JSON.parse(r.data); } catch (e) {} if (!w || typeof w !== 'object' || !(w._r36 || w.data && typeof w.data === 'object') || changed()) { C.push(); return false; }
+        if (own === '?' && (r.last === 0 || wroteAt > core(w).at)) { C.push(); return false; }
+        const prev = get(key); if (prev) localStorage.setItem(key + '-bak', prev); localStorage.setItem(key, r.data);
+        const fresh = createSave(Object.assign({}, saveOpts, {key})).data; pour(save.data, fresh);
+        stepped = true; same(now()); C.push(true); try { onAdopt(r); } catch (e) {} return true; }).catch(() => false); } catch (e) { return Promise.resolve(false); } } };
   C.friends = () => { const d = door(); return d && d.friends ? d.friends : null; };
   /** invites waiting for this console (title only): [{id, from, game, room, url}]; [] with no door */
   C.invites = () => { try { const f = C.friends(); return f ? Promise.resolve(f.rooms()).then(r => r || []).catch(() => []) : Promise.resolve([]); } catch (e) { return Promise.resolve([]); } };
   C.id = id;
   return C;
-}
-
-export function createSaveSync({save, key, id, fetch: F = globalThis.fetch, base = 'http://127.0.0.1:8083', toast = () => {}, idleMs = 5 * 60e3, now = () => Date.now()}) {
-  const q = (extra = '') => base + '/store/save-sync?id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(key) + extra;
-  let last = JSON.stringify(save.data), active = now();
-  const Y = {
-    push() {            // write now; resolves once the client has the request (it then waits for the disk itself), false when nothing changed
-      const d = JSON.stringify(save.data); if (d === last) return false; last = d;
-      if (!save.write()) return false; let r = ''; try { r = localStorage.getItem(key) || ''; } catch (e) {}
-      try { return F(q('&push=1&want=' + saveHash(r)), {signal: AbortSignal.timeout?.(1500)}).then(x => x.json()).then(j => { if (j && j.ok) toast(t('Save synced')); return true; }).catch(() => true); } catch (e) { return Promise.resolve(true); } },
-    touch() { active = now(); },
-    tick() { if (now() - active >= idleMs) { active = now(); return Y.push(); } return false; },
-  };
-  return Y;
 }
 
 // ---------------------------------------------------------------- pad input
@@ -155,7 +163,7 @@ export function createInput() {
   window.addEventListener('keydown', e => {
     const k = norm(e.key);
     if (k.startsWith('Arrow') || k === ' ' || k.startsWith('Page')) e.preventDefault?.();   // i18n-ok
-    if (e.repeat) return;
+    if (e.repeat) { if (I.menu && /^(Arrow|Page)/.test(k)) pressed[k] = true; return; }   // (held: on through a long list)
     held[k] = true; pressed[k] = true; if (!window.ULTRA) I.family = e.isTrusted === false || e.__r36 ? (hand() === 'touch' ? 'touch' : I.family) : 'keyboard';   /* (a key a page made up is its own on-screen button, not somebody at a keyboard) */
     for (const f of listeners) f(k);
   });
@@ -191,7 +199,7 @@ export function createInput() {
       let dz = 0.1; try { const c = window.ultraSettings?.get('controls'); if (c && c.deadzone != null) dz = Math.max(0.02, Math.min(0.5, c.deadzone > 1 ? c.deadzone / 100 : c.deadzone)); } catch (e) {}
       const pads = navigator.getGamepads ? navigator.getGamepads() : null, pad = pads && (pads[0] || pads[1]);
       if (pad) {
-        const sx = pad.axes[0] || 0, sy = (pad.buttons[7] ? pad.buttons[7].value : 0) - (pad.buttons[6] ? pad.buttons[6].value : 0) - (pad.axes[1] || 0);
+        const sx = pad.axes[0] || 0, sy = (window.ULTRA ? (pad.buttons[7] ? pad.buttons[7].value : 0) - (pad.buttons[6] ? pad.buttons[6].value : 0) : 0) - (pad.axes[1] || 0);   // (7 and 6 are up and down on a console only; on a pad at a computer they are the triggers, 26 Dec)
         if (Math.abs(sx) > dz) x = Math.max(-1, Math.min(1, sx / 0.9));
         if (Math.abs(sy) > dz) y = Math.max(-1, Math.min(1, sy / 0.9));
       }
@@ -323,14 +331,7 @@ export function creditsFromMarkdown(md, title) {
 }
 
 // ---------------------------------------------------------------- the shell
-// SELF-UPDATE (15 Dec): on the console, the store client (127.0.0.1:8083) says whether a newer signed version of this game
-// is ready; the pause menu then shows one "Update ready" line. Nothing installs during play: it is queued to go on after
-// quit, and picking the line saves, quits and has the game started again once the update is on.
-export function selfUpdate(o, on = !!(typeof window !== 'undefined' && window.ULTRA), get = u => fetch(u).then(r => r.json())) {
-  const S = 'http://127.0.0.1:8083/store/', id = encodeURIComponent(o.id || ''), su = {ready: false};
-  su.check = () => (on && o.id ? get(S + 'mine?id=' + id).then(j => { su.ready = !!(j && j.update); if (su.ready) get(S + 'after-quit?id=' + id).catch(() => {}); }).catch(() => {}) : Promise.resolve());
-  su.item = (label, save, quit) => su.ready ? [{icon: 'go', label, act: () => { save(); get(S + 'after-quit?id=' + id + '&relaunch=1').catch(() => {}).then(() => quit()); }}] : [];
-  return su; }
+// (a game has no update code: the console looks, loads and asks, at its own menu. 25 Dec 2026)
 
 // warm-start (15 Dec, standard item warm-start: no frame over 50 ms in the first 5 s of play). Behind the loading card:
 // upload every texture, compile every program, then draw the scene once offscreen (a small render target when THREE is
@@ -358,21 +359,11 @@ export async function warmScene(r, scene, cam, {loader: L = null, THREE = null, 
   return {ms: Math.round(performance.now() - t), textures: n};
 }
 
-// kid mode and the game's rating (18 Dec: 3 games failed standard/player-context on their rating alone, one cause): the
-// console's one rule (games/_home/home.mjs kidSafe) decides, here in the shell, for every game. A game rated teen or mature,
-// or marked "kidSafe": false, does not start in kid mode (a profile that is a kid, or Kid mode On); "kidSafe": true and
-// everyone / everyone10 play. Read from ultra-game.json, or createShell({rating, kidSafe}).
-export function kidLocked(meta) {
-  const m = meta || {};
-  if (m.kidSafe === true) return false;
-  return m.kidSafe === false || /mature|teen/i.test(String(m.rating || ''));
-}
-
 export function createShell(o) {
   const T = Object.assign({}, DEF_THEME, o.theme || {});
   const input = o.input || createInput();
   const save = createSave(Object.assign({key: (o.id || 'game') + '-save'}, o.save || {}));
-  const CS = createCloudSync({save, key: (o.id || 'game') + '-save', id: String((globalThis.location && location.pathname) || '').split('/').filter(Boolean)[0] || o.id || 'game', saveOpts: o.save || {}, screen: () => sh.screen});   // (cloud saves: title and pause, below)
+  const CS = createCloudSync({save, onAdopt: () => { const m = save.data.mix; if (m && audio.setVol) for (const b in m) audio.setVol(b, m[b]); }, id: String((globalThis.location && location.pathname) || '').split('/').filter(Boolean)[0] || o.id || 'game', saveOpts: o.save || {}, screen: () => sh.screen}); CS.ask();   // (cloud saves: title and pause, below)
   const audio = o.audio || createMixer(o.sounds || {}, save.data.mix || {});
   if (save.data.mix) Object.assign(audio.vol, save.data.mix);
   input.onKey(() => audio.start());
@@ -384,13 +375,27 @@ export function createShell(o) {
   }
   const ULTRA = !!window.ULTRA;
   // the player's settings (kid mode, language, text size, colour vision, motion) come with the shell: every game reads them from
-  // sh.player. A game passes its own only for more languages: player: createPlayer({langs: [...]}). (14 Dec: 47 games had none)
+  // sh.player, in the languages of `langs`. A game that made its own player with no languages gets them too (25 Dec 2026: createPlayer() beside langs: ['en', 'es'] stayed English)
   const PL = o.player || createPlayer({langs: o.langs || ['en'], first: o.lang || ''}); try { window.ultraPlayer = PL; } catch (e) {}
+  if (o.player && o.langs && PL.speaks) PL.speaks(o.langs, o.lang || '');
   if (PL && PL.lang) setLanguage(PL.lang);
   if (PL && PL.on) PL.on(p => { setLanguage(p.lang); sh.refresh(); });
+  // the game's own old "motion" row is gone (motion: true) and somebody had set it to less: that choice goes over to the one switch, never back to full by itself
+  const carryMotion = () => { const v = (save.data.settings || {}).motion; if (!o.motion || !PL || !PL.carryCalm || (o.settings || []).some(r => r.id === 'motion')) return;
+    if (v === false || typeof v === 'number' && v < 1 || /^(reduced|less|low|off|none)$/i.test(v)) PL.carryCalm(() => { if (save.data.settings) delete save.data.settings.motion; save.write(); }); };
+  carryMotion();
+  // A game of the kids type (made for small children) starts with Easy on, old save or new: nobody is hurt by it there, and an Easy run is on no list (25 Dec 2026).
+  // THE EASY WAY (kit/easy, 25 Dec 2026): createShell({easy: true}) or easy: {help, saves: [the keys of a save the game keeps itself]}. One for every game: on for a new save, off for an old one,
+  // one row on the title, and the game reads shell.easy.on. It asks nothing about who plays or on what: not the Kids switch (which only hides), not the model of the console.
+  const EZ = o.easy ? createEasy({id: o.id || 'game', who: () => PL && PL.easy, ...(o.easy === true ? {} : o.easy), fresh: o.easy.fresh ?? (() => !!(o.kit && o.kit.type === 'kids') || save.from === 'defaults' && !hasSave(o.easy.saves || []))}) : null;
+  if (EZ && PL && PL.on) PL.on(() => EZ.refresh());   // (the player's own default, chosen on their page in Settings, may change while the game is open)
+  // An Easy run is on no board, whatever the game sends (25 Dec 2026: "Score 0 Best 0"). Awards stay the player's
+  if (EZ && o.progress && typeof o.progress.submit === 'function') { const send = o.progress.submit.bind(o.progress); o.progress.submit = (...x) => EZ.on ? null : send(...x); }
+  if (EZ && o.kit) { const up = () => { o.kit.upIsUp = o.kit.keepsHeld = EZ.on; }; up(); EZ.onChange(up); }
   const sh = {
-    T, input, save, audio, player: PL, shake: v => PL && PL.shake ? PL.shake(v) : v, progress: o.progress || null, menu: null, stack: [], screen: 'loading', u: 1, W: 0, H: 0, minPx: 21,
+    T, input, save, audio, player: PL, easy: EZ, shake: v => PL && PL.shake ? PL.shake(v) : v, progress: o.progress || null, menu: null, stack: [], screen: 'loading', u: 1, W: 0, H: 0, minPx: 21,
     get data() { return save.data; },
+    turn: () => turn(), inTurns: w => inTurns(w),   // (in the game's own loading, between two pieces of work: the loading card gets a picture when one is due. turns.mjs)
   };
   sh.cloud = () => CS;
 
@@ -400,12 +405,17 @@ export function createShell(o) {
     document.body.appendChild(c); c.hidden = hidden; return c;
   };
   sh.place = (c, w, h, css) => { c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); c.setAttribute('style', 'position:fixed;' + css + `width:${c.width}px;height:${c.height}px;pointer-events:none;`); };
-  const L = sh.layer('shell-menu');
-  // a hidden layer keeps no screen-sized picture (16 Dec: r36-gate overlay-canvas, and 2 MB a layer on a 1 GB R36S); it is placed again when shown
-  const hideL = () => { L.hidden = true; if (L.width > 1 || L.height > 1) { L.width = L.height = 1; sig = ''; } };
-  sh.resize = (W = window.innerWidth, H = window.innerHeight) => {
+  // where the website's own Back stands over the game on a phone held level (its page is ours, so it can be asked), in this window's points. Hidden or beside the picture: null
+  const siteBack = () => { if (ULTRA) return null; try { const P = window.parent; if (!P || P === window) return null; const b = P.document.querySelector('#pad .b[data-b=BACK]'), f = window.frameElement; if (!b || !f) return null; const q = b.getBoundingClientRect(), r = f.getBoundingClientRect(), k = window.innerWidth / (r.width || 1), y = (q.top - r.top) * k; return q.width > 0 && y < window.innerHeight ? {x: (q.left - r.left) * k, y, w: q.width * k, h: q.height * k} : null; } catch (e) { return null; } };
+  let backWas = '', looks = 0; const around = () => { if (ULTRA || !sh.menu || looks++ % 6) return; if (ownSize && (window.innerWidth !== sh.W || window.innerHeight !== sh.H)) return sh.resize(); const b = JSON.stringify(siteBack()); if (b !== backWas) { backWas = b; if (UI.shown) UI.redraw(); } };   // (Back comes a moment after the menu does; and a size told late is read here)
+  // the shared screens; their page is the layer #shell-menu, which the console's sticks and the website look for. Hidden, a layer keeps no screen-sized picture
+  const SND = {move: () => audio.play('tick', 1.2, 0.5) || audio.play('ui-move'), act: () => audio.play('click', 1) || audio.play('ui-ok')};
+  const UI = createLook({id: 'shell-menu', keys: false, back: o.picture || 'scene', family: () => input.family, text: () => (PL && PL.text) || 1, calm: () => !!PL && PL.motion === false, sound: k => { if (SND[k]) SND[k](); },
+    screen: () => [sh.W, sh.H], room: () => { const r = sh.room(); return r.w < sh.W || r.h < sh.H ? r : null; }, list: 620, taken: siteBack});
+  sh.look = UI; const L = UI.canvas, hideL = () => { if (paneled) { paneled = false; UI.panel(null); } UI.hide(); if (!L.hidden) { L.hidden = true; L.width = L.height = 1; } sig = drawn = ''; cur = null; };
+  let ownSize = true; sh.resize = (W0, H0) => { const W = W0 ?? window.innerWidth, H = H0 ?? window.innerHeight; ownSize = W0 === undefined;
     sh.W = W; sh.H = H; sh.u = Math.min(W, H) / 720; sh.minPx = minTextPx(W, H);
-    sh.place(L, W, H, 'left:0px;top:0px;'); sig = '';
+    sig = drawn = ''; stirred = performance.now(); if (UI.shown) UI.redraw();
   };
   /** a canvas font at `px` (written for a 720-high screen), never under the readable floor */
   sh.font = (px, weight = 700) => `${weight} ${sh.px(px)}px ${T.font}`;
@@ -423,12 +433,17 @@ export function createShell(o) {
   // ---- menus: a stack; open() pushes, replace() swaps the top, back() pops, close() clears ----
   // m: {kind: 'list' (default) | 'loading' | custom, title, sub, body: [str | {h} | {kv: [a, b]} | {t, c}],
   //     items: [{label, sub, right, disabled, act}], sel, back: fn | false, footer, draw(x, m, shell), keys(m, shell)}
-  let sig = '', gen = 0;
-  // the menu layer goes on top of the game's own layers whenever a menu opens (layers stack in DOM order)
-  const raise = () => { try { if (document.body.lastChild !== L) document.body.appendChild(L); } catch (e) {} };
+  // on the title a menu is a page beside the places; form: true (a question, a refusal) lays it over the page. Over a game every menu is a form
+  let sig = '', gen = 0, drawn = '', cur = null, at = -1, chose = null, opening = '', fresh = 0;
   // (20 Dec, found by Quoll: opened during play, a menu starts with no presses waiting, as pause() does: an old B closed it, an old A took its first item)
-  sh.open = m => { if (sh.menu) sh.stack.push(sh.menu); else { raise(); input.clear(); o.kit?.flush?.(); } sh.menu = sh.norm(m); gen++; sig = ''; return sh.menu; };
-  sh.replace = m => { sh.menu = sh.norm(m); gen++; sig = ''; return sh.menu; };
+  sh.open = m => { if (sh.menu) sh.stack.push(sh.menu); else { input.clear(); o.kit?.flush?.(); } if (opening && !m.place) m.place = opening; opening = ''; sh.menu = sh.norm(m); gen++; sig = ''; return sh.menu; };
+  // A GAME THAT CANNOT START (26 Dec 2026): one card for every game, and B, A and START leave it. The error goes to the log only. sh.failed(error) from the game's own catch; a game that still writes its own card
+  // while it loads (sh.replace with words and nothing to press: "Could not launch" and the raw error, where no button did anything) gets this one
+  sh.failed = e => { console.error('could not start: ' + (e && (e.stack || e.message) || e)); const leave = () => { if (window.ultraLeave) window.ultraLeave(); else if (ULTRA) location.href = '/'; else sh.quit(); };
+    playSig(false); sh.screen = 'failed'; sh.stack.length = 0; input.clear(); sh.menu = failMenu = sh.norm({title: t('noStart'), back: leave, items: [{icon: 'back', label: t('back'), act: leave}]}); gen++; sig = ''; draw();
+    const beat = () => { if (sh.menu !== failMenu) return; sh.frame(1 / 30); if (sh.menu === failMenu) sh.draw(); requestAnimationFrame(beat); }; requestAnimationFrame(beat); return sh.menu; };   // (its own beat: a game's loop asks for no buttons before it has loaded)
+  let failMenu = null;
+  sh.replace = m => { if (sh.screen === 'loading' && m !== loadMenu && !(m.items || []).length && m.back === undefined) return sh.failed([m.title, ...(m.body || [])].map(l => l && l.t || l).join(': ')); sh.menu = sh.norm(m); gen++; sig = ''; return sh.menu; };
   sh.close = () => { sh.menu = null; sh.stack.length = 0; gen++; sig = ''; hideL(); };
   sh.back = () => {
     const m = sh.menu; if (!m) return;
@@ -438,150 +453,108 @@ export function createShell(o) {
     if (!sh.menu) { hideL(); if (sh.screen === 'pause') sh.resume(); }
   };
   sh.norm = m => { m.sel = Math.max(0, Math.min((m.items || []).length - 1, m.sel || 0)); if (m.items && m.items[m.sel]?.disabled) { const i = m.items.findIndex(i => !i.disabled); if (i >= 0) m.sel = i; } return m; };
-  sh.refresh = () => { sig = ''; };
+  sh.refresh = () => { sig = ''; fresh++; };
 
-  // ---- teaching: the pointing hand shows on the chosen tile until the player has chosen three times ----
-  const TAUGHT = 'ultra-shell-taught'; let taught = 0; try { taught = +localStorage.getItem(TAUGHT) || 0; } catch (e) {}
-  const learnt = () => { if (taught < 3) { taught++; try { localStorage.setItem(TAUGHT, String(taught)); } catch (e) {} } };
-  sh.teaching = () => taught < 3;
-  const cols = m => m.cols || (m.items.length <= 3 ? m.items.length : m.items.length === 4 ? 2 : 3);
-
+  // ---- a menu with its own drawing keeps the plain way through its items; the shared screens move by themselves ----
+  const ownDraw = m => m.kind === 'loading' || !!m.draw;
+  // The website's player looks at the shell to know when its touch buttons must step aside, and presses a row itself when a finger is on it. The shared screens take
+  // fingers and swipes themselves, so it is given a stand-in: every item stands where it stands, and each look is a new menu, which is how the player knows that its own
+  // press is too late (else a finger counts twice). A menu that draws itself is shown as it is. (25 Dec 2026, found by Wakeburn: the stick lay over "Player" on a phone)
+  if (!ULTRA) { const FAR = [-1e6, -1e6, 0, 0]; window.__R36sh = new Proxy(sh, {get(s, k) { const m = s[k]; if (k !== 'menu' || !m || ownDraw(m)) return m;
+    const at = UI.spots, l = m.items && m.items.length ? m.items : [{label: m.title || o.title || 'R36'}]; return {title: m.title, kind: 'list', back: m.back, home: m.home, place: m.place, items: l, _rows: l.map((it, i) => at['i' + i] || FAR), get sel() { return m.sel; }, set sel(i) { m.sel = i; }}; }}); }   // i18n-ok
   function menuKeys() {
     const m = sh.menu; if (!m) return;
     const g = gen, items = m.items || [], n = items.length;
     if (m.keys && m.keys(m, sh) === true) return;
     if (gen !== g || sh.menu !== m) return;                      // its own keys changed the menu: done this frame
-    if (m.kind === 'tiles' && n) {                               // a grid: the D-pad moves in two directions
-      const c = cols(m), mv = (dx, dy) => { let i = m.sel; const r = Math.floor(i / c), q = i % c;
-        if (dx) i = r * c + Math.max(0, Math.min(c - 1, q + dx)); if (dy) i = Math.max(0, Math.min(n - 1, i + dy * c)); if (i >= n) i = n - 1;
-        if (i !== m.sel) { m.sel = i; audio.play('tick', 1.2, 0.5) || audio.play('ui-move'); } };
-      if (input.took('LEFT')) mv(-1, 0); if (input.took('RIGHT')) mv(1, 0); if (input.took('UP')) mv(0, -1); if (input.took('DOWN')) mv(0, 1); }
-    const up = m.kind === 'tiles' ? false : input.took('UP'), down = m.kind === 'tiles' ? false : input.took('DOWN');
-    if (n && (up || down)) {
-      let i = m.sel; for (let k = 0; k < n; k++) { i = (i + (up ? n - 1 : 1)) % n; if (!items[i].disabled || m.kind === 'pick') break; }
-      m.sel = i; audio.play('tick', 1.2, 0.5) || audio.play('ui-move');
-    }
-    const it = items[m.sel];
-    if (it && it.choices && (input.took('LEFT') || input.took('RIGHT'))) { it.act?.(); return; }
-    if (input.took('A')) {
-      if (it && !it.disabled && it.act) { learnt(); audio.play('click', 1) || audio.play('ui-ok'); it.act(it); }
-      else if (it && m.pick) { m.pick(it); }
-      else if (it) audio.play('block', 1.4, 0.5);
-      return;                                                     // the action may have changed or closed the menu
-    }
-    if (input.took('B') || (input.took('START') && sh.screen === 'pause' && sh.stack.length === 0)) {
-      if (sh.screen === 'pause' && sh.stack.length === 0 && m === pauseMenu) { sh.resume(); return; }
-      sh.back(); return;
-    }
+    if (!ownDraw(m)) { lookKeys(m, g); return; }
+    const up = input.took('UP'), down = input.took('DOWN');
+    if (n && (up || down)) { let i = m.sel; for (let k = 0; k < n; k++) { i = (i + (up ? n - 1 : 1)) % n; if (!items[i].disabled || m.kind === 'pick') break; } m.sel = i; SND.move(); }
+    if (input.took('A')) { if (n) press(m.sel, true); return; }    // the action may have changed or closed the menu
+    if (input.took('B') || (input.took('START') && m === pauseMenu && sh.stack.length === 0)) { sh.back(); return; }
     input.took('START');                                          // START does nothing else inside a menu
   }
 
-  // ON A PHONE THE PAGE'S BUTTONS STAND OVER THE GAME (20 Dec 2026): every list, tile and hint is drawn in the largest part of the screen that no button covers. Anywhere else this is the whole screen
-  let BX = null; const whole = () => ({x: 0, y: 0, w: L.width, h: L.height}), room = () => BX || whole(); sh.room = () => { const q = input.family === 'touch' || hand() === 'touch' ? padSpots(L.width, L.height) : null; return q ? clearOf(L.width, L.height, q) : whole(); };
-  function drawList(x, m) {
-    const u = sh.u, {w: W, h: H} = room();
-    if (m.shade !== false && !BX) { x.fillStyle = T.shade; x.fillRect(0, 0, W, H); }   // (in a part of the screen, the whole of it is shaded already)
-    const pw = Math.min(W - 32 * u, 620 * u), px = (W - pw) / 2;
-    let y = 64 * u;
-    x.textAlign = 'center'; x.textBaseline = 'middle';
-    if (m.title) { x.font = sh.font(32); x.fillStyle = T.title; x.fillText(m.title, W / 2, y); y += sh.px(32) * 0.9 + 18 * u; }
-    if (m.sub) { x.font = sh.font(18, 400); x.fillStyle = T.dim; for (const l of sh.wrap(x, m.sub, pw - 30 * u)) { x.fillText(l, W / 2, y); y += sh.px(18) * 1.25; } y += 8 * u; }
-    const items = m.items || [], ih = Math.max(sh.px(20) * (m.compact ? 1.9 : 2.4), (m.compact ? 46 : 58) * u);
-    // the rows end above the prompt bar, at the height the bar really has (24 Dec: 36 was left for it and it is up to 62 tall, so it lay over the last row; lists that came out a row short had hidden that)
-    const foot = m.prompts === false ? 44 * u : 34 * u + badgeR() + 14 * u, bottom = H - foot - (m.footer ? sh.px(16) * 1.6 : 0), itemsTop = bottom + 8 * u - items.length * ih;
-    if (m.body) {
-      x.textAlign = 'left';
-      const lh = sh.px(20) * 1.3, rows = [];   // (1.8.8: body text 17 to 20, read at arm's length on the console)
-      for (const p of m.body) {
-        if (p && p.h) { x.font = sh.font(22); for (const l of sh.wrap(x, p.h, pw - 40 * u)) rows.push({h: l, c: p.c}); }
-        else if (p && p.kv) rows.push({kv: p.kv, c: p.c});
-        else { x.font = sh.font(20, 400); for (const l of sh.wrap(x, typeof p === 'string' ? p : p.t, pw - 40 * u)) rows.push({t: l, c: p && p.c}); }
-      }
-      // long bodies (credits) scroll with up/down when the menu has a single item
-      const fit = Math.max(1, Math.floor((itemsTop - y - 6 * u) / lh));
-      m.scroll = Math.max(0, Math.min(m.scroll || 0, rows.length - fit));
-      for (const r of rows.slice(m.scroll, m.scroll + fit)) {
-        if (r.h) { x.font = sh.font(22); x.fillStyle = r.c || T.title; x.fillText(r.h, px + 20 * u, y); }
-        else if (r.kv) { x.font = sh.font(20, 400); x.fillStyle = T.ink; x.fillText(r.kv[0], px + 20 * u, y); x.textAlign = 'right'; x.fillStyle = r.c || T.dim; x.fillText(r.kv[1], px + pw - 20 * u, y); x.textAlign = 'left'; }
-        else { x.font = sh.font(20, 400); x.fillStyle = r.c || T.ink; x.fillText(r.t, px + 20 * u, y); }
-        y += lh;
-      }
-      if (rows.length > fit) { x.textAlign = 'center'; x.font = sh.font(16, 600); x.fillStyle = T.dim; x.fillText((m.scroll + fit < rows.length ? '▼ ' : '') + (m.scroll ? '▲ ' : '') + 'more', W / 2, itemsTop - 12 * u); }
-      m.maxScroll = Math.max(0, rows.length - fit);
-    }
-    const base = Math.max(y, itemsTop);
-    // a long list (courses) shows the rows that fit and scrolls with the chosen one, arrows where there is more (1.8.8: rows ran under the prompt bar. The last row needs no gap under it: counted in, every list came out one row short, 24 Dec)
-    const fitRows = Math.max(1, Math.floor((bottom + 8 * u - base) / ih + 0.001)), first = items.length <= fitRows ? 0 : Math.max(0, Math.min(items.length - fitRows, m.sel - Math.floor(fitRows / 2)));
-    if (first > 0 || first + fitRows < items.length) { x.textAlign = 'center'; x.font = sh.font(16, 700); x.fillStyle = T.accent; if (first > 0) x.fillText('▲', W / 2, base - 10 * u); if (first + fitRows < items.length) x.fillText('▼', px + pw - 14 * u, H - 34 * u); }
-    const top = base - first * ih;   // (rows above the window are skipped; the web pack's row hook reads iy as top + i * ih)
-    const subFits = ih - 8 * u >= sh.px(21) * 1.05 + sh.px(15) * 1.05 + 6 * u;   // (two lines in the row only when both fit: they overlapped at 640x480)
-    items.forEach((it, i) => {
-      if (i < first || i >= first + fitRows) return;
-      const iy = top + i * ih, on = i === m.sel, hh = ih - 8 * u;
-      if (!subFits && it.sub) it = {...it, sub: null};
-      x.fillStyle = on ? T.rowOn : T.row; sh.round(x, px, iy, pw, hh, 10 * u); x.fill();
-      if (on) { x.globalAlpha = sh.beat ? 1 : 0.7; x.strokeStyle = T.accent; x.lineWidth = 2 * u; sh.round(x, px, iy, pw, hh, 10 * u); x.stroke(); x.globalAlpha = 1; }
-      x.textAlign = 'left'; x.font = sh.font(21); x.fillStyle = it.disabled ? T.off : (on ? '#ffffff' : T.ink);
-      // (a narrow row: the name gives way to the value beside it, never under it)
-      let most = pw - 40 * u; if (it.right != null) { x.font = sh.font(19); most = Math.max(pw * .3, pw - 50 * u - x.measureText((it.choices ? '\u25C2 ' : '') + it.right + (it.choices ? ' \u25B8' : '')).width); x.font = sh.font(21); }
-      if (x.measureText(it.label).width > most) x.fillText(it.label, px + 20 * u, iy + (it.sub && on ? hh * 0.34 : hh / 2), most); else x.fillText(it.label, px + 20 * u, iy + (it.sub && on ? hh * 0.34 : hh / 2));
-      let rw = 0;
-      if (it.right != null) { const rt = (it.choices ? '◂ ' : '') + it.right + (it.choices ? ' ▸' : ''); x.textAlign = 'right'; x.font = sh.font(19); x.fillStyle = it.rightColor || T.accent; x.fillText(rt, px + pw - 18 * u, iy + hh / 2); rw = x.measureText(rt).width + 16 * u; }
-      if (it.sub && on) { x.textAlign = 'left'; x.font = sh.font(15, 400); x.fillStyle = T.dim; const w = pw - 40 * u - rw, l = sh.wrap(x, it.sub, w); x.fillText(l[0] + (l.length > 1 ? '…' : ''), px + 20 * u, iy + hh * 0.74); }
-    });
-    if (m.footer) { x.textAlign = 'center'; x.font = sh.font(16, 600); x.fillStyle = T.dim; x.fillText(m.footer, W / 2, m.prompts === false ? H - 26 * u : bottom + sh.px(16) * 0.9); }
-  }
+  /** the largest part of the screen that no button of the page covers (20 Dec 2026: on a phone the page's buttons may stand over the game). Anywhere else this is the whole screen */
+  sh.room = () => { const q = input.family === 'touch' || hand() === 'touch' ? padSpots(sh.W, sh.H) : null; return q ? clearOf(sh.W, sh.H, q) : {x: 0, y: 0, w: sh.W, h: sh.H}; };
 
-  // big icon tiles with one word each (title, pause, play with friends...): the standard look of every choice screen
-  function drawTiles(x, m) {
-    if (m.low) return drawLow(x, m);
-    const u = sh.u, {w: W, h: H} = room(), items = m.items || [], n = items.length, c = cols(m), rows = Math.ceil(n / c);
-    x.fillStyle = m.shade === false || BX ? 'rgba(0,0,0,0)' : T.shade; x.fillRect(0, 0, W, H);
-    x.textAlign = 'center'; x.textBaseline = 'middle';
-    let top = 40 * u;
-    if (m.title) { x.font = sh.font(m.titleSize || 36); x.fillStyle = T.title; x.fillText(m.title, W / 2, top + sh.px(36) / 2); top += sh.px(36) + 16 * u; }
-    if (m.sub) { /* at most two lines, never past the edge (24 Dec: a score, a best and a game's own words were one line, cut at both sides) */ x.font = sh.font(20, 400); x.fillStyle = T.dim; const room2 = W - 40 * u, lh = sh.px(20) * 1.25;
-      let ls = sh.wrap(x, m.sub, room2); if (ls.length > 2) ls = sh.wrap(x, String(m.sub).replace(/\n/g, '   '), room2); if (ls.length > 2) { let l = ls[1]; while (l && x.measureText(l + '\u2026').width > room2) l = l.slice(0, -1); ls = [ls[0], l.trimEnd() + '\u2026']; }
-      ls.forEach((l, i) => x.fillText(l, W / 2, top + sh.px(20) / 2 + lh * i, room2)); top += sh.px(20) + lh * (ls.length - 1) + 14 * u; }
-    if (m.head) top = m.head(x, top, sh) || top;
-    const bottom = H - 70 * u, gap = 16 * u, tw = Math.min((W - 40 * u - gap * (c - 1)) / c, 260 * u), th = Math.max(40 * u, Math.min((bottom - top - gap * (rows - 1)) / rows, tw * 0.95));
-    const x0 = (W - (tw * c + gap * (c - 1))) / 2; m._tiles = [];
-    items.forEach((it, i) => {
-      const tx = x0 + (i % c) * (tw + gap), ty = top + Math.floor(i / c) * (th + gap), on = i === m.sel;
-      x.fillStyle = it.disabled ? 'rgba(255,255,255,0.06)' : (it.color || ICON_COLOR[it.icon] || '#5c636a'); x.globalAlpha = on ? 1 : 0.72; rr(x, tx, ty, tw, th, 18 * u); x.fill(); x.globalAlpha = 1;
-      if (on) { x.lineWidth = 6 * u; x.strokeStyle = '#ffffff'; rr(x, tx - 3 * u, ty - 3 * u, tw + 6 * u, th + 6 * u, 20 * u); x.stroke(); }
-      let fs = it.small ? 22 : 26; x.font = sh.font(fs);
-      if (th < sh.px(fs) * 4.2) for (const min = fs * 0.68; fs > min && x.measureText(it.label).width > tw - 16 * u;) x.font = sh.font(--fs);   // (a low tile has no room for two lines and a picture: one smaller line)
-      const word = sh.px(fs), lines = sh.wrap(x, it.label, tw - 16 * u).slice(0, 2), words = word * (lines.length * 1.1 + 0.2), iconS = Math.max(10, Math.min(tw * 0.55, (th - words) * 0.82));   // (the picture has the room the words leave, one line or two)
-      const bare = lines.length > 1 && th - words < word * 0.9;   // (two lines on a low tile: the words alone, in the middle)
-      if (bare) {} else if (it.draw) it.draw(x, tx + tw / 2, ty + (th - words) / 2, iconS, sh); else drawIcon(x, it.icon || 'play', tx + tw / 2, ty + (th - words) / 2, iconS);
-      x.font = sh.font(fs); x.fillStyle = '#ffffff'; x.textAlign = 'center';
-      lines.forEach((l, j) => x.fillText(l, tx + tw / 2, ty + th - word * (lines.length - j) * 1.1 + word * 0.1 - (bare ? (th - words) / 2 : 0)));
-      m._tiles.push([tx, ty, tw, th]); });
-    if (sh.teaching() && !window.ULTRA && m._tiles[m.sel] && !m.noHand) { const [tx, ty, tw, th] = m._tiles[m.sel]; drawHand(x, tx + tw * 0.7, ty + th * 0.6, 70 * u, (performance.now() % 1000) / 1000); }
-  }
-  // A TITLE THAT KEEPS OUT OF THE PICTURE (20 Dec 2026, createShell({titleLow: true})): the game's name at the top, and the choices as one low row along the bottom, the picture beside the word, so the first
-  // thing anybody sees is the hero and the place. sh.titleAt says where the free part is (shares of the screen's height), for a game that frames its hero in it. Off unless a game asks; the same items and presses
-  function drawLow(x, m) {
-    const u = sh.u, {w: W, h: H, y: Y0} = room(), items = m.items || [], n = items.length, gap = 12 * u, c = n <= 4 ? n : 3, rows = Math.ceil(n / c), th = Math.max(sh.px(24) * 1.9, 60 * u), tw = Math.min((W - 28 * u - gap * (c - 1)) / c, 250 * u), x0 = (W - (tw * c + gap * (c - 1))) / 2, top = H - 72 * u - rows * th - (rows - 1) * gap;
-    x.textAlign = 'center'; x.textBaseline = 'middle'; const ty = 18 * u + sh.px(38) / 2; if (m.title) { let fs = 38; x.font = sh.font(fs); while (fs > 22 && x.measureText(m.title).width > W - 30 * u) x.font = sh.font(--fs); x.lineJoin = 'round'; x.lineWidth = Math.max(4, sh.px(fs) / 4.5); x.strokeStyle = T.titleEdge || 'rgba(6,16,30,.72)'; x.strokeText(m.title, W / 2, ty); x.fillStyle = T.title; x.fillText(m.title, W / 2, ty); }
-    if (m.sub) { /* a results screen: what happened, on a panel of its own so it reads over any picture */ x.font = sh.font(19, 600); const L2 = sh.wrap(x, m.sub, Math.min(W - 60 * u, 620 * u)).slice(0, 3), lh = sh.px(19) * 1.3, pw = Math.max(...L2.map(l => x.measureText(l).width)) + 36 * u, py = ty + sh.px(38) * 0.75; x.fillStyle = 'rgba(8,20,36,.78)'; rr(x, W / 2 - pw / 2, py, pw, L2.length * lh + 16 * u, 14 * u); x.fill(); x.fillStyle = '#ffffff'; L2.forEach((l, i) => x.fillText(l, W / 2, py + 8 * u + lh * (i + 0.5))); }
-    sh.titleAt = {from: ((BX ? BX.y : 0) + ty + sh.px(38) * 0.6) / L.height, to: ((BX ? BX.y : 0) + top) / L.height, foot: ((BX ? BX.y : 0) + H - 72 * u) / L.height, mid: ((BX ? BX.x : 0) + W / 2) / L.width}; void Y0; m._tiles = [];
-    items.forEach((it, i) => { const tx = x0 + (i % c) * (tw + gap), y = top + Math.floor(i / c) * (th + gap), on = i === m.sel; x.fillStyle = it.disabled ? 'rgba(60,60,70,.7)' : (it.color || ICON_COLOR[it.icon] || '#5c636a'); x.globalAlpha = on ? 1 : 0.88; rr(x, tx, y, tw, th, th * 0.32); x.fill(); x.globalAlpha = 1; if (on) { x.lineWidth = 5 * u; x.strokeStyle = '#ffffff'; rr(x, tx - 2 * u, y - 2 * u, tw + 4 * u, th + 4 * u, th * 0.34); x.stroke(); }
-      let fs = 24; const ic = th * 0.56; x.font = sh.font(fs); while (fs > 13 && x.measureText(it.label).width > tw - ic - 34 * u) x.font = sh.font(--fs); const w = x.measureText(it.label).width, icon = tw - w > ic + 22 * u, left = tx + (tw - w - (icon ? ic + 10 * u : 0)) / 2; if (icon) { if (it.draw) it.draw(x, left + ic / 2, y + th / 2, ic, sh); else drawIcon(x, it.icon || 'play', left + ic / 2, y + th / 2, ic); } x.font = sh.font(fs); x.fillStyle = '#ffffff'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(it.label, left + (icon ? ic + 10 * u : 0), y + th / 2); m._tiles.push([tx, y, tw, th]); }); x.textAlign = 'center';
-    if (sh.teaching() && !window.ULTRA && m._tiles[m.sel] && !m.noHand) { const [tx, y, tw2, th2] = m._tiles[m.sel]; drawHand(x, tx + tw2 * 0.88, y + th2 * 0.75, 46 * u, (performance.now() % 1000) / 1000); }
-  }
-  // the prompt bar: what A and B do here, with the player's own pad's labels
+  // ---- the menus on the shared screens: what m holds becomes rows ----
+  const home = () => { const r = sh.stack[0] || sh.menu; return sh.screen === 'title' && r && r.home ? r : null; };
+  const placeOf = () => { for (const m of [sh.menu, ...sh.stack.slice().reverse()]) if (m && m.place) return m.place; return 'play'; };
+  const has = (h, id) => h.items.some(i => i.place === id), words = v => typeof v === 'function' ? v() : v;
+  // REPLAYS: a game hands over {shelf, play, line} (replay-screen.mjs) and has the place every game has it at, after its own places and before Settings
+  const theirs = [...(o.places || []), ...(o.replays ? [replaysPlace(sh, o.replays)] : [])];
+  // six places are the most a phone's bottom bar takes: Play, Online, Settings and Player, and two of the game's (Replays is one of them). A seventh is not shown on a phone, and the maker is told when the game starts, so the check stops it
+  if (theirs.length > 2) console.error('[shell] ' + (4 + theirs.length) + ' places, six are the most: ' + theirs.slice(2).map(p => p.id).join(', ') + ' cannot stand on a phone. Put it inside another place.');
+  const placesOf = h => [{id: 'play', icon: 'play', label: t('play')}, ...(has(h, 'online') ? [{id: 'online', icon: 'online', label: t('online'), dot: invites.length > 0}] : []),
+    ...theirs.slice(0, sh.H > sh.W && !ULTRA ? 2 : 9).map(p => ({id: p.id, icon: p.icon || p.id, label: words(p.label)})), ...(has(h, 'settings') ? [{id: 'settings', icon: 'settings', label: t('settings')}] : []), ...(has(h, 'player') ? [{id: 'player', icon: 'account', label: t('player')}] : [])];
+  /** another place: everything open is left its own way first (a room is left, settings are kept) */
+  sh.goPlace = id => goPlace(id);
+  function goPlace(id) { const h = home(); if (!h) return; for (let i = 0; i < 24 && sh.menu !== h && sh.menu; i++) sh.back(); if (sh.menu !== h) { sig = drawn = ''; return; }
+    side = UI.focus === 'places'; const own = theirs.find(p => p.id === id), l = h.items.filter(i => i.place === id);
+    if (own) sh.open(Object.defineProperties({place: id}, Object.getOwnPropertyDescriptors(own.menu(sh)))); /* (as it is, with its getters: a list that changes while it is open, 26 Dec) */ else if (l.length === 1) { opening = id; l[0].act(l[0]); opening = ''; } else if (l.length) sh.open({title: t(id), place: id, get items() { return h.items.filter(i => i.place === id); }});
+    sig = drawn = ''; }
+  const TITLEWORD = /^(title|title screen|título|pantalla de título)$/i;   // i18n-ok (one word for the way back everywhere, whatever a game calls it: Main menu)
+  /** item i of the open menu is pressed */
+  function press(i, loud) { const m = sh.menu, it = m && m.items && m.items[i]; if (!it) return; m.sel = at = i; audio.start();
+    if (it.disabled) { if (m.pick) m.pick(it); else audio.play('block', 1.4, 0.5); return; } if (!it.act) { if (m.pick) m.pick(it); return; } if (loud) SND.act(); it.act(it); }
+  const turn = (i, d) => { const m = sh.menu, it = m && m.items && m.items[i]; if (!it || it.disabled) return; m.sel = at = i; audio.start(); if (it.turn) it.turn(d); else it.act?.(it); };
+  // a picture an item draws itself (a friend's face, a wave), made once
+  const made = new Map(); const picOf = it => { const k = [it.label, it.color, sh.u].join('|'); let c = made.get(k); if (!c) { if (made.size > 60) made.clear(); c = document.createElement('canvas'); c.width = 320; c.height = 200; const x = c.getContext('2d'); x.fillStyle = it.color || '#36245c'; x.fillRect(0, 0, 320, 200); try { it.draw(x, 160, 100, 170, sh); } catch (e) {} made.set(k, c); } return c; };
+  const GO = /^(play|resume|go|start)$/;
+  function rowsOf(m, page) { const rows = [], body = [], said = (m.items || []).some(i => i.sub || i.right != null); const told = (m.body || []).some(p => p && p.kv); let main = (m.items || []).some(i => i.main) ? null : false, n = 0;   // (told: a result, its choices are buttons. said: one row says more than its name: then all of them stand as rows, in one line down the left)
+    // a pause and a result (a form over the game that holds the way back to the main menu): all their choices are buttons with the words in the middle, and the first one, what most people press next, is the purple one
+    const plain = i => !i.turn && !i.choices && !i.dots && !i.image && !i.draw && i.right == null && i.pct == null, step = !page && !sh.stack.length && !m.form && (m.items || []).some(i => i.icon === 'home' || TITLEWORD.test(i.label) || i.label === t('mainMenu')) && m.items.every(plain);
+    const line = (l, s) => l.push({kind: 'text', id: 't' + n++, label: s});
+    for (const p of m.body || []) { if (p && p.h) body.push({kind: 'head', id: 't' + n++, label: p.h}); else if (p && p.kv) body.push({id: 't' + n++, label: p.kv[0], right: p.kv[1], info: true, rightColour: p.c}); else if (p) line(body, typeof p === 'string' ? p : p.t); }
+    if (page && m.sub) line(rows, m.sub); if (!m.after) rows.push(...body);   // (after: the choices first, what there is to read under them, the way back last)
+    (m.items || []).forEach((it, i) => { if (m.after && it.icon === 'back') rows.push(...body.splice(0)); if ((m.home && (it.place || it.aside)) || (it.icon === 'quit' && !leaves)) return; const act = () => press(i), r = {id: 'i' + i, label: TITLEWORD.test(it.label) ? t('mainMenu') : it.label, does: it.does, off: (it.disabled && m.kind !== 'pick') || undefined};
+      if (it.dots) rows.push({...r, value: it.right ?? '', dots: it.dots, dot: it.dot, grid: it.grid, bare: it.bare, turn: d => turn(i, d), pick: (n, now) => { m.sel = at = i; audio.start(); it.pick?.(n, now); }, act});   // (colours: {dots: [0xrrggbb], dot: the chosen one, pick: (i, now) => {}, turn: d => {}})
+      else if (it.choices || it.turn) rows.push({...r, sub: it.sub, value: it.right ?? '', turn: d => turn(i, d), ...(it.turn && it.act && it.act !== it.turn ? {act} : {})});   // (a row that turns and also starts something: left and right turn it, A does it. 26 Dec: "2 players")
+      else if (it.flat && (it.image || it.draw)) rows.push({...r, sub: it.sub, image: it.image || picOf(it), act});   // (flat: a line of the list with its picture at the left)
+      else if (it.image || it.draw) rows.push({...r, kind: 'tile', sub: it.sub, image: it.image || picOf(it), act});
+      else if (!main && !it.disabled && (step || it.sub == null) && (it.main ?? (main === false && (step || (m.kind === 'tiles' && GO.test(it.icon || '')))))) { main = true; rows.push({...r, kind: 'main', sub: it.sub, act}); }
+      else if (step || ((m.kind === 'tiles' || told) && !page && !said)) rows.push({...r, kind: 'button', sub: it.sub, act});
+      else rows.push({...r, sub: it.sub, icon: it.mark, pct: it.pct, grey: it.grey, right: it.right, rightColour: it.rightColor, button: it.button, lock: it.disabled || undefined, act}); });
+    if (m.after) rows.push(...body); if (m.footer) line(rows, m.footer); return rows; }
+  const leaves = ULTRA || window.parent !== window;   // (a game open by itself in a browser has nowhere to quit to)
+  // the game's name over the places: one line, or two smaller ones
+  const nameOf = () => { const h = home(); return String((h && h.title) || o.title || ''); };
+  const logo = (x, S) => { const w = S.side - 32, face = px => { x.font = `700 ${px}px ${LOOK_FONT}`; }, name = nameOf(); let px = S.kind === 'wide' ? 30 : 27; face(px); while (px > 21 && x.measureText(name).width > w) face(--px); x.fillStyle = '#faf8ff'; x.textAlign = 'left'; x.textBaseline = 'middle';
+    let l = [name]; if (x.measureText(name).width > w) { px = 20; face(px); const q = sh.wrap(x, name, w); l = q.length > 2 ? [q[0], q.slice(1).join(' ')] : q; } l.forEach((s, i) => { let c = s; while (c.length > 1 && x.measureText(c).width > w) c = c.slice(0, -1); x.fillText(c === s ? s : c.slice(0, -1).trimEnd() + '\u2026', 18, S.titleY + (i - (l.length - 1) / 2) * px * 1.15); }); };
+  // the pictures an online screen draws over its rows (the code, who is here): drawn as before, in the box it has now
+  const headIn = (m, x, w, u) => { const W = sh.W; sh.W = w; try { return m.head(x, 0, sh) || 0; } finally { sh.W = W; } };
+  let side = false, wasPlaces = '', paneled = false, scratch = null, draws = 0, sent = 0;
+  function put(m) { const h = home(), page = !!h && !m.form, news = m !== cur, P = h ? placesOf(h) : [], pl = h ? placeOf() : '', ps = JSON.stringify(P);
+    if (!UI.shown || ps !== wasPlaces || (h && UI.place !== pl)) { wasPlaces = ps; UI.show({places: P, place: pl, logo, logoKey: nameOf, onPlace: goPlace, onBack: () => { if (home() && placeOf() !== 'play') { goPlace('play'); draw(); } }, ...(h ? {} : {page: {rows: []}})}); drawn = ''; }
+    const S = UI.size, p = {title: m.home ? (S.bar ? nameOf() : t('play')) : m.title || '', rows: rowsOf(m, page), text: page ? '' : m.sub || ''};
+    if (m.head) { scratch = scratch || document.createElement('canvas').getContext('2d'); const w = (page ? S.cw : Math.min(S.kind === 'handheld' ? 480 : 440, S.W - 32) - 40) * S.u, tall = headIn(m, scratch, w); if (tall > 1) { p.hole = tall / S.u + 8; p.artKey = (m.sig ? m.sig() : '') + '|' + fresh; p.art = (x, b, S1) => { x.save(); x.translate(b.x, b.y + 4); x.scale(1 / S1.u, 1 / S1.u); headIn(m, x, b.w * S1.u); x.restore(); }; } }
+    for (const k of ['hole', 'over', 'art', 'artKey', 'foot', 'roomy', 'button', 'tabs', 'tab', 'onTab', 'search', 'wide']) if (m[k] !== undefined && p[k] === undefined) p[k] = m[k];   // (what else a page of the shared screens can hold)
+    const key = JSON.stringify([page, m.back !== false, p], (k, v) => v && v.getContext ? '#' + k : v), want = 'i' + m.sel, row = (news || m.sel !== at) && p.rows.some(r => r.id === want && !r.off) ? want : undefined;
+    if (key !== drawn || row !== undefined || news) { drawn = key; at = m.sel; cur = m;
+      if (m.back !== false && !m.home && !(page && m.place && sh.stack.length === 1)) p.onBack = () => sh.back();
+      if (page) { if (paneled) UI.panel(null); paneled = false; UI.page(p, {row, fresh: news, focus: news && !side ? 'content' : undefined}); side = false; } else { paneled = true; UI.panel(p, {row, fresh: news}); }
+      chose = UI.chosen; if (o.titleLow && m.home) { const f = UI.free; if (f) sh.titleAt = {from: f.y, to: f.y + f.h, foot: f.y + f.h, mid: f.x + f.w / 2}; } } }
+  // the row the shared screens have chosen is the menu's own sel (games, tests and behaviour QA read it there)
+  const follow = m => { const c = UI.chosen; if (c === chose) return; chose = c; if (c && /^i\d+$/.test(c)) m.sel = at = +c.slice(1); };
+  const PRESS = [['UP', 'up'], ['DOWN', 'down'], ['LEFT', 'left'], ['RIGHT', 'right'], ['A', 'a'], ['B', 'b'], ['L', 'l']];   // i18n-ok
+  function lookKeys(m, g) { if (m !== cur || m.sel !== at || !UI.shown) put(m); follow(m);
+    for (const [b, k] of PRESS) { if (!input.took(b)) continue;
+      if (k === 'a' && UI.focus === 'content' && UI.chosen !== 'i' + m.sel && (m.items || [])[m.sel] && m.home) press(m.sel, true);   // (chosen by the game or a test, and it stands in another place)
+      else { UI.key(k); if (sh.menu === m) follow(m); }
+      if (gen !== g || sh.menu !== m) return; }                   // the press may have changed or closed the menu
+    if (input.took('START')) { if (m === failMenu) sh.back(); else if (m === pauseMenu && sh.screen === 'pause' && !sh.stack.length) sh.resume(); else if (!ULTRA && input.family === 'keyboard') { UI.key('b'); if (sh.menu === m) follow(m); } } }   // (Esc on a keyboard is START in play and, as the line at the foot says, Back in a menu)
+
+  // the prompt bar of a menu that draws itself: what A and B do here, with the player's own pad's labels
   const badgeR = () => Math.max(sh.px(20) * 0.75, (sh.minPx + 1) / 1.1);   // (a badge's letter is 1.1 r tall: never under the readable floor)
   function drawPrompts(x, m) {
-    if (m.prompts === false || m.kind === 'loading') return; const u = sh.u, {w: W, h: H} = room(), f = input.family === 'touch' ? 'ultra' : input.family, r = badgeR();
+    if (m.prompts === false || m.kind === 'loading') return; const u = sh.u, W = sh.W, H = sh.H, f = input.family === 'touch' ? 'ultra' : input.family, r = badgeR();
     const parts = [['A', m.aWord || t('choose')]]; if (m.back !== false) parts.push(['B', t('back')]);
     x.font = sh.font(20); let w = 0; const ws = parts.map(([b, word]) => { const lab = glyphFor(b, f); const bw = lab.length > 2 ? r * (0.9 + lab.length * 0.42) : 2 * r; const tw2 = x.measureText(word).width; w += bw + 10 * u + tw2 + 30 * u; return [lab, bw, word, tw2]; });
     let px = (W - w + 30 * u) / 2; const y = H - 34 * u;
     x.fillStyle = 'rgba(0,0,0,0.45)'; rr(x, px - 16 * u, y - r - 8 * u, w + 2 * u, 2 * r + 16 * u, r + 8 * u); x.fill();
-    const pulse = sh.teaching() ? (window.ULTRA ? 1.12 : 1.08 + 0.08 * Math.sin(performance.now() / 160)) : 1;   // (on the console the badge stands still: 20 redraws a second of a full-screen layer took about half the CPU on the title, BLACKLINE 16 Dec 2026)
     m._prompts = []; const marks = parts.map(q => q[0]); let pi = 0;   // (where each one is drawn, so a finger can press it)
-    for (const [lab, bw, word, tw2] of ws) { m._prompts.push([marks[pi++], px - 15 * u, y - 34 * u, bw + 10 * u + tw2 + 30 * u, 68 * u]); drawBadge(x, lab, px + bw / 2, y, r * (lab === glyphFor('A', f) ? pulse : 1), f, T.font); px += bw + 10 * u;
+    for (const [lab, bw, word, tw2] of ws) { m._prompts.push([marks[pi++], px - 15 * u, y - 34 * u, bw + 10 * u + tw2 + 30 * u, 68 * u]); drawBadge(x, lab, px + bw / 2, y, r, f, T.font); px += bw + 10 * u;
       x.fillStyle = '#ffffff'; x.font = sh.font(20); x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(word, px, y); px += tw2 + 30 * u; }
   }
 
@@ -602,32 +575,30 @@ export function createShell(o) {
   function draw() {
     const m = sh.menu;
     if (!m) { hideL(); return; }
-    if (L.width !== Math.max(1, Math.round(sh.W)) || L.height !== Math.max(1, Math.round(sh.H))) sh.place(L, sh.W, sh.H, 'left:0px;top:0px;');
-    L.hidden = false;
-    // the selection breathes at 2 steps a second: a menu left up never shows the same picture for long, so the runtime's
-    // screen watchdog (no frame shown for 6 s = screen-nodraw fault) never fires on a results or pause screen
-    sh.beat = Math.floor(performance.now() / 500) % 2;
-    const anim = (sh.teaching() && !window.ULTRA) || m.animate ? Math.floor(performance.now() / 50) : 0;   // (the hand and the pulsing badge move)
-    const s = gen + '|' + m.sel + '|' + (m.scroll || 0) + '|' + (m.progress || 0).toFixed(2) + '|' + sh.beat + '|' + anim + '|' + input.family + handSig() + '|' + (m.sig ? m.sig() : '');
-    if (s === sig) return; sig = s;
-    const x = L.getContext('2d'); x.clearRect(0, 0, L.width, L.height); x.textBaseline = 'middle';
-    const R0 = m.kind === 'loading' || (m.draw && !m.roomy) ? null : sh.room(); BX = R0 && (R0.w < L.width || R0.h < L.height) ? R0 : null; m._at = BX ? [BX.x, BX.y] : null;
-    if (BX) { if (m.shade !== false) { x.fillStyle = T.shade; x.fillRect(0, 0, L.width, L.height); } x.save(); x.translate(BX.x, BX.y); }
-    if (m.draw) m.draw(x, m, sh); else if (m.kind === 'loading') drawLoading(x, m); else if (m.kind === 'tiles') drawTiles(x, BX ? Object.assign(m, {}) : m); else drawList(x, m);
-    drawPrompts(x, m); if (BX) { x.restore(); BX = null; }
+    // looked at again twice a second, so words a menu works out itself (a count, a time) stay right; the picture is sent only when they changed
+    const now = performance.now(), own = ownDraw(m), s = [gen, m.sel, m.scroll || 0, (m.progress || 0).toFixed(2), Math.floor(now / 500), own && m.animate ? Math.floor(now / 50) : 0, input.family + handSig(), m.sig ? m.sig() : ''].join('|');
+    if (own) { drawOwn(m, s); return; }
+    if (s !== sig) { sig = s; if (wasOwn) { wasOwn = false; hideL(); sig = s; } put(m); }
+    if (UI.waiting) UI.now();
+    if (UI.draws !== draws) { draws = UI.draws; sent = stirred = now; } else if (ULTRA && now - sent > 4500) UI.again();   // (a still menu on a console: one small picture now and then, or its watch takes the quiet for a fault)
+  }
+  let wasOwn = false; sh.ownLayer = () => L;
+  function drawOwn(m, s) { if (!wasOwn) { hideL(); wasOwn = true; } if (s === sig) return; sig = s; if (m.bare && m.bare()) { if (!L.hidden) { L.hidden = true; L.width = L.height = 1; } return; }   // (a replay with nothing over it: no layer at all)
+    if (L.hidden || L.width !== Math.max(1, Math.round(sh.W)) || L.height !== Math.max(1, Math.round(sh.H))) sh.place(L, sh.W, sh.H, 'left:0px;top:0px;z-index:40;');
+    L.hidden = false; const x = L.getContext('2d'); x.setTransform?.(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, L.width, L.height); x.textBaseline = 'middle';
+    if (m.kind === 'loading') drawLoading(x, m); else m.draw(x, m, sh);
+    drawPrompts(x, m);
     if (toastMsg && performance.now() < toastUntil) { x.font = sh.font(22); x.textAlign = 'center'; x.fillStyle = T.ink; x.fillText(toastMsg, L.width / 2, L.height - sh.px(70)); }
   }
-  // a short note on whatever menu is up ("Save synced"); during play nothing shows
+  // a short note on whatever menu is up; during play nothing shows
   let toastMsg = '', toastUntil = 0;
-  sh.toast = (msg, ms = 2500) => { toastMsg = msg; toastUntil = performance.now() + ms; sig = ''; setTimeout(() => { sig = ''; }, ms + 50); };
+  sh.toast = (msg, ms = 2500) => { toastMsg = msg; toastUntil = performance.now() + ms; if (sh.menu) UI.say(msg, ms); sig = ''; setTimeout(() => { sig = ''; }, ms + 50); };
 
-  // ---- a finger on a picture, or on the A or B words along the bottom, presses it (a phone has no pad; the rows and tiles are the page's) ----
+  // ---- a menu that draws itself: a finger on a picture, or on the A or B words along the bottom, presses it (the shared screens take a finger and the mouse themselves) ----
   if (!ULTRA) { let on = null;
-    const at = e => { const m = sh.menu; if (!m || L.hidden || (e.pointerType !== 'touch' && e.pointerType !== 'pen')) return null; const b = L.getBoundingClientRect(), side = document.documentElement.classList.contains('turned');   // (turned: the whole picture is drawn a quarter round)
-      const O = m._at || [0, 0], px = (side ? (e.clientY - b.top) / b.height : (e.clientX - b.left) / b.width) * L.width - O[0], py = (side ? (b.right - e.clientX) / b.width : (e.clientY - b.top) / b.height) * L.height - O[1];   // (the same box the menu was drawn in)
+    const at = e => { const m = sh.menu; if (!m || m.ownTouch || !ownDraw(m) || L.hidden || (e.pointerType !== 'touch' && e.pointerType !== 'pen')) return null; const b = L.getBoundingClientRect(), side = document.documentElement.classList.contains('turned');   // (turned: the whole picture is drawn a quarter round)
+      const px = (side ? (e.clientY - b.top) / b.height : (e.clientX - b.left) / b.width) * L.width, py = (side ? (b.right - e.clientX) / b.width : (e.clientY - b.top) / b.height) * L.height;
       const cell = (m._cells || []).findIndex(r => px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]); if (cell >= 0) return {m, k: 'A', sel: cell};
-      const tile = m.kind === 'tiles' ? (m._tiles || []).findIndex(r => px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]) : -1;   // (15 Dec: a finger on a tile presses it; only the code picker had cells)
-      if (tile >= 0 && m.items[tile] && !m.items[tile].disabled) return {m, k: 'A', sel: tile};
       if (m.draw && m.prompts === false) return {m, k: 'A'};   // (the big code: any tap closes it)
       const q = (m._prompts || []).find(r => (r[0] === 'B' || m.draw) && px >= r[1] && px <= r[1] + r[3] && py >= r[2] && py <= r[2] + r[4]); return q ? {m, k: q[0]} : null; };
     window.addEventListener('pointerdown', e => { on = at(e); }, true);
@@ -653,8 +624,10 @@ export function createShell(o) {
 
   // ---- standard screens ----
   const W2 = () => save.write();
+  // ("Saved" is said when it is on the card: the console is asked, a browser has only its own word)
+  const kept = () => { if (!W2()) return false; try { return !window.ultraSaveNow || window.ultraSaveNow() !== false; } catch (e) { return true; } };
   sh.saveNow = W2;
-  sh.quit = () => { W2(); const p = SY?.push(); o.onQuit?.(); if (ULTRA) { if (p) Promise.resolve(p).finally(() => { location.href = '/'; }); else location.href = '/'; } else if (window.parent !== window) { try { window.parent.postMessage({ultra: 'quit'}, '*'); } catch (e) {} sh.title(); } else sh.title(); };   // (in the web player's frame: the player closes the game)
+  sh.quit = () => { W2(); o.onQuit?.(); const p = CS.push(), go = () => { location.href = '/'; }; if (ULTRA) { if (p && p.then) Promise.race([p, new Promise(r => setTimeout(r, 800))]).then(go, go); else go(); } else if (window.parent !== window) { try { window.parent.postMessage({ultra: 'quit'}, '*'); } catch (e) {} sh.title(); } else sh.title(); };   // (in the web player's frame: the player closes the game)
   // warm-start: sh.warm(renderer, scene, camera) runs the game's own createShell({warm}) or warmScene, once, while the
   // loading card is up. A game that gives createShell({warm}) or ({three: {renderer, scene, camera, THREE}}) is warmed by the
   // shell itself before its first title; any game may await sh.warm(...) itself before title/play.
@@ -668,30 +641,43 @@ export function createShell(o) {
     const ms = Math.round(performance.now() - t); console.log('[ultra-shell] warm ' + ms + ' ms'); return ms;
   })());
   const giveBehind = () => { if (o.behind && !sh.behindGiven) { sh.behindGiven = true; const q = typeof o.behind === 'function' ? o.behind(sh) : o.behind; if (LD && LD.behind) LD.behind(q || []); else for (const f of q || []) try { while (f() === true); } catch (e) { console.error('[ultra-shell] behind', e); } } };   // (at the first title, or as play starts when there is no title: a game that stands in its first place already)
+  // A game from before the places that wrote its whole title itself: its own Settings, Controls, Credits and Quit lines take their place in the shared menu, and what it left out is there all the same.
+  const OLDWORD = {settings: ['settings', 'options', 'ajustes', 'opciones'], inside: ['controls', 'buttons', 'how to play', 'controles', 'botones', 'credits', 'made by', 'créditos', 'hecho por'], quit: ['quit', 'exit', 'salir']};   // i18n-ok (words looked for, never shown)
+  function tidyHome(m, std) { const is = (i, k) => !i.place && !i.sub && OLDWORD[k].includes(String(i.label || '').trim().toLowerCase()), old = m.items.find(i => is(i, 'settings'));
+    if (old && !m.items.some(i => i.place === 'settings')) old.place = 'settings'; for (const i of m.items) { if (is(i, 'settings') || is(i, 'inside')) i.aside = true; if (is(i, 'quit')) i.icon = 'quit'; }
+    for (const i of std) if ((i.place || i.icon === 'quit') && !m.items.includes(i) && !(i.place ? m.items.some(q => q.place === i.place && !std.includes(q)) : m.items.some(q => q.icon === 'quit'))) m.items.push(i); }
+  // A TITLE IS DRAWN ONLY WHEN ITS SCENE IS THERE (26 Dec 2026, a real console: a car's shadow without the car for 3 s): createShell({scene: a promise, or a function that says true when what the title shows is
+  // there}). The loading card stays up until then, 20 s at most, and moves on
+  let sceneThere = !o.scene, sceneAsked = null; const sceneWait = () => sceneAsked || (sceneAsked = (async () => { const end = performance.now() + 20000, up = typeof o.scene === 'function' ? null : Promise.resolve(o.scene).catch(e => console.error('[ultra-shell] scene', e));
+    if (up) await Promise.race([up, new Promise(r => setTimeout(r, 20000))]); else for (;;) { let there = false; try { there = !!o.scene(); } catch (e) { console.error('[ultra-shell] scene', e); there = true; } if (there || performance.now() > end) break; await new Promise(r => setTimeout(r, 50)); } sceneThere = true; })());
   sh.title = () => {
+    if (!sceneThere) { sceneWait().then(() => sh.title()); return; }
     if (!warmed && (o.warm || o.three)) { sh.warm().then(() => sh.title()); return; }   // (warm behind the card first)
     sh.close(); sh.screen = 'title'; audio.duck(false); playSig(false);
     const cont = o.hasContinue ? !!o.hasContinue() : false;
-    // the standard title (UX-STANDARD.md): Play, the three online tiles when the game plays online, Settings, Quit
-    const on = sh.online && sh.online.available();
-    const m = {kind: 'tiles', title: o.title || '', back: false, items: [
+    // what the title offers: Play, the online choices when the game plays online, Settings, Quit. An item with a place stands on that place's own page, the rest on Play
+    const kids = !!(PL && PL.kid), on = !kids && sh.online && sh.online.available();   // (Kids mode only hides: with it on there is no Online here, and nothing says why. 27 Dec 2026)
+    const m = {kind: 'tiles', home: true, title: o.title || '', back: false, items: [
       {icon: 'play', label: t('play'), act: () => sh.play(() => cont ? o.onContinue?.() : o.onNew?.())},
-      ...(on ? sh.online.tiles() : []),   // (14 Dec: with an account the three friend tiles; without one Play now, Join a game, Start a game)
-      {icon: 'settings', label: t('settings'), act: () => sh.settings()},
-      {icon: 'quit', label: t('quit'), act: () => sh.quit()}]};
-    if (on) m.cols = 3;
-    if (invites.length) m.items.splice(1, 0, {icon: 'friends', label: t('invites') + ' (' + invites.length + ')', act: () => sh.invites()});   // (friends' room invites, rooms.json)
-    if (o.titleLow) m.low = true;
-    if (o.titleMenu) o.titleMenu(m, sh);
+      ...(on ? sh.online.tiles().map(i => Object.assign({place: 'online'}, i)) : []),   // (14 Dec: with an account the three friend tiles; without one Play now, Join a game, Start a game)
+      {icon: 'settings', place: 'settings', label: t('settings'), act: () => sh.settings()},
+      ...(ULTRA || on || o.progress ? [{icon: 'account', place: 'player', label: t('player'), act: () => sh.who()}] : []),
+      {icon: 'quit', label: t('quit'), act: () => sh.leave()}]};
+    if (invites.length && !kids && !(on && sh.online.servers)) m.items.splice(1, 0, {icon: 'friends', place: 'online', label: t('invites') + ' (' + invites.length + ')', act: () => sh.invites()});   // (friends' room invites, rooms.json)
+    if (o.titleMenu) { const std = m.items.slice(); o.titleMenu(m, sh); tidyHome(m, std); }
+    // the easy way: its one row, the last of the game's own (25 Dec 2026: it stood under Play, and a small child who pressed Down and A had turned it off). On at once; off asks once, On chosen. A game that placed the row itself (an item with easy: true) keeps its own
+    if (EZ && !m.items.some(i => i.easy)) { const off = () => sh.open({title: t('easy'), form: true, items: [{icon: 'back', label: t('on'), act: () => sh.back()}, {icon: 'out', label: t('off'), act: () => { EZ.set(false); sh.back(); sh.refresh(); }}]}), flip = () => { if (EZ.on) return off(); EZ.set(true); sh.refresh(); };
+      const q = m.items.findIndex(i => i.icon === 'quit' || i.place || i.aside); m.items.splice(q < 0 ? m.items.length : q, 0, {easy: true, label: t('easy'), get right() { return t(EZ.on ? 'on' : 'off'); }, choices: true, turn: flip, act: flip}); }
     sh.open(m); o.onTitle?.(); giveBehind();
 
-    CS.title().then(took => { if (took && sh.screen === 'title') { sh.toast?.(t('saved')); sh.title(); } });   // (cloud saves: a newer copy from another console, then this one up)
+    CS.title().then(took => { if (took) carryMotion(); if (took && sh.screen === 'title') { sh.toast?.(t('saved')); sh.title(); } });   // (cloud saves: a newer copy from another console, then this one up)
   };
   try { setInterval(() => { if (sh.screen === 'play') CS.playing(CS.id); }, 120e3).unref?.(); } catch (e) {}   // (friends: what this console is playing, every 2 minutes in play)
   // friends' invites (16 Dec, rooms.json): read on the title and every 60 s while it shows, never in play
   let invites = [], invSig = '';
   const pollInvites = () => { if (sh.screen !== 'title') return; CS.invites().then(r => { invites = r; const sg = r.map(x => x.id).join(); if (sg !== invSig && sh.screen === 'title' && !sh.stack.length) { invSig = sg; sh.title(); } else invSig = sg; }); };
   try { setInterval(pollInvites, 60e3).unref?.(); setTimeout(pollInvites, 1500); } catch (e) {}
+  sh.invited = () => invites.length;
   sh.invites = () => sh.open({title: t('invites'), items: [...invites.map(v => ({label: ((v.from && v.from.name) || '?') + ': ' + v.game, act: () => sh.ask(((v.from && v.from.name) || '') + ': ' + v.game, v.room, () => {
       const f = CS.friends(); f && f.clear(v.id); invites = invites.filter(x => x !== v);
       if (v.game === CS.id && sh.online && sh.online.joinRoom) { sh.close(); sh.online.joinRoom(v.room); }
@@ -700,31 +686,54 @@ export function createShell(o) {
   /** a host with its 4-letter room code: pick a friend, send the invite; the site's refusal is shown once */
   sh.inviteFriend = async (code, game = CS.id) => { const f = CS.friends(); const list = f ? await f.list() : null; if (!list || !list.length) { sh.toast(t('noFriends')); return; }
     sh.open({title: t('invite'), items: [...list.map(p => ({label: p.name + (p.playing ? ' (' + p.playing + ')' : ''), act: async () => { const r = await f.invite(p.id, game, code); sh.back(); sh.toast(r && r.ok ? t('inviteSent') : (r && r.error) || t('offline')); }})), {label: t('back'), act: () => sh.back()}]}); };
-  const RATED = o.rating !== undefined || o.kidSafe !== undefined ? Promise.resolve({rating: o.rating, kidSafe: o.kidSafe})
-    : (() => { try { return fetch('ultra-game.json').then(r => r.ok ? r.json() : {}).catch(() => ({})); } catch (e) { return Promise.resolve({}); } })();
-  /** kid mode: a game rated above what kid mode plays shows why and goes no further (kidLocked, above) */
-  sh.kidLock = () => sh.open({kind: 'tiles', title: t('kidLocked'), sub: t('kidLockedSub'), items: [{icon: 'back', label: t('back'), act: () => sh.back()}, {icon: 'quit', label: t('quit'), act: () => sh.quit()}]});
-  sh.play = f => { if (PL && PL.kid) { RATED.then(m => kidLocked(m) ? sh.kidLock() : go(f)); return; } go(f); };
   // menu first: what the game gave as createShell({behind}) and is not done yet is done now, behind the load card, before play starts
-  const go = f => { giveBehind(); if (LD && LD.left && LD.left()) { if (sh.finishing) return; sh.finishing = true; sh.close(); sh.screen = 'loading'; input.clear(); LD.finish().then(() => { sh.finishing = false; start(f); }); return; } start(f); };
-  const start = f => { CS.playing(CS.id); sh.close(); sh.screen = 'play'; audio.duck(false); input.clear(); playSig(true); f && f(); };
-  sh.ask = (title, sub, yes) => sh.open({kind: 'tiles', title, sub, sel: 1, items: [{icon: 'go', label: t('yes'), act: yes}, {icon: 'back', label: t('no'), act: () => sh.back()}]});
+  sh.play = f => { giveBehind(); if (LD && LD.left && LD.left()) { if (sh.finishing) return; sh.finishing = true; sh.close(); sh.screen = 'loading'; input.clear(); LD.finish().then(() => { sh.finishing = false; start(f); }); return; } start(f); };
+  const start = f => { CS.playing(CS.id); sh.close(); sh.screen = 'play'; audio.duck(false); input.clear(); playSig(true); f && f(); if (EZ && EZ.on && sh.screen === 'play' && o.kit && o.kit.carry) o.kit.carry('A'); };   // (Easy: a child who pressed Play has pressed once, and that is enough)
+  sh.ask = (title, sub, yes) => sh.open({kind: 'tiles', form: true, title, sub, sel: 1, items: [{icon: 'yes', label: t('yes'), act: yes}, {icon: 'back', label: t('no'), act: () => sh.back()}]});
+  // LEAVE THIS RUN? (25 Dec 2026): would something be lost now? The game says so itself (o.loses()), else a game that has nothing to continue from loses its run. The console's own home card asks it (ultra_system.mjs, window.__r36Loses)
+  sh.loses = () => { if (sh.screen === 'title' || sh.screen === 'loading') return false; try { return o.loses ? !!o.loses() : !(o.hasContinue && o.hasContinue()); } catch (e) { return false; } };
+  try { window.__r36Loses = () => sh.loses(); window.__r36Buttons = () => !o.kit ? o.controls || [] : o.kit.card ? o.kit.card(true).map(([b, what]) => [what, b]) : o.kit.cardRows().map(r => [r.text, r.b.join(' / ')]); } catch (e) {}   // (the game's buttons, for the console's home card)
+  // Every pause leads back to the title, once (25 Dec 2026): Main menu, or the row the game or a server has for it (Title, Leave online, End patrol). Quit is another thing: out of the game altogether.
+  // With a run that Continue brings back (hasContinue) it goes at once, else it asks once. mainMenu: false (no such row) | 'kept' (nothing is lost here: never asks)
+  // (a row says it itself where a word would mislead: wayOut: true is the way back, wayOut: false is not one, such as "End the turn". 26 Dec 2026)
+  const WAYOUT = /\b(title|menu|leave|abandon|end|finish|return|lobby)\b|men[uú]|t[ií]tulo|salir|dejar|terminar|abandonar/i;   // i18n-ok (words looked for, never shown)
+  const isKept = () => { if (o.mainMenu === 'kept') return true; try { return o.loses ? !o.loses() : !!(o.hasContinue && o.hasContinue()); } catch (e) { return false; } };
+  // LEAVING A GAME ALWAYS ASKS ONCE (25 Dec 2026: Quit stood two rows under Resume and left at once, so a small child who pressed Down and A was out of the game). The same question from the pause and from
+  // the title, staying chosen: whoever only goes on pressing A stays. A game that leaves by a row of its own calls sh.leave() too; sh.quit() itself never asks
+  sh.leave = () => { W2(); const paused = sh.screen === 'pause'; return sh.open({title: t('quit'), leave: true, form: true, sub: paused && !isKept() ? t('leaveRun') : '', items: [
+    {icon: 'back', label: t(paused ? 'resume' : 'back'), act: () => { sh.back(); if (paused) sh.resume(); }}, {icon: 'out', label: t('quit'), act: () => { W2(); sh.quit(); }}]}); };
+  const toTitle = () => { W2(); if (isKept()) return sh.title();
+    sh.open({title: t('mainMenu'), form: true, sub: t('leaveRun'), items: [{icon: 'back', label: t('resume'), act: () => { sh.back(); sh.resume(); }}, {icon: 'home', label: t('mainMenu'), act: () => sh.title()}]}); };
+  /** THE WORLD BEHIND A PAUSE IS A STILL PICTURE: true when nothing on the screen can have changed. The game leaves its drawing out then: if (!shell.still) renderer.render(scene, camera). The last picture stays
+   *  under the menu, in a browser and on a console. False for the first half second of a pause, after every press (a setting may change the picture), and on a server, where the others go on */
+  let stirred = 0; Object.defineProperty(sh, 'still', {get: () => sh.screen === 'pause' && !!sh.menu && !(sh.online && sh.online.servers && sh.online.servers.server) && performance.now() - stirred > 500});
   let pauseMenu = null;
-  const SU = selfUpdate(o); SU.check();
   sh.pause = () => {
     if (sh.screen !== 'play') return;
     sh.screen = 'pause'; audio.duck(true); input.clear(); playSig(false); o.onPause?.();
     CS.push();   // (cloud saves and stats: the save and the batched counts go to the account, in the background)
-    pauseMenu = {kind: 'tiles', title: t('pause'), sub: o.pauseSub ? o.pauseSub() : (save.ok ? t('saved') : t('noSave')), back: () => sh.resume(), items: [
-      {icon: 'resume', label: t('resume'), act: () => sh.resume()}, {icon: 'settings', label: t('settings'), act: () => sh.settings()},
+    pauseMenu = {kind: 'tiles', title: t('pause'), sub: o.pauseSub ? o.pauseSub() : kept() ? t('saved') : t('noSave'), back: () => sh.resume(), items: [
+      {icon: 'resume', label: t('resume'), act: () => sh.resume()},
+      ...(sh.online && sh.online.pauseRows ? sh.online.pauseRows() : []), ...(o.pauseItems ? o.pauseItems(sh).map(i => Object.assign({icon: 'play'}, i)) : []), {icon: 'settings', label: t('settings'), act: () => sh.settings()},
       ...(o.kit ? [{icon: 'controls', label: t('controls'), act: () => sh.controls()}] : []),
-      ...(o.pauseItems ? o.pauseItems(sh).map(i => Object.assign({icon: 'play'}, i)) : []),
       ...(o.progress ? [{icon: 'tick', label: t('awards'), act: () => sh.awards()}] : []),
-      ...SU.item(t('updateReady'), W2, () => sh.quit()),
-      {icon: 'quit', label: t('quit'), act: () => { W2(); sh.quit(); }}]};
-    sh.open(pauseMenu);
+      {icon: 'quit', label: t('quit'), act: () => sh.leave()}]};
+    if (o.mainMenu !== false && !pauseMenu.items.some(i => i.icon !== 'quit' && (i.wayOut ?? WAYOUT.test(String(i.label || ''))))) pauseMenu.items.splice(-1, 0, {icon: 'home', label: t('mainMenu'), act: toTitle});
+    if (!o.pauseSub && sh.online && sh.online.where) { const own = pauseMenu.sub; Object.defineProperty(pauseMenu, 'sub', {get: () => sh.online.where() || own}); }   // (who is on the server changes while this is open)
+    stirred = performance.now(); sh.open(pauseMenu);
   };
   sh.resume = () => { if (sh.screen !== 'pause') return; sh.close(); sh.screen = 'play'; audio.duck(false); input.clear(); o.kit?.flush(); playSig(true); o.onResume?.(); };
+  // WHO IS PLAYING (25 Dec 2026), a place of its own on the title: the picture and the name, the name other people see online, the awards. One console has one player (28 Dec 2026): no row leads to another. A child's page says so and offers nothing a
+  // grown-up decides: who is a child is set in the console's settings behind the PIN, on the website in Family. A game that has none of these (no console, not online, no awards) has no such place.
+  const FACES = ['#ff4d6d', '#c98a00', '#1f9d61', '#1c7ed6', '#7a3cff', '#b5488f'], faceOf = n => FACES[[...n].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % FACES.length];
+  sh.who = () => { const kid = !!(PL && PL.kid), on = !kid && sh.online && sh.online.available() && sh.online.guest() ? sh.online : null; let m = null;   // (a child without an account goes on no server: no name there either)
+    const name = () => { let n = ''; try { n = String((window.ultraSettings && window.ultraSettings.get('network.name')) || ''); } catch (e) {} return n || (sh.online && sh.online.state && sh.online.state.me && sh.online.state.me.profile && sh.online.state.me.profile.name) || (on ? on.name() : t('player')); };
+    const other = () => { on.newName(); m.items = rows(); gen++; };
+    const rows = () => { const n = name(), made = !!on && n === on.name(), c = o.progress ? o.progress.count() : null; return [
+      {label: n, sub: kid ? t('childPlayer') : made ? t('nameOnlineSub') : ULTRA ? t('onConsole') : undefined, color: '#2b1c4c', flat: true, ...(made ? {act: other} : {}), draw: (x, cx, cy, s) => { x.fillStyle = faceOf(n); x.beginPath(); x.arc(cx, cy, s * .42, 0, 7); x.fill(); x.fillStyle = '#ffffff'; x.font = `700 ${Math.round(s * .44)}px Space, "Space Grotesk", "DejaVu Sans", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText([...n][0].toUpperCase(), cx, cy + s * .02); }},   // i18n-ok (a font)
+      ...(on && !made ? [{label: t('nameOnline'), right: on.name(), turn: other, act: other}] : []),
+      ...(c ? [{label: t('awards'), right: c.got + ' ' + t('of') + ' ' + c.of, act: () => sh.awards()}] : [])]; };
+    const l = rows(); m = sh.open({title: t('player'), place: 'player', sel: l[0].act || l.length < 2 ? 0 : 1, items: l}); return m; };
   // Awards (kit/progress): every achievement, done or how far along; secret ones hidden until done; the best of each board
   sh.awards = () => { const P = o.progress, c = P.count();
     const body = [...P.list().map(a => ({kv: [a.name, a.got ? t('done') : a.goal > 1 ? a.n + ' / ' + a.goal : '-'], c: a.got ? T.title : T.dim})),
@@ -736,40 +745,40 @@ export function createShell(o) {
   const ctlGet = () => { try { return (window.ultraSettings ? window.ultraSettings.get('controls') : JSON.parse(localStorage.getItem('ultra-controls') || '{}')) || {}; } catch (e) { return {}; } };
   const ctlSet = (k, v) => { try { if (window.ultraSettings?.setControl) window.ultraSettings.setControl(k, v); else localStorage.setItem('ultra-controls', JSON.stringify(Object.assign(ctlGet(), {[k]: v}))); } catch (e) {} };
   sh.controls = () => {
-    if (!o.kit) { sh.open({title: t('controls'), body: (o.controls || []).map(([k, v]) => ({kv: [k, v], c: T.title})), items: [{label: t('back'), act: () => sh.back()}]}); return; }
+    const back = {icon: 'back', label: t('back'), act: () => sh.back()};
+    if (!o.kit) { sh.open({title: t('controls'), after: true, body: (o.controls || []).map(([k, v]) => ({kv: [faceKeys(k), v]})), items: [back]}); return; }
     // (ownCard has no type: a game that keeps its own buttons, whose right stick may not be a camera, gets no Look or Turn speed rows)
-    const rowsOf = o.kit.cardRows(), look = !!o.kit.type && rowsOf.some(r => r.b[0] === 'RS'), SP = [60, 80, 100, 125, 150, 200], SN = ['ui.speed.1', 'ui.speed.2', 'ui.speed.3', 'ui.speed.4', 'ui.speed.5', 'ui.speed.6'];
-    const m = {title: t('controls'), compact: true, roomy: true, items: [], draw(x, mm) { const {w: RW, h: RH, x: RX, y: RY} = room(), boxed = RW < L.width || RH < L.height; x.fillStyle = 'rgba(6,8,10,0.9)'; x.fillRect(-RX, -RY, L.width, L.height); drawList(x, Object.assign({}, mm, {shade: false, title: '', body: null})); x.textAlign = 'center'; x.font = sh.font(30); x.fillStyle = T.title; x.fillText(mm.title, RW / 2, 12 * sh.u + sh.px(30) / 2); o.kit.draw(x, {W: RW, H: RH, free: boxed ? {x: 0, y: 0, w: RW, h: RH} : undefined, top: 20 * sh.u + sh.px(30), bottom: RH - 44 * sh.u - (mm.items.length) * Math.max(sh.px(20) * 1.9, 46 * sh.u)}); }};
-    const fill = () => { const c = ctlGet(), s = c.sens || 100, i = Math.max(0, SP.findIndex(v => v >= s));
-      const fly = o.kit.type === 'flight';
-      m.items = [...(look || fly ? [{label: fly ? t('ui.ctl.climb') : t('ui.ctl.look'), choices: true, right: fly ? (c.invertY ? t('ui.ctl.pushUp') : t('ui.ctl.pullBack')) : c.invertY ? t('ui.ctl.flipped') : t('ui.speed.3'), act: () => { ctlSet('invertY', !c.invertY); fill(); gen++; }},
-        {label: t('ui.ctl.turn'), choices: true, right: t(SN[i]), act: () => { const l = input.held.ArrowLeft; ctlSet('sens', SP[(i + (l ? SP.length - 1 : 1)) % SP.length]); fill(); gen++; }}] : []),
-        ...(window.ultraSettings ? [{label: t('ui.ctl.remap'), act: () => window.ultraSettings.open('remap')}] : []), {label: t('back'), act: () => sh.back()}]; };
+    const look = !!o.kit.type && o.kit.cardRows().some(r => r.b[0] === 'RS') && o.kit.camera !== false, fly = o.kit.type === 'flight', SP = [60, 80, 100, 125, 150, 200];
+    const list = () => o.kit.card ? o.kit.card().map(([b, what]) => ({kv: [what, b]})) : o.kit.cardRows().map(r => ({kv: [r.text, faceKeys(r.b.join(' / '))]}));
+    const m = {title: t('controls'), after: true, items: []}, step = f => d => { f(d); fill(); gen++; };
+    const fill = () => { const c = ctlGet(), i = Math.max(0, SP.findIndex(v => v >= (c.sens || 100))), flip = step(() => ctlSet('invertY', !c.invertY)), speed = step(d => ctlSet('sens', SP[Math.max(0, Math.min(SP.length - 1, i + d))])); m.body = list();
+      m.items = [...(look || fly ? [{label: t(fly ? 'ui.ctl.climb' : 'ui.ctl.look'), right: t(fly ? (c.invertY ? 'ui.ctl.pushUp' : 'ui.ctl.pullBack') : c.invertY ? 'ui.ctl.flipped' : 'ui.speed.3'), turn: flip, act: () => flip(1)},
+        {label: t('ui.ctl.turn'), right: t('ui.speed.' + (i + 1)), turn: speed, act: () => speed(1)}] : []),
+        ...(window.ultraSettings ? [{label: t('ui.ctl.remap'), act: () => window.ultraSettings.open('remap')}] : []), back]; };
     fill(); sh.open(m); };
-  sh.showCredits = () => {
-    const m = {title: t('credits'), body: sh.credits, compact: true, items: [{label: t('back'), act: () => sh.back()}],
-      keys: (mm) => { if (input.took('UP')) { mm.scroll = Math.max(0, (mm.scroll || 0) - 3); return true; } if (input.took('DOWN')) { mm.scroll = Math.min(mm.maxScroll || 0, (mm.scroll || 0) + 3); return true; } }};
-    sh.open(m);
-  };
+  sh.showCredits = () => sh.open({title: t('credits'), body: sh.credits.map(p => typeof p === 'string' ? {t: p} : p), items: [{label: t('back'), act: () => sh.back()}]});
   // Settings: the game's own rows (o.settings), the sound mix, and the console's Settings sheet.
   // A row: {id, label, sub, values: [...], names: [...]} stored in save.data.settings[id]; LEFT/RIGHT or A cycle it.
   sh.setting = id => (save.data.settings || {})[id];
+  let keepT = 0;   // (a changed setting is kept a moment later, by itself: a game that ended while its Settings still stood there had lost it at the next start. Measured on an Ultra, 25 Dec 2026)
   sh.settings = () => {
-    save.data.settings = save.data.settings || {};
+    save.data.settings = save.data.settings || {};   // (a row: {id, label, sub, values, names, change; range: left and right stop at the ends; initial(): what it starts at where nothing is chosen yet})
     const S = save.data.settings, mix = save.data.mix = Object.assign({}, audio.vol, save.data.mix || {});
-    const cyc = (vals, cur) => vals[(vals.indexOf(cur) + 1) % vals.length];
+    // left and right change a row there and back; act (a press, a test) goes on to the next
+    const row = (label, right, turn, sub) => { const f = (d, press) => { turn(d, press); rebuild(); clearTimeout(keepT); keepT = setTimeout(W2, 400); }; return {label, right, sub, choices: true, turn: f, act: () => f(1, true)}; };
+    const onTitle = !!home() && !sh.stack.length;   // (a place of its own there: it needs no way out)
     const rows = () => [
-      ...(o.settings || []).map(r => ({label: r.label, sub: r.sub, choices: true, right: (r.names || r.values.map(String))[Math.max(0, r.values.indexOf(S[r.id] ?? r.values[0]))],
-        act: () => { S[r.id] = cyc(r.values, S[r.id] ?? r.values[0]); r.change?.(S[r.id]); rebuild(); }})),
-      ...['music', 'sfx', 'amb'].map(b => ({label: {music: t('music'), sfx: t('effects'), amb: t('ambience')}[b], choices: true, right: Math.round(mix[b] * 100) + '%',
-        act: () => { mix[b] = cyc([0, 0.2, 0.4, 0.6, 0.8, 1], Math.round(mix[b] * 5) / 5); audio.setVol(b, mix[b]); rebuild(); }})),
+      ...(o.settings || []).map(r => { const v = r.values, k = v.indexOf(S[r.id]), i = k >= 0 ? k : Math.max(0, v.indexOf(r.initial?.())); return row(r.label, (r.names || v.map(String))[i], (d, press) => { S[r.id] = v[r.range && !press ? Math.max(0, Math.min(v.length - 1, i + d)) : (i + d + v.length) % v.length]; r.change?.(S[r.id]); }, r.sub); }),
+      ...['music', 'sfx', 'amb'].filter(b => !o.volumes || o.volumes.includes(b)).map(b => row({music: t('music'), sfx: t('effects'), amb: t('ambience')}[b], Math.round(mix[b] * 100) + '%', d => { mix[b] = Math.max(0, Math.min(1, Math.round(mix[b] * 10 + d) / 10)); audio.setVol(b, mix[b]); })),
+      ...(o.motion && !window.ultraSettings && PL && PL.setMotion ? [row(t('motion'), t(PL.motion ? 'on' : 'off'), () => PL.setMotion(!PL.motion), t('motionSub'))] : []),   // (motion: true: the game shakes or flashes. On a console the same switch is the console's own, Settings > Accessibility: never two)
       ...(window.ultraSettings ? [{label: t('consoleSettings'), act: () => window.ultraSettings.open()}] : []),
+      ...(window.r36Online && window.r36Online.open ? [{label: t('onlineHere'), sub: t('onlineHereSub'), act: () => { window.r36Online.close(); if (sh.online && sh.online.servers) sh.online.servers.leave(); rebuild(); }}] : []),   // (a grown-up's yes in this browser, r36-inner.js: closed again here, and off any server at once)
       {label: t('controls'), act: () => sh.controls()}, {label: t('credits'), act: () => sh.showCredits()},
-      ...(sh.screen === 'title' && o.hasContinue && o.hasContinue() ? [{label: t('startAgain'), act: () => sh.ask(t('startAgain') + '?', '', () => sh.play(() => o.onNew?.()))}] : []),
-      {label: t('done'), act: () => { W2(); sh.back(); }}];
+      ...(sh.screen === 'title' && o.newOver !== false && o.hasContinue && o.hasContinue() ? [{label: t('newOver'), act: () => sh.ask(t('newOverAsk'), t('newOverGone'), () => sh.play(() => o.onNew?.()))}] : []),
+      ...(onTitle ? [] : [{label: t('done'), act: () => { W2(); sh.back(); }}])];
     let m = null;
     const rebuild = () => { const sel = m ? m.sel : 0; m.items = rows(); m.sel = sel; gen++; };
-    m = sh.open({title: t('settings'), items: rows(), back: () => { W2(); sh.menu = sh.stack.pop() || null; gen++; if (!sh.menu) hideL(); }});
+    m = sh.open({title: t('settings'), ...(onTitle ? {place: 'settings'} : {}), items: rows(), back: () => { W2(); sh.menu = sh.stack.pop() || null; gen++; if (!sh.menu) hideL(); }});
   };
 
   // ---- movies (intros, cutscenes): sh.movie(url, {skip: true}) -> Promise<{ok, how, ms}> ----
@@ -790,6 +799,11 @@ export function createShell(o) {
       document.body.appendChild(v); const p = v.play(); p && p.catch && p.catch(() => end(false));
     } catch (e) { fin({ok: false, how: 'none', ms: 0}); }
   });
+  // A GAME FOR SMALL CHILDREN STARTS BY ITSELF (26 Dec 2026: a menu of words over the driver's face, and nobody there to read it): its title, left alone for 8 s, presses its first row. Every game of the kids type;
+  // another says createShell({selfStart: seconds}), and 0 turns it off. Any press begins the wait again. Not in a test (?qa), unless ?selfstart=1 asks for it
+  const selfSecs = (() => { const s = o.selfStart ?? (o.kit && o.kit.type === 'kids' ? 8 : 0); try { const q = new URLSearchParams(location.search); if (q.has('qa') && q.get('selfstart') !== '1') return 0; } catch (e) {} return +s || 0; })(); let aloneAt = 0, aloneSig = '';
+  const selfStart = () => { if (!selfSecs) return false; const m = sh.menu, t = performance.now(), home = sh.screen === 'title' && m && m.home && !sh.stack.length && (!UI.place || UI.place === 'play'), sig = home ? gen + '|' + m.sel + '|' + Object.values(input.held || {}).filter(Boolean).length : '';
+    if (!home || sig !== aloneSig || document.hidden) { aloneSig = sig; aloneAt = t; return false; } if (t - aloneAt < selfSecs * 1000) return false; aloneAt = t; const it = m.items.find(i => !i.disabled && i.act); if (!it) return false; it.act(); return true; };
   let introAsked = false, introAt = 0, qaWas = '';
   // 14 Dec 2026 (factory-self qa/soft_lock, little-boots/last-chorus/lowtide): the shell's menus told behaviour QA nothing, so
   // a random bot moving the cursor on the title, results or pause menu for 30 s read as "inputs pressed, nothing happened".
@@ -804,17 +818,17 @@ export function createShell(o) {
   /** call every frame. Returns true while a menu has the screen (title, pause, any open menu): skip play input then. */
   sh.frame = (dt = 1 / 30) => { const r = frameOnce(dt); qaNote(); return r; };
   const frameOnce = (dt) => {
-    input.menu = !!sh.menu; input.poll && input.poll();
+    input.menu = !!sh.menu; input.poll && input.poll(); around();
     if (sh.online) sh.online.frame();
     if (sh.screen === 'movie') { if (movieSkip && (input.took('A') || input.took('B') || input.took('START'))) movieEnd && movieEnd(); return true; }
     if (sh.screen === 'play' && !sh.menu) {
       // the controls picture when play first starts (kit/controls card.mjs): the game holds still under it, any button closes it
-      if (o.kit && o.kit.intro && !window.ultraNet?.session) { if (!introAsked) { introAsked = true; o.kit.intro.start(); } if (o.kit.intro.up) { if (o.kit.intro.frame(Math.min(.1, Math.max(0, (performance.now() - introAt) / 1000 || 0)))) { introAt = performance.now(); return true; } input.clear(); } introAt = performance.now(); }
+      if (o.kit && o.kit.intro && !window.ultraNet?.session) { if (!introAsked) { introAsked = true; o.kit.intro.start(EZ && EZ.on ? {small: true} : undefined); } if (o.kit.intro.up) { if (o.kit.intro.frame(Math.min(.1, Math.max(0, (performance.now() - introAt) / 1000 || 0)))) { introAt = performance.now(); return true; } if (!o.kit.intro.small) input.clear(); } introAt = performance.now(); }
       if (input.took('START')) { sh.pause(); draw(); return true; }
       draw(); return false;
     }
     if (window.ultraSettings?.isOpen?.()) return true;
-    menuKeys(); draw();
+    menuKeys(); if (selfStart()) return true; draw();
     return true;
   };
   sh.draw = draw;
@@ -824,16 +838,6 @@ export function createShell(o) {
   window.addEventListener('beforeunload', W2);
   document.addEventListener?.('visibilitychange', () => { if (document.hidden) { W2(); if (sh.screen === 'play' && !sh.menu) sh.pause(); } });
   window.addEventListener('error', e => { try { localStorage.setItem((o.id || 'game') + '-fault', JSON.stringify({v: o.version, t: Date.now(), msg: String(e.message || e.error)})); } catch (x) {} });
-
-  // save sync, when the game's ultra-game.json says "saves": "sync" (on the console only: elsewhere there is no store client).
-  // Only pushes from here: the cloud copy was already taken by ultra-run before this page loaded, so a save never changes in play.
-  let SY = null;
-  if (ULTRA) try { fetch('ultra-game.json').then(r => r.ok ? r.json() : {}).then(m => {
-    if (!m || m.saves !== 'sync') return;
-    SY = createSaveSync({save, key: (o.id || 'game') + '-save', id: String(location.pathname || '').split('/').filter(Boolean)[0] || o.id, toast: sh.toast, ...(window.ultraStore ? {base: window.ultraStore} : {})});
-    input.onKey(() => SY.touch()); setInterval(() => SY.tick(), 30e3);
-  }).catch(() => {}); } catch (e) {}
-  sh.saveSync = () => SY;
 
   // online play (UX-STANDARD.md): o.online = {game, ver, maxPlayers, onStart({net, seat, isHost, players, room})}
   if (o.online) sh.online = createOnline(sh, o.online);

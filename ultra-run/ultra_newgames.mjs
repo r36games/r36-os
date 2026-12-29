@@ -9,10 +9,11 @@
 // A game is new when its folder first appears (a store install, a store auto-update, a system release, a USB or card update).
 // Its mark goes the first time it is launched. A device for a kid (the r36s profile, or a store profile with a maxRating)
 // never announces a game its profile does not give it, nor a teen / mature / city game.
+import {setTimeout} from './ultra_realtime.mjs';
 import {swap as swapFile} from './ultra_saves.mjs';
 import {readFileSync, writeFileSync, renameSync, readdirSync, existsSync, mkdirSync, statSync} from 'node:fs';
 import path from 'node:path';
-import {t} from './lang/index.mjs';
+import {t} from './lang/index.mjs'; import {everyOf} from './ultra_report.mjs';
 
 const FILE = '_newgames.json';   // (inside the device's state folder)
 const NOT_GAMES = new Set(['_home', 'store', 'ultra-settings', 'together', 'art']);
@@ -74,21 +75,20 @@ export function scanNew(site, root, {allowed = () => true, via = 'update', now =
 // UPDATED (14 Dec): a game a store update replaced shows NEW on its tile and "Updated: what's new" in its details,
 // for UPDATED_MS or until it is played (markLaunched). {id: {at, from, to, notes, auto}}
 // GAMES ARRIVING (18 Dec, device journey): <state>/_incoming.json {total, done, at, from}, written by the OS link (POST /v1/incoming: a
-// computer syncing games) and by ultra_mygames.mjs (the account's My games on Wi-Fi). The home top bar shows "Syncing N games" and a
-// thin bar filling left to right. total 0, all done, or a file older than 2 minutes: nothing arriving.
+// computer syncing games) and by ultra_mygames.mjs (the account's My games on Wi-Fi). The top line shows one still arrow while
+// any is coming (29 Dec 2026); Downloads says which. total 0, all done, or a file older than 2 minutes: nothing arriving.
 export const INCOMING_FILE = '_incoming.json', INCOMING_STALE = 120e3;
 export function syncingOf(j, now = Date.now()) {
   if (!j || !(+j.total > 0) || !Number.isFinite(+j.at) || now - +j.at > INCOMING_STALE) return null;
   const total = Math.floor(+j.total), done = Math.min(total, Math.max(0, Math.floor(+j.done || 0))); if (done >= total) return null;
   return {total, done, left: total - done, frac: done / total}; }
-export const syncingText = g => g ? t(g.left === 1 ? 'sys.syncing.one' : 'sys.syncing.many', {n: g.left}) : '';
 export const readIncoming = (root, now = Date.now()) => syncingOf(rj(path.join(root, INCOMING_FILE)), now);
 // (0.3.10) a new card, or one just updated, makes its games ready in the background (the OS's shader-warm.sh writes how far it is): {total, done, at}; nothing when it has not been heard of for ten minutes
 export const readReady = (f = process.env.ULTRA_GETTING_READY || '/run/r36-getting-ready.json', now = Date.now()) => { const j = rj(f); const n = j && +j.total, d = j && +j.done; return n > 0 && d >= 0 && d < n && Math.abs(now - (+j.at || 0)) < 600e3 ? {ready: true, total: n, done: d, left: n - d, frac: d / n, ...(j.held ? {held: true} : {})} : null; };
 export const readyText = g => g ? t(g.held ? 'sys.ready.held' : 'sys.ready', {d: g.done, n: g.total}) : '';
 export const writeIncoming = (root, total, done, from = 'account') => wj(path.join(root, INCOMING_FILE), {total, done, at: Date.now(), from});
 export const UPDATED_MS = 3 * 864e5;
-export function markUpdated(root, id, info = {}, now = Date.now()) { const s = load(root); if (!s) return false; s.updated[id] = Object.assign({}, info, {at: now}); return wj(path.join(root, FILE), s); }
+export function markUpdated(root, id, info = {}, now = Date.now()) { const s = load(root); if (!s) return false; if (!info) delete s.updated[id]; else s.updated[id] = Object.assign({}, info, {at: now}); return wj(path.join(root, FILE), s); }
 export function updatedList(root, now = Date.now()) { const s = load(root); return s ? Object.fromEntries(Object.entries(s.updated).filter(([, v]) => v && now - v.at < UPDATED_MS)) : {}; }
 export function freshList(root) { const s = load(root); return s ? s.fresh : {}; }
 export function markLaunched(root, id) { const s = load(root); if (!s || (!s.fresh[id] && !s.updated[id] && !s.queue.some(q => q.id === id))) return false;
@@ -102,5 +102,5 @@ export function takeQueue(root) { const s = load(root); if (!s || !s.queue.lengt
 export function watchNew(host, root, opt = {}) {
   const redraw = () => { const f = globalThis.ultraNewGames && globalThis.ultraNewGames.redraw; if (typeof f === 'function') try { f(); } catch {} };
   const poll = () => { try { if (opt.scan) opt.scan(); const q = takeQueue(root); if (q.length) { host.log('new games:', q.map(n => n.id).join(', ')); redraw(); } } catch (e) { host.fault(e); } };   // i18n-ok
-  setTimeout(poll, opt.first ?? 1500); const iv = setInterval(poll, opt.every || 2000); if (iv.unref) iv.unref();
+  setTimeout(poll, opt.first ?? 1500); everyOf(host)('games', poll, opt.every || 2000);
   return {poll}; }
