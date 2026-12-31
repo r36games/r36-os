@@ -4,7 +4,8 @@
 Checked-against: the kernel driver (100-leds-r36ultra.patch, /sys/class/leds/joyled/pulse) takes one of ten modes and
 bit-bangs each change with the processor held for 15 to 31 ms, so a mode is written at most once every 330 ms and never
 twice; joyled/brightness is no brightness but the same ten modes on a scale of 0..255 (64 is green), so it is never written. /sys/class/leds on the R36 Ultra (12 Dec 2026): blue:status, green:status, red:charging,
-max 1, trigger none. ultra-status-leds.py (retired 15 Dec 2026, merged here so one service owns every light).
+max 1, trigger none. ONLY power:blue IS SEEN (filmed on a real Ultra, on the charger, 27 Dec 2026: each lamp on for 3 s): it turns the small light beside the charge light from red to
+blue-white. blue:status, green:status, power:red and red:charging changed nothing, and the red light is the charger's own circuit. ultra-status-leds.py (retired 15 Dec 2026, merged here so one service owns every light).
 
 STICK LIGHTS. Games name a mode on UDP 127.0.0.1:8083 (red yellow green cyan blue purple white heartbeat rainbow off, or
 "sunset", or "release": the game let go). BOOT (0.3.7, 17 Dec 2026): from power on until the menu has drawn (/run/r36-menu-up)
@@ -18,15 +19,28 @@ LEVEL (Settings > Display > Lights: On, Low, Off): lights.level in settings.json
 levels of their own, so Low is as bright as On (until 23 Dec 2026 it wrote brightness 64, which is green); Off turns the stick lights and the status lights off.
 OFF UNTIL THE OWNER TURNS THEM ON (25 Dec 2026: they cost battery and heat): no settings yet, or none that can be read, is Off, so a new card starts dark, its boot colours too. What was saved stays.
 
-STATUS LIGHTS, every 500 ms the one state that matters most:
+STATUS LIGHTS, every 500 ms the one state that matters most (the green and red signs are said to the kernel but nobody sees them on this console: what shows is the blue part: tests and an update blink, asleep it breathes;
+low battery, full and charging are told by the screen and the charger's own red light):
   agent testing (/run/ultra-bench.lock held) blue blinking   update (/run/ultra-updating) blue + green alternating
   low battery (<= 15 %, not charging) red blinking   charging red steady   full green steady
   multiplayer (/run/ultra-mp touched in the last 10 s) green blinking   otherwise off
-On exit (SIGTERM) every status light goes off. Installed as /usr/local/bin/ultra-lights (ultra-lights.service).
+On exit (SIGTERM) every light goes off, the stick lights too: the driver would say the last colour again until the power is gone. Installed as /usr/local/bin/ultra-lights (ultra-lights.service).
+
+ASLEEP, THE BLUE LIGHT BREATHES (28 Dec 2026). Asleep is the screen's light at 0: the runtime's mark alone also stands while the screen is only dimmed
+and through the half second of its fade to black. The breath itself is a small program of its own, ultra-lamp (its source, ultra-lamp.c, says how it works and why): this service starts it when the console is asleep and
+ends it, the lamp off, within a quarter of a second of waking; it never outlives this one. Until 0.3.17 the pulses ran in here, a hundred a second, between everything else this program does, and it showed as a very
+slight flicker (29 Dec 2026): the rest of the program held up the next pulse, a sleep ended late by a different amount each time, and the more so the lower the processor's clock was turned down. When that program cannot
+run or ends by itself (its real-time turn refused, killed), the lamp is steady for the rest of that sleep: a steady light never flickers. ULTRA_SLEEP_BREATH (seconds for one breath, 5) set to 0 makes the lamp steady:
+one line in ultra-lights.service, should the breath ever look wrong. Awake it costs nothing.
 
 THE MENU'S OWN GLOW (auto mode, nobody speaking for 5 s, 17 Dec 2026): low battery (<= 15 %, not charging) red, charging yellow,
-full green, otherwise the slow breathe. SCREEN ASLEEP: while the screen is dark (the runtime's /run/ultra-screen-off mark, or a
-backlight at 0) the stick lights are off, whatever a game or the player's mode asks; the status lights keep showing charging.
+full green, otherwise the slow breathe.
+
+THE STICK LIGHTS SLEEP AND WAKE WITH THE SCREEN (29 Dec 2026). They have no levels, so they cannot fade: they go out as the
+screen begins to (the runtime's mark /run/ultra-screen-off, written before the first step of the fade; it is also there while the screen is only dimmed), and come back as it lights. Until 0.3.17 this program looked twice a
+second, so they went out up to 0.8 s late and came back up to 0.8 s late. Now it is told: the kernel wakes whoever waits on the backlight's actual_brightness. Whatever a game or the player's mode asks, asleep they are off.
+What comes back is what was there: the player's own choice, or the last word of the game that is played (it says it again only when its own clock strikes, and the glow showed for a moment before it). Off stays off. Out for sure:
+"off" is said, and then the driver is let go at once, which says it twice more with its own clock already stopped (that clock knows no lock: once in some thirty words it falls into ours, and the controller counts another colour).
 
 THE DEVICE (17 Dec 2026): /sys/class/leds/joyled comes from the kernel's r36ultra-led driver (leds-r36ultra, built in) bound to the
 tree's "r36ultra,led" node (pulse GPIO0_B3, irq GPIO0_B4: the stock firmware's udt,ledmodules, its udt_led/led_ctrl 1..10). The
@@ -35,23 +49,26 @@ DARK, THE DRIVER IS LET GO (26 Dec 2026): that driver says the mode again every 
 kernel) and holds a core while it counts the pulses, 33 ms for "off", so a game stood still for a moment with every light out. Once
 the stick lights have been off for LET_GO seconds and the menu has been up (by then the start-up look, hardware.py, has seen the
 driver), it is unbound: its timer ends, it says "off" a last time, and the pulse file is gone. Any mode but off binds it again first.
+Asleep it is let go at once (29 Dec 2026): a core that is held would stop the sleep light's breath for that moment.
 A console without the driver's bind files is served as before.
 Test roots: ULTRA_LEDS_DRIVER (the driver's folder), ULTRA_LEDS_ROOT (the /sys/class/leds folder), ULTRA_BAT (power_supply/battery/), ULTRA_RUN (/run), ULTRA_BACKLIGHT
-(/sys/class/backlight), ULTRA_LIGHTS_BOOT (seconds of sunset before anyone speaks, 60), ULTRA_LIGHTS_LET_GO (seconds of dark before the driver is let go, 10).
+(/sys/class/backlight), ULTRA_LIGHTS_BOOT (seconds of sunset before anyone speaks, 60), ULTRA_LIGHTS_LET_GO (seconds of dark before the driver is let go, 10), ULTRA_SLEEP_BREATH (seconds for one breath asleep, 5; 0: steady),
+ULTRA_LAMP (the program that makes the breath).
 """
-import fcntl, json, os, signal, socket, sys, time
+import fcntl, json, os, select, signal, socket, sys, time
 MODES = dict(red=1, yellow=2, green=3, cyan=4, blue=5, purple=6, white=7, heartbeat=8, rainbow=9, off=0)
 SUNSET, SUNSET_STEP, GAP, IDLE, IDLE_AFTER = ('purple', 'red', 'yellow', 'red'), 0.66, 0.33, 'heartbeat', 5.0
 BOOT = ('purple', 'red', 'yellow', 'cyan', 'blue')   # (the loader pills by stage, ultra-splash.c col[5])
 LEDS = os.environ.get('ULTRA_LEDS_ROOT', '/sys/class/leds')
 DEV = LEDS + '/joyled/pulse'
 DRV, NODE, LET_GO = os.environ.get('ULTRA_LEDS_DRIVER', '/sys/bus/platform/drivers/r36ultra-led'), 'joyleds', float(os.environ.get('ULTRA_LIGHTS_LET_GO', 10))   # (the node both Ultra board files have)
-ST = {c: '%s/%s/brightness' % (LEDS, n) for c, n in (('r', 'red:charging'), ('g', 'green:status'), ('b', 'blue:status'))}
+ST = {c: '%s/%s/brightness' % (LEDS, n) for c, n in (('r', 'red:charging'), ('g', 'green:status'), ('b', 'power:blue'))}
 MODE_FILE, BAT = os.environ.get('ULTRA_LIGHTS_FILE', '/var/lib/ultra-lights-mode'), os.environ.get('ULTRA_BAT', '/sys/class/power_supply/battery/')
 SETTINGS = os.environ.get('ULTRA_SETTINGS', '/opt/ultra-run/state/settings.json')
 RUN, BL = os.environ.get('ULTRA_RUN', '/run'), os.environ.get('ULTRA_BACKLIGHT', '/sys/class/backlight')
 LOCK, UPD, MP, STAGE, DARK, UP = RUN + '/ultra-bench.lock', RUN + '/ultra-updating', RUN + '/ultra-mp', RUN + '/r36-stage', RUN + '/ultra-screen-off', RUN + '/r36-menu-up'
 BOOT_S = float(os.environ.get('ULTRA_LIGHTS_BOOT', 60))
+LAMP, BREATH, LOW, HZ = os.environ.get('ULTRA_LAMP', '/usr/local/bin/ultra-lamp'), float(os.environ.get('ULTRA_SLEEP_BREATH', 5)), 0.14, 250   # (the program that makes the breath; one breath in seconds; how bright it looks at its dimmest, of 1, read off the light of 0.3.17, which asked for 0.12 and gave this; pulses a second)
 LEVELS = ('on', 'low', 'off')
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.1', int(os.environ.get('ULTRA_LIGHTS_PORT', 8083)))); s.settimeout(0.05)
 def rd(p, d=''):
@@ -84,10 +101,12 @@ def menu_glow():   # (auto mode with nobody speaking: the battery when it matter
     if st == 'Full' or (st == 'Charging' and cap >= 100): return 'green'
     if st == 'Charging': return 'yellow'
     return IDLE
-def screen_dark():
-    if os.path.exists(DARK): return True
+def black():   # (the screen's light is at 0: asleep. The mark alone is also there while it is only dimmed)
     try: return any(rd('%s/%s/brightness' % (BL, d), '1') == '0' for d in os.listdir(BL))
     except OSError: return False
+def screen_word():   # (the file the kernel wakes a program on when the screen's light changes; None: there is none yet, and this program looks by itself)
+    try: fd = os.open('%s/%s/actual_brightness' % (BL, sorted(os.listdir(BL))[0]), os.O_RDONLY | os.O_CLOEXEC); os.pread(fd, 32, 0); return fd
+    except (OSError, IndexError): return None
 def fresh(p, secs): return os.path.exists(p) and time.time() - os.path.getmtime(p) < secs
 def status():
     st, cap = rd(BAT + 'status'), int(rd(BAT + 'capacity', '50') or 50)
@@ -101,30 +120,62 @@ def status():
 shownst = {}
 def put(c, v):
     if shownst.get(c) != v and wr(ST[c], '1' if v else '0'): shownst[c] = v
-# ASLEEP IS SHOWN BY THE BLUE LIGHT beside the red charge light (28 Dec 2026, the owner), whatever the player's lights are set to: it says something about the console, it is no decoration. Steady: these three lights are on or off to the kernel
-# (max 1), so a fade would be this program switching it hundreds of times a second, and that is measured first. Charging, full and low keep their own light beside it; an update and our own tests use blue themselves
+# ASLEEP IS SHOWN BY THE BLUE LIGHT beside the red charge light (28 Dec 2026), whatever the player's lights are set to: it says something about the console, it is no decoration. It breathes (the words at the top);
+# with ULTRA_SLEEP_BREATH=0, or where that program cannot run, it is steady. Charging, full and low keep their own light beside it; an update and our own tests use blue themselves
+lamp = 0   # (the number of the program that has the blue lamp; 0: none runs; -1: it could not run or ended by itself, nothing more is tried until the console was awake)
+def breathe(on):
+    """the breath begins (at its dimmest, so it fades in) or ends (the lamp off). True while it breathes"""
+    global lamp
+    if on and lamp > 0:
+        if os.waitpid(lamp, os.WNOHANG)[0]: lamp = -1; shownst.pop('b', None)
+    elif on and lamp == 0 and BREATH > 0:
+        try: lamp = os.posix_spawn(LAMP, [LAMP, ST['b'], str(BREATH), str(LOW), str(HZ), str(os.getpid())], os.environ); shownst.pop('b', None)
+        except OSError: lamp = -1
+    elif not on and lamp:
+        if lamp > 0:
+            os.kill(lamp, signal.SIGTERM); end = time.monotonic() + 0.1
+            while not os.waitpid(lamp, os.WNOHANG)[0]:
+                if time.monotonic() > end: os.kill(lamp, signal.SIGKILL); os.waitpid(lamp, 0); break
+                time.sleep(0.002)
+        lamp = 0; shownst.pop('b', None); put('b', False)
+    return lamp > 0
 def show_status(state, on, asleep=False):
     want = {'agent': (0, 0, on), 'update': (0, on, not on), 'low': (on, 0, 0), 'charging': (1, 0, 0), 'full': (0, 1, 0), 'multiplayer': (0, on, 0)}.get(state, (0, 0, 0))
-    if asleep and state not in ('agent', 'update'): want = (want[0], want[1], 1)
-    for c, v in zip('rgb', want): put(c, bool(v))
+    mine = asleep and state not in ('agent', 'update')
+    if breathe(mine): want = (want[0], want[1], None)   # (the breath has the blue lamp)
+    elif mine: want = (want[0], want[1], 1)
+    for c, v in zip('rgb', want):
+        if v is not None: put(c, bool(v))
 def bye(*_):
-    shownst.clear()
+    breathe(False); shownst.clear()
     for c in 'rgb': put(c, False)
+    if os.path.exists(DEV): wr(DEV, '0')
     sys.exit(0)
 signal.signal(signal.SIGTERM, bye); signal.signal(signal.SIGINT, bye)
 
-shown, want, wrote_at, heard_at, heard = None, SUNSET[0], 0.0, 0.0, False
+shown, want, wrote_at, heard_at, heard, said, kept = None, SUNSET[0], 0.0, 0.0, False, None, None   # (said: the last colour a game named; None: it let go, or no game spoke)
 fixed, file_at, file_checked, bat_at, bat_mode = 'auto', None, 0.0, 0.0, 'green'
 lvl, lvl_at, st_at, tick, dark, glow, glow_at, booting = level(), 0.0, 0.0, 0, False, IDLE, 0.0, True
+night, night_at, screen = False, 0.0, None   # (the screen's light at 0, and when that was looked at; the file that says it changes)
 set_at = None; sun_i, sun_at, sunset_until, stage, started = 0, 0.0, 0.0, rd(STAGE), time.monotonic()
 while True:
     try:
-        m = s.recv(64).decode('ascii', 'ignore').strip()
-        if m == 'sunset': sunset_until = time.monotonic() + 1.5   # (a game's loader says it again while it shows)
-        elif m in MODES: want, heard_at, heard = m, time.monotonic(), True
-        elif m == 'release': heard_at, heard, sunset_until, glow_at = -1e9, True, 0.0, 0.0   # (a game let go: the menu's glow now)
-    except socket.timeout: pass
+        word, _, lit = select.select([s], [], [] if screen is None else [screen], 0.2 if lamp else 0.05)   # (lit: the screen's light has changed. Without that word it looks five times a second asleep, twenty awake)
+        if lit: os.pread(screen, 32, 0)
+        if word:
+            m = s.recv(64).decode('ascii', 'ignore').strip()
+            if m == 'sunset': sunset_until = time.monotonic() + 1.5   # (a game's loader says it again while it shows)
+            elif m in MODES: said, heard_at, heard = m, time.monotonic(), True
+            elif m == 'release': said, heard_at, heard, sunset_until, glow_at = None, -1e9, True, 0.0, 0.0   # (a game let go: the menu's glow now)
+    except (socket.timeout, BlockingIOError): word = lit = []
     t = time.monotonic()
+    if lit or t - night_at >= (0.1 if night else 0.5): night_at, night = t, black()
+    if lamp:
+        if not night: breathe(False)
+        elif not word and t - st_at < 0.5: continue   # (asleep and nothing was said: for the rest of this program twice a second is enough)
+    was, dark = dark, night or os.path.exists(DARK)
+    if dark and not was: kept = said and t - heard_at <= IDLE_AFTER   # (a game had the lights when the console went to sleep)
+    if was and not dark: glow_at = 0.0; heard_at = t if kept else heard_at   # (awake: its last colour as if it was said now, else the menu's glow of now)
     if t - file_checked > 0.5:   # the player's mode and level, read when they change
         file_checked = t
         try: at = os.path.getmtime(MODE_FILE)
@@ -135,7 +186,7 @@ while True:
         try: sat = os.stat(SETTINGS).st_mtime_ns
         except OSError: sat = None
         if sat != set_at or t - lvl_at > 5: set_at, lvl_at, lvl = sat, t, level()
-        dark = screen_dark()
+        if screen is None: screen = screen_word()
     if booting and (heard or t - started >= BOOT_S or os.path.exists(UP)): booting = False   # (the menu has drawn, or a game spoke)
     if lvl == 'off' or dark: want = 'off'
     elif fixed == 'battery':
@@ -149,16 +200,17 @@ while True:
         try: k = int(rd(STAGE, '0') or 0)
         except ValueError: k = 0
         want = BOOT[min(max(k, 0), len(BOOT) - 1)]
-    elif t - heard_at > IDLE_AFTER:
+    elif said and t - heard_at <= IDLE_AFTER: want = said
+    else:
         if t - glow_at > 2: glow_at, glow = t, menu_glow()
         want = glow
     gone = not os.path.exists(DEV) and os.path.exists(DRV + '/bind')   # (let go: dark, and nothing holds a core)
     if gone and want == 'off': shown = 'off'
     elif gone and want != shown and t - wrote_at >= GAP: wr(DRV + '/bind', NODE)   # (its probe makes the pulse file before this returns)
-    elif shown == want == 'off' and t - wrote_at >= LET_GO and os.path.exists(UP) and os.path.exists(DRV + '/unbind') and os.path.exists(DEV): wr(DRV + '/unbind', NODE); wrote_at = t
-    if want != shown and t - wrote_at >= GAP:
+    if want != shown and (dark or t - wrote_at >= GAP):
         if wr(DEV, str(MODES[want])): shown, wrote_at = want, t
         else: time.sleep(1)
+    if shown == want == 'off' and (dark or t - wrote_at >= LET_GO) and os.path.exists(UP) and os.path.exists(DRV + '/unbind') and os.path.exists(DEV): wr(DRV + '/unbind', NODE); wrote_at = time.monotonic()
     if t - st_at >= 0.5:
         st_at, tick = t, tick + 1
-        show_status('off' if lvl == 'off' or fixed == 'off' else status(), tick % 2 == 0, dark and os.path.exists(UP))   # (UP: the menu has drawn once: not the dark moment of a start)
+        show_status('off' if lvl == 'off' or fixed == 'off' else status(), tick % 2 == 0, night and os.path.exists(UP))   # (UP: the menu has drawn once: not the dark moment of a start)

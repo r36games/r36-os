@@ -32,7 +32,7 @@ echo r36games > "$R/etc/hostname"; printf '127.0.0.1 localhost r36games\n::1 loc
 mkdir -p "$R/var/lib/dbus"; rm -f "$R/var/lib/dbus/machine-id" "$R/var/lib/systemd/random-seed"; ln -s /etc/machine-id "$R/var/lib/dbus/machine-id"
 mkdir -p "$R"/etc/systemd/{logind,journald,system}.conf.d
 printf '[Login]\nHandlePowerKey=ignore\nHandlePowerKeyLongPress=ignore\nNAutoVTs=0\nReserveVT=0\n' > "$R/etc/systemd/logind.conf.d/r36.conf"
-printf '[Journal]\nStorage=volatile\nRuntimeMaxUse=8M\n' > "$R/etc/systemd/journald.conf.d/r36.conf"
+# (30 Dec 2026: no journal setting is written here any more. A file r36.conf with Storage=volatile was, after the overlay's own files, and it won over the overlay's r36-persistent.conf: the journal of every card lay in memory. Both files come with the overlay now)
 printf '[Manager]\nDefaultTimeoutStopSec=8s\nDefaultTimeoutStartSec=30s\n' > "$R/etc/systemd/system.conf.d/r36.conf"
 # (/etc/asound.conf, the one mixer for every program, comes with the overlay above, so patch-image.sh cards get it too)
 # the image gate's PUBLIC rules as a list the console carries (Settings > Storage > Make a card for a friend checks the card it writes)

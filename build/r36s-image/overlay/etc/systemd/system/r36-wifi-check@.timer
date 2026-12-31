@@ -1,0 +1,10 @@
+[Unit]
+Description=R36 Games: one look every five minutes whether the Wi-Fi on %i still reaches the router
+# (30 Dec 2026. For a radio that fell silent without saying "lost": its chip hung, or the router dropped it without a word. One ping; nothing
+# else runs while the network is fine. It stops and starts with r36-wifi@%i and does not count while the console sleeps.)
+PartOf=r36-wifi@%i.service
+After=r36-wifi@%i.service
+[Timer]
+OnActiveSec=3min
+OnUnitActiveSec=5min
+AccuracySec=30s

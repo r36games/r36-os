@@ -29,6 +29,7 @@ in film_screen.py
 in game-memory.json
 in gl-constants.json
 in library_sync.mjs
+in menu-base.json
 in oldwords.json
 # (only a test loads it, and it keeps that test off the internet. In, because the release's own tests run the packed runtime)
 in test_net_guard.mjs
@@ -44,6 +45,7 @@ in ultra_check.mjs
 in ultra_children.mjs
 in ultra_chip.mjs
 in ultra_coming.mjs
+in ultra_dark_rest.mjs
 in ultra_devkit.mjs
 in ultra_door_client.mjs
 in ultra_downloads.mjs
@@ -59,6 +61,7 @@ in ultra_later.mjs
 in ultra_leave.mjs
 in ultra_library.mjs
 in ultra_lights.mjs
+in ultra_live_menu.mjs
 in ultra_loadback.mjs
 in ultra_loader.mjs
 in ultra_look.mjs
@@ -86,6 +89,7 @@ in ultra_play.mjs
 in ultra_playstate.mjs
 in ultra_pointer.mjs
 in ultra_poweroff.mjs
+in ultra_press.mjs
 in ultra_progress.mjs
 in ultra_readouts.mjs
 in ultra_ready.mjs

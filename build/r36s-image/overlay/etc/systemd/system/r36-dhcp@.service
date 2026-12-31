@@ -1,0 +1,16 @@
+[Unit]
+Description=R36 Games: the address of the Wi-Fi radio %i (dhcpcd); it stops and starts with r36-wifi@%i
+# (30 Dec 2026: dhcpcd was the program of r36-wifi@ itself. It follows the radio's link by itself, so it stays up while wpa_supplicant is
+# started again. A lost or refused address starts the job that brings the network back: /etc/dhcpcd.exit-hook.)
+PartOf=r36-wifi@%i.service
+After=r36-wifi@%i.service
+StartLimitIntervalSec=0
+[Service]
+Type=simple
+# (BOOT SPEED, 17 Dec 2026: no ARP probe of the offered address, --noarp: on the 0.3.5 Ultra the probe held the lease, and the Wi-Fi
+# icon, 4 to 5 s after the network had answered; a home network address clash is rare and dhcpcd still declines one it hears)
+ExecStart=/usr/sbin/dhcpcd -B -4 -q --noarp %i
+Restart=always
+RestartSec=5
+RestartSteps=6
+RestartMaxDelaySec=300

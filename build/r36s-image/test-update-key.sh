@@ -4,7 +4,7 @@
 set -uo pipefail
 R=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d); export HOME=$T/home; mkdir -p "$HOME"; K=$HOME/r36os-build/keys; SF=$R/build/r36s-image/overlay/usr/local/lib/r36/system-folders; n=0; bad=0; O=0
 ok() { n=$((n + 1)); if eval "$2"; then echo "ok $1"; else echo "NOT OK $1"; bad=1; fi; }
-rto() { mkdir -p "$T/$1/opt/r36"; for d in $(grep -v '^#' "$SF"); do mkdir -p "$T/$1/opt/r36/games/$d"; echo x > "$T/$1/opt/r36/games/$d/index.html"; done; echo "export const OS_KEYS = [$2];" > "$T/$1/opt/r36/ultra_update.mjs"; }
+rto() { mkdir -p "$T/$1/opt/r36"; bash "$R/build/stand-ins.sh" "$T/$1"; for d in $(grep -v '^#' "$SF"); do mkdir -p "$T/$1/opt/r36/games/$d"; echo x > "$T/$1/opt/r36/games/$d/index.html"; done; echo "export const OS_KEYS = [$2];" > "$T/$1/opt/r36/ultra_update.mjs"; }
 export RTO_COMMIT=0123abcd NEEDS_GATE=off
 export NOTES=$T/notes; mkdir -p "$NOTES"; echo '{"version": "9.9.9", "en": ["A line."], "es": ["Una línea."]}' > "$NOTES/9.9.9.json"   # (25 Dec 2026: no version without its "What's new")
 sign() { O=$((O + 1)); RTO=$T/$1 bash "$R/build/sign-update.sh" 9.9.9 r36s "$T/out$O" > "$T/say" 2>&1; S=$?; }   # with the key in its usual place

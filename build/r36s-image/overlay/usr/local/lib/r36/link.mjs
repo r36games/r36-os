@@ -109,7 +109,7 @@ if (!existsSync(KF)) { const {privateKey} = crypto.generateKeyPairSync('ed25519'
 chmodSync(KF, 0o600);
 const KEY = crypto.createPrivateKey(readFileSync(KF)), PUB = b64u(rawPub(KEY));
 const DEVICE_ID = crypto.createHash('sha256').update(rawPub(KEY)).digest('hex').slice(0, 16);
-// (27 Dec 2026) CODE A COMPUTER SENDS WHILE SOMEBODY WORKS ON IT RUNS ON THREE CONSOLES ONLY, our three test Ultras (the third since 28 Dec 2026), until games run inside the fence (R36-PLAN, "The fence round games comes first"): a game's program has the system's rights today.
+// (27 Dec 2026) CODE A COMPUTER SENDS WHILE SOMEBODY WORKS ON IT RUNS ON THREE CONSOLES ONLY, our three test Ultras.
 // Shut everywhere else, whatever is paired, answered or switched on: a person's AI (/v1/ai/*, and its question at pairing) and Developer mode's sync, files and reload. A finished game still comes over the link and is played, as before.
 // Which consoles: a mark of the id that is made from the console's own key. That key is made here and never leaves, so no computer, setting or file on a drive can say it; another console needs another system version. R36_LINK_LIVE (tests): other marks
 const LIVE_ON = (E.R36_LINK_LIVE ?? '4f2e81aa5f4185dde48219ab3ca9ff4fb608edb25130ab218ec0fcf1a9ac1faf,305abd1240ea03ce6ec70591c373854cb5170ca4ec59f799d1fdc2116b2283d8,e273e68a658c3c039483f49ffbc9c6af385991ca75059d23c4aace8a3fa553d6').split(','), LIVE = LIVE_ON.includes(crypto.createHash('sha256').update('r36-live-v1|' + DEVICE_ID).digest('hex'));
@@ -604,7 +604,10 @@ async function handle(req, res) {
     catch { return send(res, 413, {error: 'too big'}); }
     const why = check(req, crypto.createHash('sha256').update(raw).digest('hex')); if (why) return send(res, 401, {error: why});
     let j = {}; try { j = JSON.parse(raw.toString() || '{}'); } catch {}
-    const args = []; if (j.timezone) args.push('--timezone', String(j.timezone)); if (j.utc_time != null && j.utc_time !== '') args.push('--utc_time', String(j.utc_time));
+    // (29 Dec 2026) a time zone somebody chose on the console itself is theirs: a computer sets the time, never that zone. The runtime's ultra_zone.mjs writes the mark, 'hand <zone>'; it counts while that zone is the one in use
+    const own = () => { const rd = f => { try { return readFileSync((E.R36_ROOT || '') + f, 'utf8').trim(); } catch { return ''; } }, m = /^hand (\S+)$/.exec(rd('/var/lib/r36/zone-by')); return !!m && m[1] === rd('/etc/timezone'); };
+    const mine = j.timezone && own(); if (mine && (j.utc_time == null || j.utc_time === '')) return send(res, 200, {ok: true, said: 'the time zone was chosen on the console'});
+    const args = []; if (j.timezone && !mine) args.push('--timezone', String(j.timezone)); if (j.utc_time != null && j.utc_time !== '') args.push('--utc_time', String(j.utc_time));
     if (!args.length) return send(res, 400, {error: 'utc_time or timezone'});
     const out = await new Promise(r => execFile(E.R36_PYTHON || 'python3', [path.join(E.R36_LIB || import.meta.dirname, 'timeset.py'), ...args], {timeout: 30e3}, (e, o) => r({ok: !e, line: String(o || '').trim()})));
     log('time from a paired computer:', out.line); return send(res, out.ok ? 200 : 400, {ok: out.ok, said: out.line});

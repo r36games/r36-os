@@ -1,6 +1,6 @@
 // Checked-against: ultra_menu_dark.mjs, ultra_settings.mjs (idle look, poke, wakeKey), games/_home/home.mjs, r36-keys.py (volume buttons). 25 Dec 2026.
 import './own_tmp.mjs'; import {test} from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import {spawn} from 'node:child_process';
-import {holds, idleLook, dimsNow, markDownload, MENU_MINUTES} from './ultra_menu_dark.mjs'; import {DEFAULTS} from './ultra_settings.mjs';
+import {holds, idleLook, dimsNow, markDownload, MENU_MINUTES, onComputer, powerHolds, CABLE_REST} from './ultra_menu_dark.mjs'; import {DEFAULTS} from './ultra_settings.mjs';
 const HERE = import.meta.dirname, tmp = n => fs.mkdtempSync(path.join(os.tmpdir(), n)), M = 60000;
 test('one Screen timeout for the menu and the games, five minutes at first; behind a game never', () => {
   assert.equal(MENU_MINUTES, 5); assert.equal(DEFAULTS.display.timeout, 5);
@@ -36,3 +36,15 @@ test('going to sleep the light fades out in about half a second, never up on the
   const D = tmp('md-bl-'), P = path.join(D, 'panel'); fs.mkdirSync(P); fs.writeFileSync(path.join(P, 'max_brightness'), '255'); fs.writeFileSync(path.join(P, 'brightness'), '120'); const l = [], iv = setInterval(() => { const v = fs.readFileSync(path.join(P, 'brightness'), 'utf8'); if (v !== '' && (!l.length || l.at(-1)[1] !== +v)) l.push([Date.now(), +v]); }, 4);
   const log = await menu(keys, {timeout: .05}, false, {ULTRA_BACKLIGHT: D}); clearInterval(iv); const z = l.findIndex(x => x[1] === 0); assert.ok(z > 5, 'steps: ' + JSON.stringify(l.map(x => x[1])) + log.slice(-300)); const down = l.slice(l.findIndex(x => x[1] < 120), z + 1), said = JSON.stringify(down.map(x => x[1])); for (let i = 1; i < down.length; i++) assert.ok(down[i][1] < down[i - 1][1], 'only down: ' + said);
   let a = down.length - 1; while (a > 0 && down[a][0] - down[a - 1][0] < 200) a--;   /* (the fade itself is the steps that follow one another; before it the screen had dimmed, and waited so) */ const ms = down.at(-1)[0] - down[a][0]; assert.ok(down.length - a >= 8, 'in steps: ' + said); assert.ok(ms > 250 && ms < 900, ms + ' ms: ' + said); assert.ok(l.slice(z + 1).some(x => x[1] >= 118), 'and back: ' + JSON.stringify(l.slice(z))); } });
+test('a screen whose light is not ours (a Raspberry Pi on a television): dark is a black picture, a press brings the menu back at once', {timeout: 90e3}, async () => { const none = tmp('md-tv-');
+  const log = await menu('wait:11 F10:.1 wait:4', {timeout: .05}, false, {ULTRA_BACKLIGHT: none}); assert.match(log, /screen off[\s\S]*the picture is black[\s\S]*screen on[\s\S]*the picture is back/); assert.doesNotMatch(log, /TypeError|ReferenceError|settings: open/);
+  assert.doesNotMatch(await menu('wait:9', {timeout: .05}), /the picture is/, 'a window on a computer keeps its picture'); });
+test('a computer on the cable holds Auto power off: only one that has really taken the console on, not on a low battery, and not once it is gone', () => {
+  const root = tmp('udc-'), far = path.join(root, 'far'), U = path.join(root, 'ff.usb'), port = v => { fs.mkdirSync(U, {recursive: true}); fs.writeFileSync(path.join(U, 'state'), v + '\n'); }, on = now => onComputer({root, far, now}), OK = {plugged: false, level: 'ok'};
+  assert.equal(on(1e6), false, 'no port at all'); for (const v of ['not attached', 'attached', 'powered', 'default', 'addressed', 'suspended']) { port(v); assert.equal(on(1e6), false, 'a cable, a charger, a computer that is off: ' + v); }
+  port('configured'); assert.equal(on(2e6), true); assert.equal(powerHolds(OK, true), 'cable'); assert.equal(powerHolds({plugged: true, level: 'ok'}, true), 'charger');
+  for (const level of ['low', 'critical']) assert.equal(powerHolds({plugged: false, level}, true), '', level); assert.equal(powerHolds(OK, false), '');
+  port('default'); assert.equal(on(2e6 + CABLE_REST - 1), true, 'the computer resets the port'); assert.equal(on(2e6 + CABLE_REST), false, 'unplugged'); port('configured'); fs.writeFileSync(far, 'device'); assert.equal(on(3e6), false, 'another console'); });
+test('a device without a battery hangs on its plug: held as on the charger; a battery that is only not known yet holds nothing', () => { for (const cable of [false, true]) assert.equal(powerHolds(null, cable), 'mains');
+  assert.equal(powerHolds(undefined, false), ''); assert.equal(powerHolds({plugged: false, level: 'critical'}, false), ''); });
+test('the cable holds only the power: the screen goes dark on it as ever', () => { const run = tmp('run-'); assert.equal(holds({G: {}, run, state: tmp('st-')}), ''); });

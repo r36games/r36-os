@@ -1,18 +1,52 @@
-The start sound on a console whose sound card has no mixer: play it, do not go silent
+The start sound on a console whose sound card has no mixer (HDMI on a Raspberry Pi): it plays, and it goes on when the device stops
 
-Base: system commit 6620ec6, build/r36s-image/r36-landing.c line 85.
-Seen on the real Raspberry Pi 4B, 29 Dec 2026 (0.3.14-rpi4-try2, HDMI sound is card 0): "r36-splash-sound: silent: the speaker path was not set" at every start.
-Cause: set() gives -1 when the control is not on the card at all. The Pi's HDMI card (vc4-hdmi) has no mixer controls (devices/rpi4/device.json "controls": []),
-so "Playback Mux" is never found and the sound is given up. A console (rk817) has that control, so nothing changes there: -2 (the word is not one of its
-items) and -3 (the write failed) stay faults.
-After this the binary must be made again (build/r36s-image/build-splash.sh) and the overlay's usr/local/bin/r36-landing with it.
-Tried: see PI4-OS-TRY.md, 29 December.
+Base: build/r36s-image/r36-landing.c as it is in this repository. The consoles' own program is made from that file and is not touched by this one.
+1. No controls is no fault (0.3.16.1). Seen on the real Pi 4B: "r36-splash-sound: silent: the speaker path was not set" at every start. set() gives -1 when the control is not on the card at all, and the Pi's HDMI card
+   (vc4-hdmi) has none (devices/rpi4/device.json "controls": []). -2 (the word is not one of its items) and -3 (the write failed) stay faults.
+2. It begins (after 0.3.17). Seen on the real Pi 4B, 29 Dec 2026: "the sound device runs after 2348 ms", then "silent: the sound device stopped". It had never begun: this card's queue is 4080 frames, not the mixer's 4096, it
+   begins only when that is full, and the program fed it pieces of 512 and nothing shorter. Now a piece is as long as there is room, until the card runs.
+3. It goes on. When the card stands still or is gone (the screen takes a new mode and HDMI's sound with it) the device is opened again, as often as needed, and the sound goes on where the film is by then.
+   With no screen or no sound at all it ends with the film, silent.
+The program in this device's overlay, usr/local/bin/r36-landing, is made on Debian 13 for arm64 from the two together, with the sum of that source in it (build/test-landing-sound.sh compares):
+  patch -o landing.c build/r36s-image/r36-landing.c devices/rpi4/src/r36-landing-no-mixer.patch
+  gcc -O2 -Wall -Wno-misleading-indentation -DBUILT_FROM="\"$(sha256sum < landing.c | cut -c1-64)\"" -o r36-landing landing.c -lasound -lm
+Tried: build/test-landing-sound.sh (the cases of "a card of its own"), and on a real Pi 4B on 29 December 2026.
 
 diff --git a/build/r36s-image/r36-landing.c b/build/r36s-image/r36-landing.c
-index bbbcaf2..1442523 100644
 --- a/build/r36s-image/r36-landing.c
 +++ b/build/r36s-image/r36-landing.c
-@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
+@@ -57,8 +57,25 @@ static void board(char *spk, char *hp, int *vol) { char b[40], m[160] = "", k[20
+   else if ((j = slurp("/etc/r36/boards.json"))) { char *t = slurp("/proc/device-tree/model"); if (t) snprintf(m, sizeof m, "%s", t); free(t); snprintf(k, sizeof k, "\"%s\": {", m); char *p = strstr(j, k); if (!p) p = strstr(j, "\"default\"");
+     if (p && (e = strchr(p, '}'))) { val(p, e, "speaker", spk, 16); val(p, e, "headphones", hp, 16); } free(j); }
+   if ((j = slurp("/var/lib/r36/keys.json"))) { if (val(j, NULL, "volume", b, sizeof b)) *vol = atoi(b); free(j); } }
++/* ---- THE SOUND DEVICE (29 Dec 2026, a card with no mixer program before it: HDMI on a Raspberry Pi).
++   Behind the consoles' mixer the queue is 4096 frames, eight pieces of 512. A card of its own gives what is asked, 85 ms, 4080 frames, and begins by itself only when that is FULL: seven pieces went in, 496 frames
++   stayed free, an eighth never fitted, and the card never began ("silent: the sound device stopped", at every start). So until the card runs a piece is as long as the room there is.
++   HDMI's sound can also stand still, or be gone, when the screen takes a new mode: the device is opened again then, as often as needed, and the sound goes on where the film is by that time. */
++#ifdef BUILT_FROM
++static const char made[] __attribute__((used)) = "r36-landing made from " BUILT_FROM;   /* (the sum of this source: test-landing-sound.sh asks the program for it) */
++#endif
++#define STILL .150     /* running, and nothing taken out of the queue for so long: it stands still (a period is 21 ms) */
++static double t0, len, land, pic; static int eof, started; static snd_pcm_uframes_t queue, period;
++static void words(void) { struct pollfd q = {0, POLLIN, 0}; double v; while (!eof && poll(&q, 1, 0) > 0) { ssize_t k = read(0, &v, sizeof v); if (k != sizeof v) { eof = 1; break; } if (!land) land = v; else { pic = v; if (!started) land = v; } } }
++/* open and ready to be fed, or NULL: the film's sound is over, or the film never came */
++static snd_pcm_t *device(int *e) { for (;;) { snd_pcm_t *p = NULL;
++    if ((*e = snd_pcm_open(&p, "default", SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK)) >= 0) {
++      if ((*e = snd_pcm_set_params(p, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 2, RATE, 1, 85000)) >= 0 && (*e = snd_pcm_get_params(p, &queue, &period)) >= 0) return p;
++      snd_pcm_close(p); }
++    words(); if (now() > (land ? land + len : eof ? 0 : t0 + GIVE_UP)) return NULL;
++    usleep(20000); } }
+ int main(int argc, char **argv) {
+-  if (getenv("R36_ROOT")) R = getenv("R36_ROOT"); openlog("r36-splash-sound", 0, LOG_USER); double t0 = now(); if (argc < 2) return 2; if (setpriority(PRIO_PROCESS, 0, -10)) {} put("/run/r36-landing", "silent: not finished\n");
++  if (getenv("R36_ROOT")) R = getenv("R36_ROOT"); openlog("r36-splash-sound", 0, LOG_USER); t0 = now(); if (argc < 2) return 2; if (setpriority(PRIO_PROCESS, 0, -10)) {} put("/run/r36-landing", "silent: not finished\n");
+   const char *S[] = {"/opt/r36/state/settings.json", "/opt/ultra-run/state/settings.json"}; for (int i = 0; i < 2; i++) { char b[16], *j = slurp(S[i]); int m = j && val(j, NULL, "sound.mute", b, sizeof b) && !strncmp(b, "true", 4); free(j); if (m) return silent("muted"); }
+   /* the sound itself: 48 kHz, two channels, 16 bits, as the build makes it; first: where it can be heard */
+   FILE *h = fopen(argv[1], "rb"); if (!h) return silent("no sound file"); fseek(h, 0, SEEK_END); long fl = ftell(h); rewind(h); uint8_t *w = malloc(fl > 0 ? fl : 1); if (fl < 44 || !w || fread(w, 1, fl, h) != (size_t)fl || memcmp(w, "RIFF", 4)) return silent("the sound file is not whole"); fclose(h);
+@@ -79,31 +96,43 @@ int main(int argc, char **argv) {
+   if (!fmt || !d || !dn || dn % 4) return silent("the sound file is not whole");
+   const int16_t *pcm = (const int16_t *)d; long frames = dn / 4, first = 0; while (first < frames && abs(pcm[first * 2]) < 300 && abs(pcm[first * 2 + 1]) < 300) first++;
+   if (first == frames) return silent("no audible samples");
++  len = (double)frames / RATE;
    /* the card, the speaker and the level */
    char dev[300], spk[16], hp[16], buf[300]; snprintf(dev, sizeof dev, "%s/dev/snd/pcmC0D0p", R); while (access(dev, F_OK)) { if (now() - t0 > GIVE_UP) return silent("no sound card"); usleep(20000); } double tc = now();
    int vol, in = phones_in(); board(spk, hp, &vol); if (vol <= 0) return silent("volume 0"); snd_ctl_t *c = NULL; int e; while ((e = snd_ctl_open(&c, "hw:0", 0)) < 0) { if (now() - t0 > GIVE_UP) return silent("the mixer did not open"); usleep(20000); }
@@ -20,4 +54,51 @@ index bbbcaf2..1442523 100644
 +  set(c, "Master Playback Volume", NULL, 0); set(c, "Internal Speakers Switch", NULL, 0); e = set(c, "Playback Mux", in ? hp : spk, 0); if (!in) set(c, "Internal Speakers Switch", NULL, 1); int lv = 40 + vol * 6 / 10; set(c, "Master Playback Volume", NULL, lv); snd_ctl_close(c); if (e && e != -1) return silent("the speaker path was not set");   /* (29 Dec 2026: -1 is "this card has no such control": HDMI sound, a Raspberry Pi, has no path to choose and plays as it is. A path that is there and could not be set, -2 or -3, stays silent) */
    struct timespec bt; clock_gettime(CLOCK_BOOTTIME, &bt); snprintf(buf, sizeof buf, "%.2f s since power-on landing route %s headphones %d volume %d\n", bt.tv_sec + bt.tv_nsec / 1e9, in ? hp : spk, in, vol); put("/run/r36-audio-ready", buf);
    say("card after %.0f ms, route %s, headphones %s, level %d %%, set after %.0f ms", (tc - t0) * 1000, in ? hp : spk, in ? "in" : "out", lv, (now() - t0) * 1000);
-   snd_pcm_t *p = NULL; while ((e = snd_pcm_open(&p, "default", SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK)) < 0) { if (now() - t0 > GIVE_UP) return silent("the sound device did not open"); usleep(20000); }
+-  snd_pcm_t *p = NULL; while ((e = snd_pcm_open(&p, "default", SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK)) < 0) { if (now() - t0 > GIVE_UP) return silent("the sound device did not open"); usleep(20000); }
+-  if ((e = snd_pcm_set_params(p, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 2, RATE, 1, 85000)) < 0) return silent(snd_strerror(e)); say("the sound device runs after %.0f ms", (now() - t0) * 1000);
++  snd_pcm_t *p = device(&e); if (!p) { if (!land) return silent("the film said nothing"); snprintf(buf, sizeof buf, "the sound device did not open: %s", snd_strerror(e)); return silent(buf); } say("the sound device is open after %.0f ms, its queue %lu frames", (now() - t0) * 1000, queue);
+   /* feed it: silence, then the sound, each frame by the moment it is heard */
+-  double land = 0, pic = 0, heard = 0; int cuts = 0, eof = 0, started = 0; static int16_t out[512 * 2]; long at = 0;
+-  for (;;) { struct pollfd q = {0, POLLIN, 0}; double v; while (!eof && poll(&q, 1, 0) > 0) { ssize_t k = read(0, &v, sizeof v); if (k != sizeof v) { eof = 1; break; } if (!land) land = v; else { pic = v; if (!started) land = v; } }
++  double heard = 0, moved = now(); int cuts = 0, again = 0, ran = 0, err = 0, up = 0 /* frames since it was silent: the first 5 ms rise, a sound that goes on in its middle does not click */;
++  static int16_t out[512 * 2]; long at = 0, from = 0, fed = 0, gone = 0 /* written, and taken out by the card, since it was opened or made ready again */;
++  for (;;) { words();
+     if (!land && (eof || now() - t0 > GIVE_UP)) { snd_pcm_close(p); return silent("the film said nothing"); }
+-    if (land && now() > land + (double)frames / RATE + .5) { snd_pcm_drop(p); snd_pcm_close(p); return silent("the sound device stopped"); }
+-    snd_pcm_sframes_t room = snd_pcm_avail_update(p), dl = 0; if (room < 0) { cuts++; snd_pcm_prepare(p); usleep(2000); continue; } if (room < 512) { usleep(4000); continue; }
+-    if (snd_pcm_state(p) != SND_PCM_STATE_RUNNING || snd_pcm_delay(p, &dl) < 0 || dl < 0) dl = 0; double t = now() + (double)dl / RATE;   /* (when the next frame written is heard) */
++    if (land && now() > land + len + .5) break;
++    snd_pcm_state_t st = SND_PCM_STATE_OPEN; snd_pcm_sframes_t room = 0, dl = 0;
++    if (!err) { st = snd_pcm_state(p); room = snd_pcm_avail_update(p); long g = fed - ((long)queue - room);
++      if (room < 0) err = room; else if (st != SND_PCM_STATE_RUNNING) moved = now(); else if (g != gone) { gone = g; moved = now(); ran = 1; } else if (now() - moved > STILL) err = -EIO; }
++    if (err) { cuts++; if (err == -EPIPE && snd_pcm_prepare(p) >= 0) usleep(2000);
++      else { say("the sound device: %s. Opened again", err == -EIO ? "stands still" : snd_strerror(err)); snd_pcm_close(p); again++; usleep(20000); if (!(p = device(&e))) break; }
++      err = up = 0; fed = gone = 0; moved = now(); continue; }
++    const int runs = st == SND_PCM_STATE_RUNNING, n = room < 512 ? room : 512; if (runs && n < 512) { usleep(4000); continue; }
++    if (!n) { if (snd_pcm_start(p) < 0) err = -EIO; usleep(1000); continue; }   /* (full, and it has not begun by itself) */
++    if (!runs) dl = (long)queue - room; else if (snd_pcm_delay(p, &dl) < 0 || dl < 0) dl = 0;
++    double t = now() + (double)dl / RATE;   /* (when the next frame written is heard) */
+     long want = land ? lround((t - land) * RATE) : -1; if (land && (!started || labs(want - at) > RATE / 100)) at = want;   /* (in one piece while it runs true; put right after a cut) */
+-    if (land && !started && (double)(at - first) / RATE > LATE) { snd_pcm_drop(p); snd_pcm_close(p); return silent("the speaker was ready too late for the beat"); }
++    if (land && !started && !again && (double)(at - first) / RATE > LATE) { snd_pcm_drop(p); snd_pcm_close(p); return silent("the speaker was ready too late for the beat"); }
+     if (land && at >= frames) break;
+-    for (int i = 0; i < 512; i++) { long k = land ? at + i : -1; out[i * 2] = k >= 0 && k < frames ? pcm[k * 2] : 0; out[i * 2 + 1] = k >= 0 && k < frames ? pcm[k * 2 + 1] : 0; }
+-    snd_pcm_sframes_t n = snd_pcm_writei(p, out, 512); if (n == -EAGAIN || n == 0) { usleep(2000); continue; } if (n < 0) { cuts++; snd_pcm_prepare(p); usleep(2000); continue; }
++    for (int i = 0; i < n; i++) { long k = land ? at + i : -1; float g = up + i < 240 ? (up + i) / 240.f : 1; for (int c = 0; c < 2; c++) out[i * 2 + c] = k >= 0 && k < frames ? (int16_t)(pcm[k * 2 + c] * g) : 0; }
++    snd_pcm_sframes_t k = snd_pcm_writei(p, out, n); if (k == -EAGAIN || k == 0) { usleep(2000); continue; } if (k < 0) { err = k; continue; }
++    fed += k; up += up < 240 ? k : 0;
+     /* Only a write that accepted the first audible frame counts. Recheck the beat after a short write or retry. */
+-    if (land && !started && at + n > first) {
+-      started = 1; heard = t + (at < first ? (double)(first - at) / RATE : 0) - (double)first / RATE;
++    if (land && !started && at + k > first) {
++      started = 1; from = at > first && again ? at : first; heard = t + (at < first ? (double)(first - at) / RATE : 0) - (double)from / RATE;
+     }
+-    if (land) at += n; }
+-  for (int i = 0; i < 40; i++) { snd_pcm_sframes_t dl; if (snd_pcm_delay(p, &dl) < 0 || dl <= 0) break; usleep(5000); } snd_pcm_close(p);
++    if (land) at += k; }
++  if (p) { if (fed && snd_pcm_state(p) != SND_PCM_STATE_RUNNING) snd_pcm_start(p); for (int i = 0; i < 40; i++) { snd_pcm_sframes_t dl; if (snd_pcm_delay(p, &dl) < 0 || dl <= 0) break; usleep(5000); } snd_pcm_close(p); }
++  if (!started || !ran) { snprintf(buf, sizeof buf, "the sound device did not play, opened again: %d", again); return silent(buf); }
+   double P = pic ? pic : land, boot; clock_gettime(CLOCK_BOOTTIME, &bt); boot = bt.tv_sec + bt.tv_nsec / 1e9 - now();
+-  snprintf(buf, sizeof buf, "picture %.3f sound %.3f apart %.0f ms cuts %d\n", P + boot, heard + boot, (heard - P) * 1000, cuts); put("/run/r36-landing", buf); buf[strlen(buf) - 1] = 0; say("%s", buf); return 0; }
++  int l = snprintf(buf, sizeof buf, "picture %.3f sound %.3f apart %.0f ms cuts %d", P + boot, heard + boot, (heard - P) * 1000, cuts); if (again) snprintf(buf + l, sizeof buf - l, " opened again: %d, heard from %.0f ms in", again, from * 1000. / RATE);
++  say("%s", buf); strncat(buf, "\n", sizeof buf - strlen(buf) - 1); put("/run/r36-landing", buf); return 0; }

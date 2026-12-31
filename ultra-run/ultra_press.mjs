@@ -1,0 +1,10 @@
+// Checked-against: ultra-run.mjs (host.pad heard and pump, holdStart, pollKeys), ultra_system.mjs (the power button's reader), games/_home/home.mjs HOLDA. 29 Dec 2026.
+// HOW LONG A BUTTON WAS REALLY HELD. A game that stands still for some seconds reads its buttons only afterwards, and a timer that waited for "held one second" was due by then as well: a tap of 0.15 s opened the console's card, and a tap on the power button could
+// have switched the console off. Two rules, for every button with a short and a long meaning: the length goes by the time the kernel wrote into the event, not by when it was read; and nothing long is done before everything that is waiting to be read has been read.
+import {performance, setTimeout, clearTimeout} from './ultra_realtime.mjs';
+/** when the event at i in buf (struct input_event, 24 bytes) happened, on performance's clock. A time that cannot be (the clock was set meanwhile): now */
+export const happened = (buf, i, wall = Date.now(), now = performance.now()) => { const old = wall - Number(buf.readBigInt64LE(i)) * 1000 - Number(buf.readBigInt64LE(i + 8)) / 1000; return old >= 0 && old < 60e3 ? now - old : now; };
+/** a button with two meanings. ms: from when on it is long; read(): reads whatever waits, which may call up(); long(), short(), ring(0..1 or null) */
+export function twoWays({ms = 1000, read = () => {}, long, short, ring = () => {}, now = () => performance.now()}) { let at = null, T = 0;
+  const end = f => { at = null; clearTimeout(T); T = 0; ring(null); if (f) f(); }, due = () => { T = 0; if (at === null) return; read(); if (at === null) return; const left = ms - (now() - at); if (left > 0) { T = setTimeout(due, left); return; } end(long); };
+  return {get down() { return at !== null; }, press(t = now()) { if (at !== null) return; at = Math.min(t, now()); T = setTimeout(due, Math.max(0, ms - (now() - at))); }, release(t = now()) { if (at === null) return; end(t - at >= ms ? long : short); }, drop() { if (at !== null) end(null); }}; }

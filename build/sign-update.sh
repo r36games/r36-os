@@ -71,6 +71,8 @@ mkdir -p "$W/etc/systemd/system/sockets.target.wants"; for u in "$W"/etc/systemd
 # (28 Dec 2026) services for parts this console does not have (devices/<device>/services-off): its card has them off, and an update must not switch them on
 if [ -f "$R/devices/$DEV/services-off" ]; then while read -r u; do for t in multi-user sysinit; do rm -f "$W/etc/systemd/system/$t.target.wants/$u.service"; done; done < "$R/devices/$DEV/services-off"; fi
 cp -a "$RTO/." "$W/"
+# (29 Dec 2026) WHAT PYTHON COMPILED BESIDE THE SCRIPTS IS NO FILE OF OURS (a test had left one in the source folder, and two packs carried it): left out here, as patch-image.sh does. update-gate.sh refuses a pack that has one all the same
+PYC=$(cd "$W" && find . \( -name __pycache__ -o -name '*.pyc' -o -name '*.pyo' \) -prune -print | sed 's#^\./##'); if [ -n "$PYC" ]; then while IFS= read -r p; do mkdir -p "$OUT/left-out/$(dirname "$p")"; mv "$W/$p" "$OUT/left-out/$p"; done <<< "$PYC"; echo "compiled by Python, not in the update: $(tr '\n' ' ' <<< "$PYC")"; fi
 # (25 Dec 2026) THE GAMES DRIVE GETS 30 s TO SHOW UP, NOT 10 (fstab's x-systemd.device-timeout, which an update does not touch). On an overloaded emulator it took longer, and the console began without it: "games drive missing", until usb-drive.sh
 # mounted it half a minute later. Written here, for Windows cannot hold a file with this name. 60-: after the generator's own 50-device-timeout.conf
 D3="$W/etc/systemd/system/dev-disk-by\\x2dpartuuid-52365301\\x2d03.device.d"; mkdir -p "$D3"; printf '[Unit]\nJobRunningTimeoutSec=30\n' > "$D3/60-r36-games.conf"
@@ -89,8 +91,8 @@ cp "$R/devices/$DEV/device.json" "$W/etc/r36/device.json"; echo "R36 Games OS fo
 printf '{"build": "%s", "device": "%s", "runtime": "%s", "build_commit": "%s", "made": "%s"}\n' "${BUILD_NAME:-$V}" "$DEV" "$RC" "$BC" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$W/etc/r36/build.json"
 # (28 Dec 2026) the sums of the menu's own files go in, so they are signed with it: menu-mend.sh reads them on the console
 bash "$R/build/menu-files.sh" "$OUT/menu-files.txt" "$W" && chmod 644 "$OUT/menu-files.txt" && mv "$OUT/menu-files.txt" "$W/usr/local/lib/r36/menu-files.txt" || { echo "NOT MADE: no list of the menu's files"; exit 1; }
-# (28 Dec 2026) every program our scripts call is one the consoles have: the first 0.3.15.1 called three that none has
-python3 -I "$R/build/check-programs.py" "$W" || { echo "NOT MADE: a script calls a program that is not on the console. No bundle, no signature"; exit 1; }
+# (28 Dec 2026) every program our system calls is on the cards of this very device (devices/<device>/programs.txt): the first 0.3.15.1 called three that no console has
+python3 -I "$R/build/check-programs.py" "$W" "$DEV" || { echo "NOT MADE: a program is called that is not on this device's cards. No bundle, no signature"; exit 1; }
 # (29 Dec 2026) and every file they name is one we bring; no key, token or password goes along (what is found is named by its file only)
 # (NEEDS_GATE=off is for a test's made-up runtime of a few files, and only a runtime without ultra-run.mjs, which no console could start, gets it)
 [ "${NEEDS_GATE:-}" = off ] && [ ! -e "$W/opt/r36/ultra-run.mjs" ] && echo "a made-up runtime: the files it names were not looked for" || python3 -I "$R/build/needs-gate.py" "$W" || { echo "NOT MADE: a program names a file that is not in the pack. No bundle, no signature"; exit 1; }

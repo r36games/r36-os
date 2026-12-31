@@ -4,7 +4,7 @@
 #   bash build/r36s-image/test-sign-update.sh        needs openssl 3, zstd. Leaves its small folder behind and says where.
 set -euo pipefail
 R=$(cd "$(dirname "$0")/../.." && pwd); T=$(mktemp -d); export HOME=$T/me NEEDS_GATE=off; mkdir -p "$HOME/r36os-build/keys"; openssl genpkey -algorithm ed25519 -out "$HOME/r36os-build/keys/test.pem" 2>/dev/null; G=$T/rto/opt/r36/games; SF=$R/build/r36s-image/overlay/usr/local/lib/r36/system-folders
-for d in $(grep -v '^#' "$SF") heave blackline .hidden-game my-own; do mkdir -p "$G/$d"; echo x > "$G/$d/index.html"; done; echo rt > "$T/rto/opt/r36/runtime.txt"
+for d in $(grep -v '^#' "$SF") heave blackline .hidden-game my-own; do mkdir -p "$G/$d"; echo x > "$G/$d/index.html"; done; echo rt > "$T/rto/opt/r36/runtime.txt"; bash "$R/build/stand-ins.sh" "$T/rto"
 export NOTES=$T/notes; mkdir -p "$NOTES"; note() { python3 -c 'import json,sys; v,about,l,k=sys.argv[1:]; json.dump({"version":about,"en":[l]*int(k),"es":["Línea ñ"]},open(sys.argv[1]+".json","w",encoding="utf-8"))' "$NOTES/$1" "$2" "$3" "$4"; }; note 9.9.9 9.9.9 "Plain words." 1; note 9.9.8 9.9.8 "Other words." 1; note 9.9.7 9.9.7 "Seven." 1
 n=0; ok() { n=$((n + 1)); if eval "$2"; then echo "ok $1"; else echo "NOT OK $1"; exit 1; fi; }
 for DEV in r36s r36-ultra; do [ -f "$R/devices/$DEV/device.json" ] || continue; O=$T/out-$DEV

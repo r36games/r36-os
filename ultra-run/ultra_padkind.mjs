@@ -11,6 +11,9 @@ export const FACES = Object.freeze({r36: {A: 'B', B: 'A', X: 'Y', Y: 'X'}, ninte
 export function kindOf(name = '', vendor = '') { const s = vendor + ' ' + name;
   if (/retrogame|r36|odroidgo|rk\d{4}|adc-?joy|gpio.*(key|joy|pad)/i.test(name)) return 'r36';
   if (/045e|x-?box|xinput/i.test(s)) return 'xbox'; if (/054c|playstation|dualsense|dualshock|sony|^ ?wireless controller/i.test(s)) return 'playstation'; if (/057e|nintendo|pro controller|joy-?con/i.test(s)) return 'nintendo'; return 'pad'; }
+/** no pad is on yet: whose buttons the words name (29 Dec 2026, a Raspberry Pi said "B Play, X Details", an R36's letters, to somebody with a PlayStation pad). own: the console has buttons of its own, and they are in the hand.
+ *  Without any it is the pad it had last (kept), and before the first one ever the letters most pads print */
+export const kindFirst = (own, kept) => own ? 'r36' : Object.hasOwn(FACES, String(kept)) ? kept : 'pad';
 /** o: {name, vendor, kind, ab: true for EmuELEC's R36S, range: [low, high] of our own sticks when they are not -1800..1800, keys: BigInt of the buttons it has} */
 export function padProfile(o = {}) { const kind = FACES[o.kind] ? o.kind : kindOf(o.name, o.vendor), from = SENDS[kind === 'r36' && o.ab ? 'r36ab' : kind] || SENDS.r36, map = {}; Object.values(JOB).forEach((job, i) => { map[from[i]] = job; });
   // our sticks: -1800..1800 or what the console says. PlayStation: a byte. Xbox and Nintendo: 16 bits. Any other pad: learned from where it rests

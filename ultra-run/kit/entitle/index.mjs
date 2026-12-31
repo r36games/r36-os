@@ -37,7 +37,7 @@ export function createEntitlement({manifest = {}, player = null, G = globalThis}
   const tr = (id, v) => G.ultraT ? G.ultraT(id, v) : globalThis.ultraT ? globalThis.ultraT(id, v) : id;   // (lang/<language>.mjs through kit/shell/strings.mjs)
   E.card = (what = 'full') => {
     const kid = !!(player && player.kid);
-    if (what === 'online') return {title: tr('ui.ent.online'), lines: kid ? [tr('ui.ent.onlineOff')] : [tr('ui.ent.needPass'), tr('ui.ent.openStore')]};
+    if (what === 'online') return {title: tr('ui.ent.online'), lines: kid ? [tr('ui.ent.onlineOff')] : [tr('ui.ent.needPass')]};
     return {title: tr('ui.ent.full'), lines: kid ? [tr('ui.ent.freeEnd')] : [tr('ui.ent.freeEnd'), tr('ui.ent.getFull')]};
   };
   return read();

@@ -2,6 +2,7 @@
 # Checked-against: build/rt-suite.sh (the same way for the player's tests), the first lines of every test below: what each one wants handed in. 29 Dec 2026.
 # Every card test that needs no console and no container, one line each. The whole output of each is in work/os-tests/.
 #   bash tools/os-tests.sh            exit 1 when one fails; with PART=1/2 only that part (tools/part.sh)
+#   (1800 s for one test, as the player's: the lights are watched for more than 400)
 #   ROOT=1 bash tools/os-tests.sh     the tests that mount drives of their own too, with sudo. Only on a computer you can throw away
 set -uo pipefail; cd "$(dirname "$0")/.." || exit 1; R=$PWD; N=${NODE:-node}; export NODE=$N R36_RT=$R/ultra-run PYTHONDONTWRITEBYTECODE=1; unset R36_RUNTIME; O=${OUT:-$R/work/os-tests}; mkdir -p "$O"; bad=0; W=$(mktemp -d); OV=$R/build/r36s-image/overlay
 # (PYTHONDONTWRITEBYTECODE: what Python compiles beside the card's programs would go into an update made after it, and the update's own gate refuses it, for it holds this computer's paths)
@@ -31,6 +32,6 @@ for t in $L; do [ -f "$t" ] || continue; s=$(date +%s); a=(); e=(); b=$(basename
     test-readahead.sh) e=(TMPDIR=/var/tmp);; esac   # (it asks which files are in memory, and on a memory drive, as /tmp is on some systems, all of them are)
   grep -q 'process\.env\.R36_RUNTIME' "$t" && e+=(R36_RUNTIME="$R/ultra-run")   # (only the tests that ask for it: one that makes a runtime of its own must not get this one)
   f=$O/$(echo "$t" | tr / _).txt; case "$t" in *.mjs) c=("$N" "$t");; *.py) c=(python3 -B "$t");; *) c=(bash "$t");; esac; case "$DRIVES" in *" $t "*) c=(sudo env "PATH=$PATH" "${e[@]}" "${c[@]}");; esac
-  timeout 400 env "${e[@]}" "${c[@]}" "${a[@]}" > "$f" 2>&1 < /dev/null; r=$?; [ $r = 0 ] && echo "PASS $t $(($(date +%s)-s))s" || { bad=1; echo "FAIL($r) $t $(($(date +%s)-s))s: $(grep -vE '^ *(ok|PASS)\b' "$f" | tail -2 | tr '\n' ';' | cut -c1-200)"; [ -z "${CI:-}" ] || tail -60 "$f"; }
+  timeout 1800 env "${e[@]}" "${c[@]}" "${a[@]}" > "$f" 2>&1 < /dev/null; r=$?; [ $r = 0 ] && echo "PASS $t $(($(date +%s)-s))s" || { bad=1; echo "FAIL($r) $t $(($(date +%s)-s))s: $(grep -vE '^ *(ok|PASS)\b' "$f" | tail -2 | tr '\n' ';' | cut -c1-200)"; [ -z "${CI:-}" ] || tail -60 "$f"; }
   now=$(left); [ "$now" = "$had" ] || { bad=1; had=$now; echo "FAIL $t leaves what Python compiled beside the card's programs ($now): start Python with -B there, or an update made after it is refused"; }; done
 echo "what the tests made lies in $W ($(du -sm "$W" | cut -f1) MB): yours to take away"; exit $bad

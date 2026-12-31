@@ -7,9 +7,10 @@ THE LIGHTS GATE on an R36 Ultra card, read in place (mtools on BOOT, debugfs on 
   every screen tree BOOT starts (extlinux FDT lines) and every one device.json lists has an enabled "r36ultra,led" node with its
   pulse and irq lines and a pinctrl that resolves; the kernel on BOOT carries that driver; ultra-lights.service is on the card and
   enabled, runs /usr/local/bin/ultra-lights, and the paths that program writes are the ones the trees and the driver make (joyled,
-  and each status light it names is a gpio-leds child of the booted tree).
+  and each status light it names is a gpio-leds child of the booted tree); the program that makes the sleep light breathe (29 Dec
+  2026, ultra-lamp) is on the card where the service looks for it, may be started, is an ARM one and was built from today's ultra-lamp.c.
   python3 lights-gate.py P1_IMAGE P2_IMAGE      exit 1 naming each failure; a card that is not an R36 Ultra passes untouched"""
-import json, os, re, struct, subprocess, sys
+import hashlib, json, os, re, struct, subprocess, sys
 P1, P2 = sys.argv[1], sys.argv[2]
 env = dict(os.environ, MTOOLS_SKIP_CHECK='1')
 def boot(f):
@@ -100,6 +101,14 @@ else:
             miss = sorted(want - status_names.get(t, set()))
             if miss: no('%s names status lights %s that %s does not make (it makes %s)' % (exe, ', '.join(miss), t, ', '.join(sorted(status_names.get(t, ()))) or 'none'))
             elif want: print('lights: status lights %s all in %s' % (', '.join(sorted(want)), t))
+        lamp = re.search(r"ULTRA_LAMP', '([^']+)'", src); lamp = lamp.group(1) if lamp else ''; b = sysf(lamp) if lamp else None
+        made = 'ultra-lamp built from ' + hashlib.sha256(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../devices/r36-ultra/ultra-lamp.c'), 'rb').read()).hexdigest()
+        if not lamp: no('%s names no program for the breath of the sleep light (ULTRA_LAMP)' % exe)
+        elif not b: no('the sleep light would not breathe: %s is not on the card' % lamp)
+        elif b[:4] != b'\x7fELF' or b[18:20] != b'\xb7\x00': no('%s is no ARM program' % lamp)
+        elif made.encode() not in b: no('%s is older than ultra-lamp.c: run devices/r36-ultra/build-lamp.sh' % lamp)
+        elif not re.search(rb'Mode:\s+0?755\b', subprocess.run(['debugfs', '-R', 'stat ' + lamp, P2], capture_output=True).stdout): no('%s may not be started: its mode is not 755' % lamp)
+        else: print('lights: the sleep light breathes by %s, built from ultra-lamp.c' % lamp)
 # (23 Dec 2026) THE MIDDLE BUTTON STEPS THE LIGHTS: the card's device file sent it Home from the first Ultra card on, over the runtime's own profile (fn 'lights'); the start-up check wanted a brightness that
 # reads back, which this driver never gives, so every real Ultra from 0.3.9 lost its lights. The whole chain is run from the finished card by parse-gate.sh (test-middle-button.py); here, what can be read
 try: x = json.loads(sysf('/opt/ultra-device.json') or b'{}'); e = x.get('experience') or {}

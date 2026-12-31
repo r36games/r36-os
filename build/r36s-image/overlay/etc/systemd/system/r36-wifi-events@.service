@@ -1,0 +1,16 @@
+[Unit]
+Description=R36 Games: "joined" and "lost", the two signals of the Wi-Fi radio %i; they stop and start the job that brings the network back
+# (30 Dec 2026. wpa_cli -a stays connected to wpa_supplicant and calls wifi-keep.sh <radio> CONNECTED or DISCONNECTED the moment it happens.
+# When wpa_supplicant is started again this listener ends and systemd starts it again. On the Raspberry Pi wifi-keep.sh also runs
+# wifi-5g.sh at every join: that replaces the Pi's own r36-wifi@.service.d/20-rpi4-5g.conf, which started a second, unwatched listener.)
+PartOf=r36-wifi@%i.service
+After=r36-wifi@%i.service
+StartLimitIntervalSec=0
+[Service]
+Type=simple
+ExecStartPre=/bin/sh -c "n=0; until [ -S /run/wpa_supplicant/%i ]; do n=$$((n + 1)); [ $$n -gt 40 ] && exit 1; sleep 0.5; done"
+ExecStart=/usr/sbin/wpa_cli -i %i -a /usr/local/lib/r36/wifi-keep.sh
+# (the join may be older than this listener: act once on what is true now)
+ExecStartPost=-/usr/local/lib/r36/wifi-keep.sh %i start
+Restart=always
+RestartSec=3

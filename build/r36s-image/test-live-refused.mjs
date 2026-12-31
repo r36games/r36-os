@@ -1,4 +1,4 @@
-// Checked-against: overlay/usr/local/lib/r36/link.mjs LIVE, ai-link.mjs handle(), devkit-link.mjs sync, files and reload, pack/launcher.mjs /start, docs/devkit.md; R36-PLAN "The fence round games comes first for live building". 27 Dec 2026.
+// Checked-against: overlay/usr/local/lib/r36/link.mjs LIVE, ai-link.mjs handle(), devkit-link.mjs sync, files and reload, pack/launcher.mjs /start, docs/devkit.md. 27 Dec 2026.
 // AN ORDINARY CONSOLE TAKES NO LIVE CODE. A paired computer with everything it could wish for (Developer mode on, the right to build written in the list as an earlier version would have left it) tries every road. Nothing may arrive, nothing may start.
 // The other half: a finished game over the link comes and plays, and a console whose own key is named takes live code.   Linux and Windows.   node build/r36s-image/test-live-refused.mjs
 import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync} from 'node:fs'; import {spawn} from 'node:child_process'; import http from 'node:http';

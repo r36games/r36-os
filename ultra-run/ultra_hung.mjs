@@ -31,15 +31,15 @@ const out = []; let writing = false; const write = () => { if (writing || !out.l
 const ask = u => { try { const a = new URL(u), c = process.getBuiltinModule('node:net').connect(+a.port || 80, a.hostname, () => c.write('GET ' + a.pathname + ' HTTP/1.0\\r\\nHost: ' + a.host + '\\r\\n\\r\\n')); let s = ''; c.setEncoding('utf8'); c.on('data', d => { if (s.length < 65536) s += d; }); c.setTimeout(1500, () => c.destroy()); c.on('error', () => {}); c.on('end', () => { const i = s.indexOf('{', s.indexOf('\\r\\n\\r\\n')), j = s.lastIndexOf('}'); if (i > 0 && j > i) try { parentPort.postMessage({status: JSON.parse(s.slice(i, j + 1))}); } catch {} }); } catch {} };
 parentPort.on('message', m => { if (m.ask) return ask(m.ask); const r = m.report; if (out.length < 200) out.push('[ultra-run] ' + JSON.stringify(r) + '\\n'); write();
   if (m.file) try { fs.writeFileSync(m.file + '.tmp2', JSON.stringify({...m.head, ...r})); fs.renameSync(m.file + '.tmp2', m.file); } catch {} });
-let seen = Date.now(), noted = false, was = null, looks = 0, waits = 0, ending = false;
+let seen = Date.now(), noted = false, from = 0, was = null, looks = 0, waits = 0, ending = false;
 const fresh = () => { if (noted) { try { fs.unlinkSync(d.note); } catch {} } noted = false; was = null; looks = waits = 0; };
 setInterval(async () => { if (ending) return; const t = Date.now(), jump = Math.abs(t - seen - ${LOOK_MS}) > 1500; seen = t;
   if (Atomics.load(S, ${OFF})) return fresh();
   const beat = Atomics.load(S, ${BEAT}), gap = t - d.base - beat;
   if (jump || gap < 0) { Atomics.store(S, ${BEAT}, t - d.base); return fresh(); }
-  if (gap < d.noteMs) { if (noted) say(d.id + ' is back'); return fresh(); }
+  if (gap < d.noteMs) { if (noted) say(d.id + ' is back after ' + Math.max(0, d.base + beat - from) + ' ms'); return fresh(); }   // (how long it really stood, to half a second: the first line only says that it has begun, and its number was read as the length, 29 Dec 2026)
   const k = kernel(); looks++; if (k.state === 'D' || was && k.fetched - was.fetched > 20) waits++; was = k;
-  if (!noted) { noted = true; note(gap); say(d.id + ' has taken no turn for ' + gap + ' ms (' + k.state + ')'); }
+  if (!noted) { noted = true; from = d.base + beat; note(gap); say(d.id + ' has taken no turn for ' + gap + ' ms (' + k.state + ')'); }
   if (gap < (Atomics.load(S, ${WHAT}) === 1 || waits * 4 > looks ? d.loadMs : d.playMs)) return;
   if (num(rd('/proc/self/status'), 'TracerPid')) { Atomics.store(S, ${BEAT}, t - d.base); return; }
   ending = true; note(gap, {state: k.state}); const w = await stand();

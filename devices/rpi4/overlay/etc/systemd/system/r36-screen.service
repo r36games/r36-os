@@ -1,0 +1,11 @@
+# Checked-against: src/screen-hold.c, r36-splash.service.d/20-rpi4-screen.conf (it brings this one along), r36-home.service. 29 Dec 2026.
+# The signal to the television goes on between two programs: this keeps the screen's card open and sets its mode once, before the start film. Not started again when it ends: everything is then as it was without it,
+# and a second start in the very moment one program takes over from another could be in its way.
+[Unit]
+Description=R36 Games: the signal to the television goes on between two programs
+DefaultDependencies=no
+After=systemd-journald.socket
+ConditionPathExists=/sys/bus/platform/devices/gpu
+[Service]
+ExecStart=/usr/local/lib/r36/screen-hold
+OOMScoreAdjust=-900

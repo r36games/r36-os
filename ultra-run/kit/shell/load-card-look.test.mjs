@@ -2,6 +2,7 @@
 // percent), look/shell-card-720.png and look/shell-card-640x480.png, 17 Dec 2026.
 // THE LOOK IS LOCKED: approved by. The loader card must draw pixel for pixel the
 // baseline pictures. Only what drives the bar may change, and the stage words beside the percent, which change nothing else.
+// Looked at again on 29 Dec 2026: the number stays, no words in its place. The card stays as it is; a number that stands is cured in how the game builds.
 // To make the baselines again (only on purpose): node kit/shell/load-card-look.test.mjs --write
 import test from "node:test";
 import assert from "node:assert";

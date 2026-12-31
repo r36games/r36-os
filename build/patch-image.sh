@@ -28,7 +28,8 @@ cp --sparse=always "$IN" "$OUT"
 # partitions from the image's own table
 read S1 N1 < <(sfdisk -d "$OUT" | awk -F'[=,]' '/1 :/{gsub(/ /,"");print $2, $4}')
 read S2 N2 < <(sfdisk -d "$OUT" | awk -F'[=,]' '/2 :/{gsub(/ /,"");print $2, $4}')
-dd if="$OUT" of=$T/p2 bs=512 skip=$S2 count=$N2 status=none
+# (27 Dec 2026) A copy taken out of the image is a new file every time, so its empty blocks stay holes: the same bytes, and only what is really there takes room. Never on a copy INTO the image, which has older bytes under it (build/test-copy-holes.sh).
+dd if="$OUT" of=$T/p2 bs=512 skip=$S2 count=$N2 conv=sparse status=none
 # THE SYSTEM DRIVE'S SIZE (19 Dec 2026): both system drives are SYS_MB on every card. It can never be changed over Wi-Fi, and games from the Store, the account and a
 # computer are installed on it beside the room an update needs (3.2 times its download plus 64 MB). Before, the Ultra had about 330 MB free in all and the R36S 500: a
 # few games and no update would go on, and the demo movies were lost at the first start (firstboot.sh wants them plus 300 MB). image-gate.sh checks the room left.
@@ -36,7 +37,7 @@ SYS_MB=${SYS_MB:-3584}; GR=$(( SYS_MB * 2048 - N2 ))
 if [ $GR -gt 0 ]; then [ "$(sfdisk -d "$OUT" | grep -c '4 :')" = 0 ] || { echo "SYSTEM DRIVE: the base already has two, it cannot grow"; exit 1; }
   read S3 N3 < <(sfdisk -d "$OUT" | awk -F'[=,]' '/3 :/{gsub(/ /,"");print $2, $4}')
   [ $(( (S3+N3)*512 )) = $(stat -c %s "$OUT") ] || { echo "SYSTEM DRIVE: p3 is not the end of the image"; exit 1; }
-  dd if="$OUT" of=$T/p3 bs=512 skip=$S3 count=$N3 status=none; truncate -s $(( (S3+GR+N3)*512 )) "$OUT"
+  dd if="$OUT" of=$T/p3 bs=512 skip=$S3 count=$N3 conv=sparse status=none; truncate -s $(( (S3+GR+N3)*512 )) "$OUT"
   dd if=$T/p3 of="$OUT" bs=512 seek=$((S3+GR)) conv=notrunc status=none; rm -f $T/p3
   sfdisk -d "$OUT" | sed -E "/2 :/s/size= *$N2,/size=$((N2+GR)),/; /3 :/s/start= *$S3,/start=$((S3+GR)),/" | sfdisk -q --no-reread "$OUT"
   [ "$(sfdisk -d "$OUT" | awk -F'[=,]' '/3 :/{gsub(/ /,"");print $2}')" = $((S3+GR)) ] || { echo "SYSTEM DRIVE: partition table not changed"; exit 1; }
@@ -47,10 +48,12 @@ if [ $GR -gt 0 ]; then [ "$(sfdisk -d "$OUT" | grep -c '4 :')" = 0 ] || { echo "
 # system at every start, so it would be on the card twice, and a drive holding games is never grown to fill the card. A newer copy put
 # on R36GAMES later takes the built-in's place (import-games.mjs, one game one tile). Developer notes, test folders and build-time tools (each game's tools/: bakes, shot scripts) stay off the card.
 pre() { ( cd "$PRELOAD" && find . -mindepth 1 \( -name ultra-pc-test -o -name tests -o -path "./*/tools" -o -name '.*' \) -prune -o "$@" ); }
+# (27 Dec 2026) Notes stay off, but a game's credits and licences go on with it, as in the Store: the console's credits screen reads credits/CREDITS.md.
+NOMD=(! -name '*.md' -o -name CREDITS.md -o -name LICENSE.md -o -name LICENCE.md)
 SKIPG=()
 if [ -n "${PRELOAD:-}" ]; then
   for g in "$PRELOAD"/*/; do [ -f "$g/index.html" ] && [ -f "$g/ultra-game.json" ] || { echo "PRELOAD: $g is not a game folder"; exit 1; }; done
-  GB=$(pre \( -type d -printf '4096\n' \) -o \( -type f ! -name '*.md' -printf '%s\n' \) | awk '{s+=int(($1+4095)/4096)*4096} END{print s}')
+  GB=$(pre \( -type d -printf '4096\n' \) -o \( -type f \( "${NOMD[@]}" \) -printf '%s\n' \) | awk '{s+=int(($1+4095)/4096)*4096} END{print s}')
   echo "preloaded games: $(ls -d "$PRELOAD"/*/ | wc -l), $((GB/1048576)) MB"
   # one game, one tile: a runtime-overlay or base game with a preloaded game's id (ultra-game.json id, else folder name) is left out
   # (RTO_SKIP: more game folders to leave out, e.g. glam-online, the same game as glam-to-slam-ultra under another id)
@@ -109,7 +112,7 @@ fi
    # every preloaded game's player is the console's current one (the same rule make-rto keeps for the runtime's own games): a game's
    # shell/player.mjs is a copy of kit/player/index.mjs, and the copies in the 9 R36S games still turned kid mode on for every R36S (16 Dec)
    KPL=${RTO:+$RTO/opt/r36/kit/player/index.mjs}
-   pre -type f ! -name '*.md' -print | sort | while read -r f; do f=${f#./}; src=$PRELOAD/$f; case "$f" in */shell/player.mjs) [ -n "$KPL" ] && [ -f "$KPL" ] && grep -q "export function readPlayer" "$src" && src=$KPL;; esac; echo "write $src /opt/r36/games/$f"; echo "sif /opt/r36/games/$f mode 0100644"; echo "sif /opt/r36/games/$f uid 0"; echo "sif /opt/r36/games/$f gid 0"; done; fi
+   pre -type f \( "${NOMD[@]}" \) -print | sort | while read -r f; do f=${f#./}; src=$PRELOAD/$f; case "$f" in */shell/player.mjs) [ -n "$KPL" ] && [ -f "$KPL" ] && grep -q "export function readPlayer" "$src" && src=$KPL;; esac; echo "write $src /opt/r36/games/$f"; echo "sif /opt/r36/games/$f mode 0100644"; echo "sif /opt/r36/games/$f uid 0"; echo "sif /opt/r36/games/$f gid 0"; done; fi
  for u in r36-firstboot r36-panel r36-usb-drive; do echo "symlink /etc/systemd/system/multi-user.target.wants/$u.service /etc/systemd/system/$u.service"; done
  # every unit of the system overlay wanted by multi-user is enabled too (r36-store for Studio and the Library, ultra-live-agent), the same rule as assemble.sh
  for u in "$O"/etc/systemd/system/*.service; do grep -q "^WantedBy=multi-user.target" "$u" && echo "symlink /etc/systemd/system/multi-user.target.wants/$(basename "$u") /etc/systemd/system/$(basename "$u")"; done
@@ -196,7 +199,7 @@ if [ -d "$DO/usr/lib/firmware" ]; then ( cd "$DO" && find usr/lib/firmware -type
   echo "device firmware in the image: $(cd "$DO" && find usr/lib/firmware -type f -name '*.bin' | wc -l) files"; fi
 dd if=$T/p2 of="$OUT" bs=512 seek=$S2 conv=notrunc status=none  # no sparse: it skips zero blocks and leaves stale input bytes after the clean check (6 bad folder checksums on test3)
 # BOOT: the readme's version line
-dd if="$OUT" of=$T/p1 bs=512 skip=$S1 count=$N1 status=none
+dd if="$OUT" of=$T/p1 bs=512 skip=$S1 count=$N1 conv=sparse status=none
 if [ -n "${KERNEL:-}" ]; then MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 "$KERNEL/Image" ::Image && [ "$(MTOOLS_SKIP_CHECK=1 mcopy -n -i $T/p1 ::Image - | sha256sum)" = "$(sha256sum < "$KERNEL/Image")" ] || { echo "KERNEL: Image not on BOOT as built"; exit 1; }; MTOOLS_SKIP_CHECK=1 mdir -b -i $T/p1 :: | grep -iE 'image\.|\.(gz|lz4)$' && { echo "KERNEL: BOOT holds a packed kernel too, which may be started instead"; exit 1; }; echo "kernel on BOOT: as built"; fi
 if [ -n "${BENCH_KERNEL:-}" ]; then MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p1 "$BENCH_KERNEL/Image" ::Image-bench && [ "$(MTOOLS_SKIP_CHECK=1 mcopy -n -i $T/p1 ::Image-bench - | sha256sum)" = "$(sha256sum < "$BENCH_KERNEL/Image")" ] || { echo "BENCH_KERNEL: not on BOOT as built"; exit 1; }
   debugfs -R "ls -p /usr/lib/modules/$BREL/extra" $T/p2 2>/dev/null | grep -q '\.ko/' && echo "measuring kernel on the card, for one start at a time" || { echo "BENCH_KERNEL: its modules are not on the system drive"; exit 1; }; fi
@@ -327,15 +330,15 @@ dd if=$T/p1 of="$OUT" bs=512 seek=$S1 conv=notrunc status=none
 # a drive holding only these as new and grows it (firstboot.sh keeps them across the grow). Nothing plays them on its own.
 if [ -n "${MEDIA:-}" ]; then MD=$MEDIA/$DEV; for f in Movies/CREDITS.txt Music/CREDITS.txt Movies/.credits.json Music/.credits.json; do [ -f "$MD/$f" ] || { echo "MEDIA: no $MD/$f"; exit 1; }; done
   read S3 N3 < <(sfdisk -d "$OUT" | awk -F'[=,]' '/3 :/{gsub(/ /,"");print $2, $4}')
-  dd if="$OUT" of=$T/p3m bs=512 skip=$S3 count=$N3 status=none
+  dd if="$OUT" of=$T/p3m bs=512 skip=$S3 count=$N3 conv=sparse status=none
   ( cd "$MD" && find Movies Music -type f ! -name CREDITS.txt ! -name .credits.json | sort ) > $T/.r36media
   MTOOLS_SKIP_CHECK=1 mcopy -s -o -i $T/p3m "$MD/Movies" "$MD/Music" ::/ && MTOOLS_SKIP_CHECK=1 mcopy -o -i $T/p3m $T/.r36media ::.r36media || { echo "MEDIA: R36GAMES has no room for $(du -sh "$MD" | cut -f1)"; exit 1; }
   while read -r f; do MTOOLS_SKIP_CHECK=1 mtype -i $T/p3m "::$f" | cmp -s - "$MD/$f" || { echo "MEDIA: $f not on R36GAMES"; exit 1; }; done < $T/.r36media
   dd if=$T/p3m of="$OUT" bs=512 seek=$S3 conv=notrunc status=none; rm -f $T/p3m; echo "media on R36GAMES: $(wc -l < $T/.r36media) files, $(du -sh "$MD" | cut -f1)"; fi
 if [ "$AB" = 1 ] && [ "$HAS4" = 0 ]; then
   read S3 N3 < <(sfdisk -d "$OUT" | awk -F'[=,]' '/3 :/{gsub(/ /,"");print $2, $4}')
-  dd if="$OUT" of=$T/ub bs=512 skip=64 count=32704 status=none; dd if="$OUT" of=$T/p3 bs=512 skip=$S3 count=$N3 status=none; truncate -s $((N2 * 512)) $T/p4
-  dd if="$OUT" of=$T/p2 bs=512 skip=$S2 count=$N2 status=none; rm -f "$OUT"
+  dd if="$OUT" of=$T/ub bs=512 skip=64 count=32704 conv=sparse status=none; dd if="$OUT" of=$T/p3 bs=512 skip=$S3 count=$N3 conv=sparse status=none; truncate -s $((N2 * 512)) $T/p4
+  dd if="$OUT" of=$T/p2 bs=512 skip=$S2 count=$N2 conv=sparse status=none; rm -f "$OUT"
   python3 $R/build/r36s-image/mkimg.py "$OUT" $T/ub $T/p1 $T/p2 $T/p3 $T/p4 52365301; sfdisk -l "$OUT" | tail -4; echo "A/B: system B added"; fi
 ( cd "$(dirname "$OUT")" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256" && zstd -q -19 -T4 -f "$(basename "$OUT")" && sha256sum "$(basename "$OUT").zst" >> "$(basename "$OUT").sha256" )
 # the read-back gate (image-gate.sh): every partition read back out of the finished image and checked, p2 the very copy checked

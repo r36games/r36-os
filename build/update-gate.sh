@@ -27,4 +27,7 @@ if [ -f "$T/opt/r36/ultra-run.mjs" ]; then DEV=$(python3 -I -c 'import json,sys;
   elif [ ! -s "$LAST" ]; then echo "$L: no list of your last update's files for this console ($LAST)"; bad=1
   else gone=0; while IFS= read -r f; do case "$f" in ''|'#'*) continue;; esac; [ -e "$T/$f" ] || [ -L "$T/$f" ] || grep -qF -- "$f  " "$OUTP" 2>/dev/null || { gone=$((gone + 1)); [ $gone -gt 20 ] || echo "$L: the last released update has it and this one does not: /$f"; }; done < "$LAST"
     [ $gone = 0 ] || { echo "$L: $gone files are missing. One left out on purpose goes into $OUTP: its path, two spaces, the reason"; bad=1; }; fi; fi
+# 6. Nothing a program left behind while it ran (29 Dec 2026: a test run in the source folder had left usr/local/lib/r36/__pycache__/panel_match.cpython-312.pyc there, and both consoles' packs carried it. No line here named it; only the
+#    count of files was one more, and the comparison with the last release showed it). Tests run in a copy of the source, or after the packs
+left=$(cd "$T" && find . \( -name __pycache__ -o -name '*.pyc' -o -name '*.pyo' \) | sed 's#^\./#/#' | head -5); [ -z "$left" ] || { echo "$L: left behind by a program while it ran, not a file of ours: $(tr '\n' ' ' <<< "$left")(take it out of the source folder)"; bad=1; }
 [ $bad = 0 ] && echo "$L: $n private titles and every private word looked for, none in it"; exit $bad

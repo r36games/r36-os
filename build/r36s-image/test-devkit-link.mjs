@@ -2,11 +2,11 @@
 // not the devkit routes, so this file adds them rather than growing that one past 500 lines), devkit-link.mjs, pack/launcher.mjs.
 // Test of overlay/usr/local/lib/r36/devkit-link.mjs through link.mjs, THE DEVKIT ROUTES (0.3.8): the real link program on 127.0.0.1
 // with a stand-in launcher (the menu's 127.0.0.1:8082 door: /start /stop /running) that plays the runtime's part (pid, frames.ndjson,
-// live.jpg, input.json, params-out.json), stand-ins for the link pad (python), alsactl and amixer, and made-up battery, heat and
+// live.jpg, input.json, params-out.json), stand-ins for the link pad (python) and amixer (30 Dec 2026: one that keeps a volume, as a card does), and made-up battery, heat and
 // memory. Developer mode off (404 everywhere), signatures, rate limits, the lock, the guards, launch and stop, live screen and
 // screenshot, input, hot reload, frames, logs, params, record and replay, A/B, feel sign-off, crashes.
 //   node build/r36s-image/test-devkit-link.mjs
-import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, appendFileSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, appendFileSync, unlinkSync} from 'node:fs';
 import {spawn} from 'node:child_process';
 import http from 'node:http';
 import crypto from 'node:crypto'; import path from 'node:path'; import os from 'node:os'; import assert from 'node:assert/strict';
@@ -16,12 +16,16 @@ const DIR = D('state'), RUN = D('run'), SITE = D('site'), ETC = D('etc'), BOOT =
 const POWER = D('power/battery'), THERM = D('thermal/thermal_zone0'), DEVF = path.join(ROOT, 'developer.json'), CALLS = path.join(ROOT, 'calls.txt');
 writeFileSync(path.join(POWER, 'capacity'), '80'); writeFileSync(path.join(POWER, 'status'), 'Discharging'); writeFileSync(path.join(THERM, 'temp'), '50000');
 writeFileSync(path.join(ROOT, 'meminfo'), 'MemAvailable:   409600 kB\n'); writeFileSync(MENU, '');
-writeFileSync(path.join(ETC, 'device.json'), JSON.stringify({name: 'R36 Ultra'})); writeFileSync(path.join(ETC, 'version'), 'R36 Games OS 0.3.8'); writeFileSync(path.join(ETC, 'build.json'), JSON.stringify({build: '0.3.8-t'}));
+const ULTRA = {name: 'R36 Ultra', sound: {card: 0, codec: 'rk817', controls: ['Playback Mux', 'Master Playback Volume']}};   // (the sound part as devices/r36-ultra/device.json has it)
+writeFileSync(path.join(ETC, 'device.json'), JSON.stringify(ULTRA)); writeFileSync(path.join(ETC, 'version'), 'R36 Games OS 0.3.8'); writeFileSync(path.join(ETC, 'build.json'), JSON.stringify({build: '0.3.8-t'}));
 for (const g of ['spin', 'spin-b']) { mkdirSync(path.join(SITE, g, 'js'), {recursive: true}); writeFileSync(path.join(SITE, g, 'ultra-game.json'), JSON.stringify({name: g, version: '1.0.0'}));
   writeFileSync(path.join(SITE, g, 'index.html'), '<canvas></canvas>'); writeFileSync(path.join(SITE, g, 'js', 'main.js'), 'old'); writeFileSync(path.join(SITE, g, 'js', 'gone.js'), 'x'); }
 const stand = (n, body) => { const f = path.join(ROOT, n); writeFileSync(f, '#!/bin/sh\n' + body + '\n', {mode: 0o755}); return f; };
 const PY = stand('python.sh', 'echo "[link-pad] up: stand-in"; cat >> ' + path.join(ROOT, 'pad.txt'));
-const ALSACTL = stand('alsactl.sh', 'echo "alsactl $*" >> ' + CALLS), AMIXER = stand('amixer.sh', 'echo "amixer $*" >> ' + CALLS);
+// (30 Dec 2026) amixer with a volume of its own, as the rk817 of both consoles has: cget says it, cset sets it (one number for both sides). With the file "stuck" a cset changes nothing, as on the night a muted run started aloud
+const VOL = path.join(ROOT, 'volume'), STUCK = path.join(ROOT, 'stuck'), vol = () => readFileSync(VOL, 'utf8').trim(); writeFileSync(VOL, '200,200\n');
+const AMIXER = stand('amixer.sh', 'echo "amixer $*" >> ' + CALLS + '\ncase "$*" in\n  *"cget name=Master Playback Volume") printf "numid=5,iface=MIXER,name=\'Master Playback Volume\'\\n  ; type=INTEGER,access=rw---R--,values=2,min=0,max=255,step=0\\n  : values=%s\\n" "$(cat ' + VOL + ')";;\n'
+  + '  *"cset name=Master Playback Volume "*) [ -e ' + STUCK + ' ] && exit 0; v=${*##* }; case $v in *,*) echo "$v" > ' + VOL + ';; *) echo "$v,$v" > ' + VOL + ';; esac;;\n  *) exit 1;;\nesac');
 const sleep = ms => new Promise(r => setTimeout(r, ms)), rj = f => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 
 // ---- the stand-in launcher: the menu's door, playing the runtime's part for a devkit run ----
@@ -54,8 +58,8 @@ const LIVEKEY = crypto.generateKeyPairSync('ed25519'); writeFileSync(path.join(D
 const sumOf = t => crypto.createHash('sha256').update(t).digest('hex'), LIVEMARK = sumOf('r36-live-v1|' + sumOf(LIVEKEY.publicKey.export({format: 'der', type: 'spki'}).subarray(12)).slice(0, 16));
 const env = {...process.env, R36_LINK_LIVE: LIVEMARK, R36_LINK_ADDR: '127.0.0.1', R36_LINK_PORT: '0', R36_LINK_DIR: DIR, R36_LINK_RUN: RUN, R36_DRIVE: D('drive'), R36_SITE: SITE, R36_BOOT: BOOT, R36_ETC: ETC,
   R36_USB_DRIVE_FLAG: path.join(RUN, 'given'), R36_LINK_READY: READY, R36_LINK_WIFI_FILE: path.join(ROOT, 'none'), R36_LINK_MDNS: '0', R36_NAME_FILE: path.join(ROOT, 'none'),
-  R36_DEVMODE_FILE: DEVF, R36_LAUNCHER_URL: 'http://127.0.0.1:' + launcher.address().port, R36_MENU_LOG: MENU, R36_JOURNALCTL: '/bin/echo', R36_PYTHON: PY, R36_ALSACTL: ALSACTL, R36_AMIXER: AMIXER,
-  R36_SYS_POWER: path.join(ROOT, 'power'), R36_SYS_THERMAL: path.join(ROOT, 'thermal'), R36_MEMINFO: path.join(ROOT, 'meminfo'), R36_CPUMAX_FILE: path.join(ROOT, 'cpumax'), R36_DEV_TICK_MS: '100', R36_DEV_LIMITS: '{"control": 60}'};
+  R36_DEVMODE_FILE: DEVF, R36_LAUNCHER_URL: 'http://127.0.0.1:' + launcher.address().port, R36_MENU_LOG: MENU, R36_JOURNALCTL: '/bin/echo', R36_PYTHON: PY, R36_AMIXER: AMIXER,
+  R36_SYS_POWER: path.join(ROOT, 'power'), R36_SYS_THERMAL: path.join(ROOT, 'thermal'), R36_MEMINFO: path.join(ROOT, 'meminfo'), R36_CPUMAX_FILE: path.join(ROOT, 'cpumax'), R36_DEV_TICK_MS: '100', R36_DEV_LIMITS: '{"control": 90}'};
 writeFileSync(path.join(ROOT, 'cpumax'), '1512000');
 let out = ''; const srv = spawn(process.execPath, [path.join(HERE, 'overlay/usr/local/lib/r36/link.mjs')], {env, stdio: ['ignore', 'pipe', 'inherit']}); srv.stdout.on('data', d => out += d);
 let failed = 0; const ok = m => console.log('ok  ', m);
@@ -101,8 +105,9 @@ try {
   { const e = st0.d.env, t = Object.fromEntries(Object.entries(e).filter(([k]) => /^(R36_|SDL_|MALLOC_|malloc|ULTRA_(PICTURES_LATE|LETGO|OPAQUE))/.test(k)));   /* (max-out pass) tune: only its known settings reach the run, nothing else from it */
     assert.deepEqual(t, {R36_SEMI_MB: '0', R36_HEAP_GROW: '200', R36_TRACE_GC: '1', R36_CORES: '1-3', SDL_VIDEO_DOUBLE_BUFFER: '1', ULTRA_PICTURES_LATE: '0', ULTRA_LETGO: '1', R36_MALLOC: '0', R36_MALLOC_64K: '1', R36_MALLOC_1M: '1', ULTRA_OPAQUE: '0'}, 'tune: ' + JSON.stringify(t)); }
   assert.ok(await until(async () => (await runOf(run1)).state === 'running'), 'running');
-  assert.match(readFileSync(CALLS, 'utf8'), /alsactl -f .*mixer.state store[\s\S]*amixer -q sset Internal Speakers off/, 'speaker off, mixer saved first');
-  ok('launch: 202 {run}; seed, input recording, keys, prof, fresh state, live screen and watch passed as the run\'s own options; speaker off with the mixer saved');
+  assert.equal(vol(), '0,0', 'the speaker is off: the volume stands at 0'); assert.match(readFileSync(CALLS, 'utf8'), /amixer -c 0 cget name=Master Playback Volume\namixer -c 0 -q cset name=Master Playback Volume 0\namixer -c 0 cget name=Master Playback Volume\n/, 'read, set to 0 by its name, read back');
+  assert.equal((await runOf(run1)).muted, 'mixer'); assert.ok(!args.includes('--nosound'), 'a console with a volume control plays its sound into a silent speaker');
+  ok('launch: 202 {run}; seed, input recording, keys, prof, fresh state, live screen and watch passed as the run\'s own options; speaker off: the card\'s own volume control at 0, read back');
 
   // the lock: another computer is busy-ed while this run lives
   [s, j] = await J('POST', '/v1/launch', {id: 'spin'}, Bk); assert.equal(s, 409); assert.equal(j.holder, 'Dev PC');
@@ -126,7 +131,7 @@ try {
   writeFileSync(path.join(ETC, 'device.json'), JSON.stringify({name: 'R36S', pad: {swapAB: true}})); await J('POST', '/v1/dev/input', {events: [{b: 'A', v: 1}]});
   const padLines = await until(() => { const t = existsSync(path.join(ROOT, 'pad.txt')) ? readFileSync(path.join(ROOT, 'pad.txt'), 'utf8').trim().split('\n').map(x => JSON.parse(x)) : []; return t.length >= 6 && t; });
   assert.deepEqual(padLines, [{k: 0x131, v: 1}, {k: 0x131, v: 0}, {a: 0, v: 0.5}, {a: 4, v: -1}, {k: 0x13b, v: 1}, {k: 0x130, v: 1}]);
-  writeFileSync(path.join(ETC, 'device.json'), JSON.stringify({name: 'R36 Ultra'}));
+  writeFileSync(path.join(ETC, 'device.json'), JSON.stringify(ULTRA));
   ok('input: A, sticks clamped to -1..1, raw codes, unknown names dropped; swapAB consoles get the swapped code (6 lines to the link pad)');
 
   // frames: the per-frame record streams, with a sys line each second
@@ -153,13 +158,13 @@ try {
   const v = await runOf(run1); assert.equal(v.state, 'ended'); assert.equal(v.code, 143); assert.equal(v.cpu_max_khz, 1512000);
   assert.deepEqual(v.faults.map(f => f.kind).sort(), ['screen-black', 'screen-frozen']); assert.equal(v.summary.frames, 30); assert.equal(v.summary.hitches, 1); assert.equal(v.summary.shader_builds, 2);
   for (const f of ['log.txt', 'uqa.ndjson', 'crash.json', 'summary.json', 'after.jpg', 'before.jpg', 'frames.ndjson']) assert.ok(v.files.includes(f), f);
-  assert.match(readFileSync(CALLS, 'utf8'), /alsactl -f .*mixer.state restore/);
+  assert.equal(vol(), '200,200', 'the volume is back where it was, and nothing else of the mixer was touched'); assert.ok(!/alsactl| sset /.test(readFileSync(CALLS, 'utf8')), 'the whole mixer is never stored or put back');
   r = await call('GET', '/v1/dev/runs/' + run1 + '/uqa.ndjson'); assert.equal((await r.text()).trim(), '{"f":1,"e":{}}');
   assert.notEqual((await call('GET', '/v1/dev/runs/' + run1 + '/..%2F..%2Ftrusted.json')).status, 200);
   { const l = (await J('GET', '/v1/dev/runs/' + run1 + '/files'))[1].files; assert.ok(l.some(f => f.name === 'uqa.ndjson' && f.size > 0)); assert.ok(!l.some(f => /^(state|pid)/.test(f.name))); for (const f of l) assert.equal((await call('GET', '/v1/dev/runs/' + run1 + '/' + f.name)).status, 200, f.name); }
   [s, j] = await J('GET', '/v1/dev/crashes'); assert.equal(j.crashes[0].run, run1); assert.match(j.previous_boot, /-b -1 -u r36-\*/);
   [s, j] = await J('GET', '/v1/dev/recordings'); assert.deepEqual(j.recordings.map(x => [x.name, x.events]), [['lap1', 2]]);
-  ok('stop: code 143, mixer restored, log/uqa/crash/summary (30 frames, 1 hitch, 2 shader builds)/before/after kept, faults black+frozen, lowest cpu ceiling, recording lap1 kept, crashes listed');
+  ok('stop: code 143, the volume back, log/uqa/crash/summary (30 frames, 1 hitch, 2 shader builds)/before/after kept, faults black+frozen, lowest cpu ceiling, recording lap1 kept, crashes listed');
 
   // (27 Dec 2026) a game that fell over: a crash with the signal's name in the run, in the list and in crash.json, never "code 0, faults []"
   [s, j] = await J('POST', '/v1/launch', {id: 'spin'}); const fell = j.run; await until(async () => (await runOf(fell)).state === 'running'); end(139, 'SIGSEGV'); await until(async () => (await runOf(fell)).state === 'ended');
@@ -253,9 +258,26 @@ try {
   [s, j] = await J('POST', '/v1/launch', {id: 'spin'}); assert.equal(s, 423); assert.match(j.why, /no temperature/);
   dev({name: 'R36 Ultra', thermal_c: [90, 95]}); heatOf('72000'); assert.equal((await J('GET', '/v1/dev/status'))[1].guard.rules.end_c, null); h1 = await spin(); await sleep(400); assert.equal((await runOf(h1)).state, 'running', 'the Ultra at 72 C goes on'); await J('POST', '/v1/stop', {}); heatOf('50000');
   ok('heat, on the console itself: the R36S starts under 55 C and ends at 70 C, also when the launcher does not answer; no reading starts nothing and ends a run; the Ultra as before');
+  // (30 Dec 2026) THE SPEAKER RULE: a muted run is silent or it does not start
+  // (it stands here, behind every look at an earlier run: only the last ten runs are kept, and four more would push run1 out)
+  writeFileSync(path.join(ETC, 'device.json'), JSON.stringify(ULTRA)); writeFileSync(path.join(THERM, 'temp'), '50000'); writeFileSync(VOL, '200,200\n');
+  { const muted = async o => { const [c, x] = await J('POST', '/v1/launch', {id: 'spin', keys: 'PAD_A:0.2', ...o}); if (c !== 202) return [c, x]; await until(async () => (await runOf(x.run)).state === 'running'); return [c, x]; }, stop = () => J('POST', '/v1/stop', {});
+    // the control does not move (the night of the 01:33 start: nothing was switched and the log said "speaker off")
+    writeFileSync(STUCK, '1'); const n0 = L.starts.length; let [c, x] = await muted({}); assert.equal(c, 423); assert.equal(x.error, 'guard'); assert.match(x.why, /speaker could not be switched off/); assert.equal(L.starts.length, n0, 'nothing was started'); assert.equal(vol(), '200,200'); unlinkSync(STUCK);
+    // somebody turns the volume up while a muted run plays: it stays as they set it
+    [c, x] = await muted({}); assert.equal(c, 202); assert.equal(vol(), '0,0'); writeFileSync(VOL, '120,120\n'); await stop(); assert.equal(vol(), '120,120', 'a volume set meanwhile is left alone'); writeFileSync(VOL, '200,200\n');
+    // the volume stood at 0 before: nothing to put back
+    writeFileSync(VOL, '0,0\n'); [c, x] = await muted({}); assert.equal(c, 202); assert.equal((await runOf(x.run)).muted, 'mixer'); await stop(); assert.equal(vol(), '0,0'); writeFileSync(VOL, '200,200\n');
+    // mute: false, asked for by name: the speaker is not touched
+    [c, x] = await muted({mute: false}); assert.equal(c, 202); assert.equal(vol(), '200,200'); assert.equal((await runOf(x.run)).muted, null); await stop();
+    // a console with no volume control (the Raspberry Pi's HDMI): the game is started without sound, and the run says so
+    writeFileSync(path.join(ETC, 'device.json'), JSON.stringify({name: 'Raspberry Pi 4', sound: {card: 0, codec: 'vc4-hdmi', controls: []}})); [c, x] = await muted({}); assert.equal(c, 202); assert.ok(L.starts.at(-1).d.args.includes('--nosound')); assert.equal((await runOf(x.run)).muted, 'nosound'); assert.equal(vol(), '200,200'); await stop();
+    writeFileSync(path.join(ETC, 'device.json'), JSON.stringify(ULTRA)); }
+  ok('the speaker rule: a control that does not move stops the run before it starts (423); a volume somebody set meanwhile stays; one that stood at 0 stays; mute: false touches nothing; no volume control at all: started without sound');
+
   // the rate limit: control calls past 30 a minute are 429
-  let got429 = false; for (let i = 0; i < 70 && !got429; i++) got429 = (await call('POST', '/v1/stop', {})).status === 429; assert.ok(got429);
-  ok('rate limit: control calls past the limit a minute answer 429 (30 on a console; 60 in this test)');
+  let got429 = false; for (let i = 0; i < 100 && !got429; i++) got429 = (await call('POST', '/v1/stop', {})).status === 429; assert.ok(got429);
+  ok('rate limit: control calls past the limit a minute answer 429 (30 on a console; 90 in this test)');
   writeFileSync(DEVF, JSON.stringify({on: false})); assert.equal((await call('GET', '/v1/dev/runs')).status, 404);
   ok('developer mode switched off: 404 again');
 } catch (e) { failed++; console.error('FAIL', e); console.error(out.split('\n').slice(-30).join('\n')); }

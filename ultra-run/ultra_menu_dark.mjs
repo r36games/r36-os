@@ -2,7 +2,7 @@
 // library_sync.mjs STATE (games[id].phase and at), ultra_newgames.mjs readIncoming, ultra_watch.mjs (want.json of a computer that looks at the screen), the OS's ota-link.mjs (update.json, /run/ultra-updating). 25 Dec 2026.
 // THE SCREEN GOES OFF BY ITSELF. Two R36 Ultras lay in their menu with the screen on and lost about 15 % an hour. After Settings > Power > Screen timeout (five minutes) without a press the screen goes off, in the menu and in a game, unless something on it or on the way needs it:
 // a film or a photo, a download, a sync, an update, a computer that looks at the screen or tests. While one of those holds it, the five minutes start again. Music alone does not hold it: the music goes on in the dark.
-import {readFileSync, statSync, existsSync, writeFileSync} from 'node:fs'; import path from 'node:path'; import {readIncoming} from './ultra_newgames.mjs';
+import {readFileSync, readdirSync, statSync, existsSync, writeFileSync} from 'node:fs'; import path from 'node:path'; import {readIncoming} from './ultra_newgames.mjs'; import {performance} from './ultra_realtime.mjs';
 export const MENU_MINUTES = 5, FRESH = 60e3, COMING = new Set(['downloading', 'updating', 'checking', 'unpacking', 'starting', 'switching']);
 export const MARK = process.env.ULTRA_DOWNLOAD_MARK || '/run/r36-downloading';
 let marked = 0; export function markDownload(now = Date.now()) { if (now - marked < 5000) return; marked = now; try { writeFileSync(MARK, String(now)); } catch {} }
@@ -17,6 +17,14 @@ export function holds({G = globalThis, state = '', run = '/run', now = Date.now(
   if (young(path.join(run, 'r36-link/screen/want.json'), now, 15e3) || existsSync(path.join(run, 'ultra-bench.lock'))) return 'computer';
   if (existsSync(path.join(run, 'r36-usb-drive'))) return 'drive';   // (a computer has the games drive: it may be copying films. usb-drive.sh writes it and takes it away. It holds Auto power off, not the screen)   i18n-ok
   return ''; }
+// A COMPUTER ON THE CABLE HOLDS THE CONSOLE ON (29 Dec 2026). That cable need not charge: such a port said "no charger" all day.
+// There only while a computer has really taken the console on over the data lines (the kernel's own word for the port: configured), not for a cable with nobody at its end, a charger, or another console (usb-drive.sh notes that one). A computer that
+// resets the port is gone for a moment: ten seconds count as still there. The screen goes dark as ever; only Auto power off is held, and not on a low battery
+let cableAt = -1e12; export const CABLE_REST = 10e3;
+export function onComputer({root = process.env.ULTRA_UDC_DIR || '/sys/class/udc', far = process.env.ULTRA_FAR_CONSOLE || '/run/r36-cable', now = performance.now()} = {}) { try { if (existsSync(far)) { cableAt = -1e12; return false; } if (readdirSync(root).some(u => { try { return readFileSync(path.join(root, u, 'state'), 'utf8').trim() === 'configured'; } catch { return false; } })) cableAt = now; } catch {} return now - cableAt < CABLE_REST; }   // i18n-ok
+/** what holds Auto power off by way of the power: a charger, or a computer on the cable while the battery is not low. b: {plugged, level}; undefined: not known yet. null: this device has no battery, so it hangs on its plug and counts as on its charger
+ *  (29 Dec 2026: a Raspberry Pi switched itself off after its 30 minutes, and such a one comes on again only when somebody pulls the plug and puts it back) */
+export const powerHolds = (b, cable) => b === null ? 'mains' : b && b.plugged ? 'charger' : cable && (!b || !b.level || b.level === 'ok') ? 'cable' : '';   // i18n-ok (words for the log)
 /** the minutes from a settings file of before 26 Dec 2026, which had two: one for games (never, unless chosen) and one for the menu. One of the two that somebody chose is kept */
 export const timeoutWas = d => typeof d.menuOff === 'number' && d.menuOff !== MENU_MINUTES ? d.menuOff : d.screenOff || MENU_MINUTES;
 /** it dims a few seconds before it goes dark, so somebody who only looks can stop it: true from then on */

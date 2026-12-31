@@ -22,7 +22,8 @@
 set -uo pipefail
 LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # the update's files ($1) over the system in $2, games left alone
-lay() { local U=$1 M=$2 f=$1/usr/local/lib/r36/system-folders d x=(); [ -s "$f" ] || f=$LIB/system-folders; [ -s "$f" ] || { echo "the list of system folders is not there"; return 1; }
+# (30 Dec 2026: and without READY, the mark the updater leaves in a folder it staged. It is no file of the update. It was laid on the new side, taken off again, and then missed by the read-back: every update that came by itself stopped at its last check)
+lay() { local U=$1 M=$2 f=$1/usr/local/lib/r36/system-folders d x=(--exclude=./READY); [ -s "$f" ] || f=$LIB/system-folders; [ -s "$f" ] || { echo "the list of system folders is not there"; return 1; }
   for d in "$U"/opt/r36/games/* "$U"/opt/r36/games/.[!.]*; do [ -e "$d" ] || continue; grep -qxF "$(basename "$d")" "$f" || x+=(--exclude="./opt/r36/games/$(basename "$d")"); done
   tar -C "$U" --numeric-owner --anchored --no-wildcards -cf - ${x[@]+"${x[@]}"} . | tar -C "$M" --numeric-owner -xpf -; }
 # a label for the trial start: the new side's own, with try-init.sh as its first program (it puts DEFAULT back before anything else). Printed: the label to start
@@ -83,7 +84,7 @@ card() { local D=${1:?the card} U=${2:?the update folder} o n SRC DST G N L f g 
   { [ -x $t/new/sbin/init ] || [ -L $t/new/sbin/init ]; } && grep -q "^PARTUUID=$ID-0$o / " $t/new/etc/fstab || { echo "the new side is not whole"; return 1; }
   sync; umount $t/new; blockdev --flushbufs "$DST"; e2fsck -fn "$DST" > /dev/null || { echo "the new side is not sound"; return 1; }
   # every file the update brought is read back from the card
-  echo "stage check"; mount -o ro "$DST" $t/new; bad=$(cd "$U" && find . -type f | while IFS= read -r f; do case $f in ./opt/r36/games/*) g=${f#./opt/r36/games/}; grep -qxF "${g%%/*}" "$U/usr/local/lib/r36/system-folders" 2>/dev/null || continue;; esac; cmp -s "$f" "$t/new/$f" || { echo "$f"; break; }; done)
+  echo "stage check"; mount -o ro "$DST" $t/new; bad=$(cd "$U" && find . -type f ! -path ./READY | while IFS= read -r f; do case $f in ./opt/r36/games/*) g=${f#./opt/r36/games/}; grep -qxF "${g%%/*}" "$U/usr/local/lib/r36/system-folders" 2>/dev/null || continue;; esac; cmp -s "$f" "$t/new/$f" || { echo "$f"; break; }; done)
   [ -z "$bad" ] || { echo "a file of the update did not read back the same: $bad"; return 1; }
   L=$(trylabel "$EXT" $N $t/new); umount $t/new
   state $G $N 1; sync -f $B; setdef "$L" $G; umount $t/boot; blockdev --flushbufs "$D"
@@ -115,14 +116,30 @@ look() { local O=/run/r36-slot-other k u; [ -e "$V/slot-writing-$N" ] && return 
     rm -f /run/r36-slot-head; e2fsck -fy "$P" > /dev/null 2>&1; done
   echo "the other system drive cannot be read, so it was left as it is and the update was not put on"; return 1; }
 clear_() { local m k; for k in 1 2 3 4 5; do m=$(findmnt -rno TARGET -S "$P") || return 0; while IFS= read -r m; do umount "$m" 2>/dev/null; done <<< "$m"; findmnt -rno TARGET -S "$P" > /dev/null || return 0; sleep 2; done
-  echo "the other system drive is still in use at $(findmnt -rno TARGET -S "$P" | tr '\n' ' ')"; return 1; }
+  echo "the other system drive is still in use [$(echo $(findmnt -rno TARGET -S "$P"))]"; return 1; }
+# THE OTHER SIDE IS OPEN TO THE WRITE ALONE (29 Dec 2026, an R36 Ultra: a game was closed half a minute before a write was over. The job that gets games ready (shader-warm.sh, apart.sh) began a run in that half minute, and the run's own view of the drives took a copy of
+# the open side along. Closed here, the side stayed open there for four minutes, and the last look at it was refused: "already mounted or mount point busy"). So the write has a view of its own (write, "own"): what it opens is seen by no other program and goes away with
+# it. What the console opens and closes meanwhile, the games drive for a computer, still reaches it (slave).
+# And it has patience: somebody may have that drive open all the same, out of our sight. Such a program ends by itself, and the write behind us took longer than that: five minutes. (Refused for another reason, a card that does not read: four tries.) In vain, the last
+# line says it in plain words, for the person (the app shows them), and in [ ] behind them, for the log: what was refused, why, and who has it
+WAIT=${R36_OPEN_TRIES:-100}; flat() { grep -v 'dmesg(1) may have' <<< "$1" | tr -s '\n\t *' ' ' | cut -c1-300 | sed 's/ $//'; }
+who() { local d p n= i=0; d=" $((0x$(stat -c %t "$P"))):$((0x$(stat -c %T "$P"))) "; for p in /proc/[0-9]*; do grep -qsF "$d" $p/mountinfo || continue; i=$((i + 1)); [ $i -gt 3 ] || n="$n, $(tr '\0' ' ' < $p/cmdline 2>/dev/null | cut -c1-120 | sed 's/ *$//')"; done; [ -n "$n" ] || { [ -e /proc/fs/ext4/${P##*/} ] && n=', a program that is ending'; }; echo "${n:+; open in${n#,}}"; }
+free_() { local k n; for k in $(seq 1 $WAIT); do [ -e /proc/fs/ext4/${P##*/} ] || return 0; [ $k != 1 ] || log "slot $N is still open, waiting$(who)"; sleep 3; done; n=$(who); echo "the other system drive is still open [${n#; }]"; return 1; }
+open_() { local e k; for k in $(seq 1 $WAIT); do e=$(mount "$@" "$P" $M 2>&1) && return 0; [ $k != 1 ] || log "slot $N does not open, waiting: $(flat "$e")$(who)"; [ $k -lt 4 ] || [ -e /proc/fs/ext4/${P##*/} ] || grep -q "busy\|t open blockdev" <<< "$e" || break; sleep 3; done; echo "the other system drive could not be opened [$(flat "$e")$(who)]"; return 1; }
 # THE RUNNING SYSTEM, COPIED: a file that goes away in the middle (a log turned over) made cp fail and the update with it. Twice at most; what went away both times is left out.
 # Any other error, a full drive or one that cannot be read, stops the update
-# (25 Dec 2026: "pct 40 copy" on a line of its own says how far the whole write is, for the progress the player sees: the bytes that are on the new side, of what is copied. Copy to 80, the update's files to 90, the checks to 99)
-far() { local t f0 f; t=$(df -B1 --output=used $W | tail -1); f0=$(df -B1 --output=used $M | tail -1); while sleep 1; do f=$(df -B1 --output=used $M 2>/dev/null | tail -1) || return; [ "${t:-0}" -gt 0 ] && f=$(( (f - f0) * 80 / t )) && echo "pct $(( f < 0 ? 0 : f > 80 ? 80 : f )) copy"; done; }
+# (25 Dec 2026: "pct 40 copy" on a line of its own says how far the whole write is, for the progress the player sees: the bytes that are on the new side, of what is copied. Copy to 80, the update's files to 90, the checks to 99.
+# It ends with the writer, however that ends: left over, it kept the lock of the other side, and in the writer's own view the new side open too, and every later update was refused until the next restart. 29 Dec 2026)
+far() { local t f0 f; t=$(df -B1 --output=used $W | tail -1); f0=$(df -B1 --output=used $M | tail -1); while sleep 1 && kill -0 $$ 2>/dev/null; do f=$(df -B1 --output=used $M 2>/dev/null | tail -1) || return; [ "${t:-0}" -gt 0 ] && f=$(( (f - f0) * 80 / t )) && echo "pct $(( f < 0 ? 0 : f > 80 ? 80 : f )) copy"; done; }
 live() { local k e; for k in 1 2; do e=$(LC_ALL=C cp -ax $W/. $M/ 2>&1) && return 0; [ -n "$e" ] || { echo "the copy stopped"; return 1; }
     e=$(grep -vE "^cp: (cannot (stat|open|access|read symbolic link) |skipping file )'$W/.*(: No such file or directory|, as it was replaced while being copied)$" <<< "$e"); [ -z "$e" ] || { tail -1 <<< "$e"; return 1; }; sleep 1; done
   log "files went away during the copy and were left out"; return 0; }
+# THE OTHER SIDE MADE THE SAME, NOT MADE ANEW (29 Dec 2026: an update of 1.8 MB took nine minutes, nearly all of it for copying the whole system again). slot-same.py compares every file with the running system's, its bytes too, writes only what differs, and what
+# was written is read back from the card. Only on a side that holds one of our systems on a file system that is sound, or was made sound; it gets a new number, as every write gives it one (the notes above go by it). Cut off in the middle: the trial is not
+# open, the side in use starts, and the next write goes on from there. Anything that is not right: 1, and the whole copy is made, as before. R36_WHOLE=1 asks for that one
+sameside() { local t=$LIB/slot-same.py l; [ -z "${R36_WHOLE:-}" ] && [ -s "$t" ] && [ "$(blkid -p -s TYPE -o value "$P")" = ext4 ] || return 1; l=$(blkid -p -s LABEL -o value "$P"); case $l in r36system|r36system-$N) ;; *) return 1;; esac
+  e2fsck -fy "$P" > /dev/null 2>&1; [ $? -le 1 ] && tune2fs -U random -L "r36system-$N" "$P" > /dev/null 2>&1 && open_ && [ -d $M/opt/r36 ] || return 1
+  python3 -I "$t" fill $W $M && sync && umount $M && blockdev --flushbufs "$P" && open_ -o ro && { l=$(python3 -I "$t" read $W $M 2>&1) || { log "slot $N: what was written did not read back [$(flat "$l")]"; false; }; } && umount $M && open_; }
 # (DEFAULT first: a power cut between the two leaves a trial that reads as "did not start" on the system in use, never an unwatched start of the other side.
 # The side never ran, so it holds no save of its own: noted as looked at, or the next write would join its old copies and bring back a save the player has deleted since)
 drop() { local u; [ "$G" = "$S" ] || { echo "the system in use is on trial itself"; return 1; }; [ -n "$T" ] || return 0; u=$(blkid -p -s UUID -o value "$(readlink -f "$(part "$T")")" 2>/dev/null)
@@ -176,6 +193,7 @@ back)
   { bootopen && echo "$u" > $V/menu-back && sync -f $V/menu-back && [ "$(cat $V/menu-back)" = "$u" ]; } || { echo "it cannot be written down"; exit 1; }
   { state "$S" "$N" 1 && setdef "$L" "$S" && { pi || [ "$(names)" = "$L" ]; }; } || { echo "the start file could not be written"; exit 1; }; onestart on; log "the menu cannot start here: slot $N ($W) on trial at the next start" ;;
 write)
+  exec 2>&1   # (all it says in one line of time: the last word is the reason. A program's own words came on the other line, where e2fsck's name and number stood as the reason)
   U=${2:?the update folder}; [ -d "$U" ] || { echo "no folder $U"; exit 1; }
   { [ "$G" = "$S" ] && [ -z "$T" ]; } || { echo "a trial is open: start again first"; exit 1; }
   # the battery: never under 30 % unless on the charger (the updater asks first; this is the last word, docs/ota-updates.md)
@@ -187,10 +205,9 @@ write)
   rm -f $V/slot-wentback.json; sync   # (that note was about an earlier update; gone before anything is written, so a cut in the middle is never read as this one going back)
   # ONE AT A TIME ON THE OTHER SIDE (25 Dec 2026): saves-join.sh mounts it too, once the menu is up, and the update then stopped with "is mounted; will not make a filesystem here". Whoever has the lock finishes;
   # what is still mounted from that side afterwards comes off, or the update says what holds it and is tried again later
-  exec 9>${R36_OTHER_LOCK:-/run/r36-other-side.lock}; flock -w 600 9 || { echo "the other system drive is in use"; exit 1; }
-  look || exit 1; clear_ || exit 1; : > $V/slot-writing-$N; sync -f $V
-  # (the same 32 MB journal as the image, and no room kept for a resize that never comes: with the defaults each side an update made was 41 MB smaller)
-  mkfs.ext4 -q -F -J size=32 -O ^resize_inode -L r36system-$N "$P"; mount "$P" $M
+  if [ "${3:-}" != own ]; then exec 9>${R36_OTHER_LOCK:-/run/r36-other-side.lock}; flock -w 600 9 || { echo "the other system drive is in use"; exit 1; }; clear_ || exit 1
+    if unshare -m --propagation slave true 2>/dev/null; then exec unshare -m --propagation slave -- /bin/bash "$0" write "$U" own; fi; fi   # (the lock goes along. A system that cannot do this goes on as before)
+  { clear_ && free_ && look; } || exit 1; : > $V/slot-writing-$N; sync -f $V
   # (19 Dec: the unpacked update lies in the system being copied, 107 MB on the Ultra, and each update left its own in the next until none had room.
   # The copy is taken from a second view of / where the two folders updates are unpacked in (Wi-Fi: stage, the desktop app: link) are covered
   # by empty ones, and -x stays out of them. The view is private first: else the covers would show in the running system too, over the update itself)
@@ -198,13 +215,20 @@ write)
   mount --bind / $W; mount --make-private $W
   # (and the two places drives are mounted: what was once written there with the drive not mounted yet is not carried on)
   for d in opt/r36-update/stage opt/r36-update/link games boot/firmware; do if [ -d $W/$d ] && [ ! -L $W/$d ]; then mount -t tmpfs -o ro,mode=755 none $W/$d; fi; done
-  far & FAR=$!; live || { kill $FAR 2>/dev/null; exit 1; }; kill $FAR 2>/dev/null || true; wait $FAR 2>/dev/null || true; echo "pct 80 files"; umount -R $W
+  if sameside; then log "slot $N made the same as slot $S"; else log "slot $N made anew, the whole copy"; if mountpoint -q $M; then umount $M; fi
+    # (the same 32 MB journal as the image, and no room kept for a resize that never comes: with the defaults each side an update made was 41 MB smaller)
+    mkfs.ext4 -q -F -J size=32 -O ^resize_inode -L r36system-$N "$P"; open_ || exit 1
+    far & FAR=$!; live || { kill $FAR 2>/dev/null; exit 1; }; kill $FAR 2>/dev/null || true; wait $FAR 2>/dev/null || true; fi; echo "pct 80 files"; umount -R $W
   lay "$U" $M; echo "pct 90 check"; rm -f $M/var/lib/r36/slot-wentback.json $M/var/lib/r36/slot-writing-* $M/READY
   sed -i -E "s#^PARTUUID=$ID-0[24] / #PARTUUID=$ID-0$([ "$N" = a ] && echo 2 || echo 4) / #" $M/etc/fstab
-  { test -x $M/sbin/init || test -L $M/sbin/init; } && test -s $M/etc/r36/version; sync; umount $M; e2fsck -fn "$P" >/dev/null
-  echo "pct 97 check"; rm -f $V/slot-writing-$N; sync -f $V   # (before the trial opens: a note left behind would let the next write skip the look at a side that has started since)
+  { test -x $M/sbin/init || test -L $M/sbin/init; } && test -s $M/etc/r36/version; sync; umount $M; F=$(e2fsck -fn "$P" 2>&1) || { echo "the new side is not sound [$(flat "$(tail -4 <<< "$F")")]"; exit 1; }; echo "pct 97 check"
   # (24 Dec 2026: what starts first on that side is tried from here; if it does not run, the old way: DEFAULT names the side itself and setup.sh puts it back)
-  mount -o ro "$P" $M; L=$N; if [ "$(timeout 20 chroot $M /bin/sh /usr/local/lib/r36/try-init.sh --check 2>/dev/null)" = ok ]; then L=$(trylabel "$EXT" "$N" $M); fi; umount $M
+  blockdev --flushbufs "$P" 2>/dev/null || true; open_ -o ro || exit 1
+  # (every file of the update is read back from the card before the trial opens, 29 Dec 2026)
+  # (30 Dec 2026: what it found wrong is one line in slot-log.txt and the journal too, with the file and the kind of fault. Before, only the program that asked had it)
+  if [ -s $LIB/slot-same.py ]; then K=$(python3 -I $LIB/slot-same.py laid "$U" $M 2>&1) || { umount $M; K=$(tail -1 <<< "$K"); log "slot $N not put on trial, the update's files did not read back [$(flat "$K")]"; echo "$K"; exit 1; }; echo "$K"; fi
+  L=$N; if [ "$(timeout 20 chroot $M /bin/sh /usr/local/lib/r36/try-init.sh --check 2>/dev/null)" = ok ]; then L=$(trylabel "$EXT" "$N" $M); fi; umount $M
+  rm -f $V/slot-writing-$N; sync -f $V   # (before the trial opens: a note left behind would let the next write skip the look at a side that has started since. And not earlier: a side whose last look failed never started, and the next write must not stop at it)
   state "$S" "$N" 1; setdef "$L" "$S"; onestart on; log "slot $N written ($(tr -d '\n' < "$U/etc/r36/version" 2>/dev/null)): on trial at the next start" ;;
 *) echo "slot.sh boot | good | guard | status | drop | back | write <folder>"; exit 2 ;;
 esac

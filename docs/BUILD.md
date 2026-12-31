@@ -25,7 +25,7 @@ The Raspberry Pi 4's card is not made this way: it is put together on a Raspberr
 - Commit your changes. The player is taken from the last commit, not from loose files.
 - Each command makes one console's card: `dist/r36games-os-<version>-<console>.img.zst`, with a `.sha256` beside it. Then
   [write it by hand](#write-a-card-by-hand).
-- Your card calls itself 0.3.16.1 whatever you changed. `VERSION=0.3.16.1-mine` in front of `make` gives it a name of its own.
+- Your card calls itself 0.3.18.2 whatever you changed. `VERSION=0.3.18.2-mine` in front of `make` gives it a name of its own.
 - Every source is downloaded at a fixed version. The Debian packages come from one day of snapshot.debian.org, which can be slow.
   `MIRROR=http://deb.debian.org/debian` in front of `make` is quicker, but the packages are then the newest ones.
 - Each build leaves a folder `work/card-...`, which you can delete. `work/cache` makes the next build shorter; to delete it you need sudo.
@@ -127,12 +127,12 @@ If the screen stays black, put the card in a computer. The BOOT drive has a file
 Want the card back for something else? Copy your games and saves off the R36GAMES drive first.
 
 ## Known problems
-In 0.3.16.1:
+In 0.3.18.2:
 
 - There is no fence around a game yet: a game on the card can reach the rest of the card. Only put on games from someone you trust.
 - Kids only hides. It locks nothing, and its PIN is 0000 until you change it: Settings, Kids.
-- On an R36 Ultra a short tap of the power button may not wake a dark screen. The next version cures it.
-- On an R36 Ultra the small light does not show while it sleeps. The next version cures it.
+- A film may not go on where you left it.
+- On one R36S we know, the menu's sounds make the speaker crackle. We do not know why yet.
 - The Raspberry Pi 4 card 0.3.16.1 does not update itself. A new card is being made.
 - Playing nearby with no router is written and switched off: [nearby-play.md](nearby-play.md).
 - The desktop app does not find a Raspberry Pi 4 yet.

@@ -88,6 +88,10 @@ function writeCpu(S, p, cpu, log) {
 
 // A PLAN THE GAME RUNS ON IS A FIXED STEP OF THE GRAPHICS CHIP (28 Dec 2026): Full its top, Balanced one step below, Saver the middle one, and it stays there. Balanced and Saver were a ceiling with simple_ondemand under it, and
 // a clock that goes up and down while a game plays is what the owner saw flicker on 17 Dec. Only the menu, a pause and Settings (idle) let it fall. A game without a note is on Full, as before
+// HOW OFTEN THE PROCESSOR'S CLOCK MAY CHANGE: every 10 ms at most, as the image's setup.sh asks at start. The kernel keeps that number with its governor and forgets it when another one takes over, so after the first game it was the kernel's own 160 us for the
+// rest of the day (read on an R36 Ultra dark at its menu, 29 Dec 2026: 69 changes a second; with the 10 ms back 28, and the console used 60 % of a processor instead of 69). So it is written again wherever schedutil comes back: here, and nowhere else
+export const RATE_US = 10000; const rateFiles = S => [...new Set(S.pols.map(p => path.join(path.dirname(p), 'schedutil/rate_limit_us')))].concat(S.pols.map(p => p + '/schedutil/rate_limit_us')).filter(f => rd(f));
+function governor(S, want) { for (const p of S.pols) if (rd(p + '/scaling_governor') !== want) wr(p + '/scaling_governor', want); if (want === 'schedutil') for (const f of rateFiles(S)) if (+rd(f) !== RATE_US) wr(f, RATE_US); }
 const gpuGov = (plan, settle) => plan !== 'idle' || settle ? 'performance' : 'simple_ondemand';
 export function apply(S, plan, log = () => {}, settle = false) {
   const c = S[plan]; if (!c) return false;
@@ -106,7 +110,7 @@ export function apply(S, plan, log = () => {}, settle = false) {
   if (S.gpu) { const want = gpuGov(plan, settle); if (rd(S.gpu + '/governor') !== want) wr(S.gpu + '/governor', want); }
   // the processor governor the same way (measured): a game on Full runs performance at its ceiling (1008 MHz on the Ultra); menus and
   // lower plans go back to schedutil
-  { const want = plan === 'full' ? 'performance' : 'schedutil'; for (const p of S.pols) if (rd(p + '/scaling_governor') !== want) wr(p + '/scaling_governor', want); }
+  governor(S, plan === 'full' ? 'performance' : 'schedutil');
   log('power', plan, cpuTarget(S, S.pols[0], c.cpu) / 1000 + ' MHz', c.gpu ? Math.round(c.gpu / 1e6) + ' MHz gpu' : '', c.dmc ? Math.round(c.dmc / 1e6) + ' MHz memory' : '');
   return true;
 }
@@ -122,6 +126,7 @@ export function drifted(S, plan, settle = false) { const c = S[plan]; if (!c || 
     }
     if (rd(p + '/scaling_governor') !== g) return true;
   }
+  if (g === 'schedutil' && rateFiles(S).some(f => +rd(f) !== RATE_US)) return true;
   if (S.dmc && rd(S.dmc + '/governor') !== 'performance') return true;   /* (the memory is held at its top: image setup.sh writes dmc_ondemand at boot) */
   return !!S.gpu && rd(S.gpu + '/governor') !== gpuGov(plan, settle); }
 
@@ -172,7 +177,7 @@ export function mountPower(host) {
   const boost = () => { const top = (S[now] || S.full).cpu; if (!top || !low) return; if (!upTo) for (const p of S.pols) wr(p + '/scaling_min_freq', hotTarget(S, p, top));
     upTo = performance.now() + 300; clearTimeout(boostT); boostT = setTimeout(() => { upTo = 0; for (const p of S.pols) wr(p + '/scaling_min_freq', low); }, 300); boostT.unref && boostT.unref(); };
   if (host.pad && host.pad.on) host.pad.on((type, code, v) => { if (type === 1 && v) boost(); else if (type === 3 && code < 6 && Math.abs(host.pad.norm(v)) > .5) boost(); });
-  const restore = () => { for (const p of S.pols) { wr(p + '/scaling_min_freq', low); writeCpu(S, p, S.full.cpu, log); } if (S.gpu) { wr(S.gpu + '/governor', 'simple_ondemand'); if (S.full.gpu) wr(S.gpu + '/max_freq', S.full.gpu); } for (const p of S.pols) wr(p + '/scaling_governor', 'schedutil'); };
+  const restore = () => { for (const p of S.pols) { wr(p + '/scaling_min_freq', low); writeCpu(S, p, S.full.cpu, log); } if (S.gpu) { wr(S.gpu + '/governor', 'simple_ondemand'); if (S.full.gpu) wr(S.gpu + '/max_freq', S.full.gpu); } governor(S, 'schedutil'); };
   process.on('exit', restore); for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { restore(); process.exit(0); });
   return {plan: () => now, auto, chosen, boost, top: S.full.cpu, setHot, isHot: () => !!S.thermal};
 }

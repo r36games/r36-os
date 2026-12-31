@@ -9,7 +9,7 @@
 # about 25 GB free and a few hours the first time (the kernel). Nothing is installed on your computer.
 # The player is taken from the last commit of this repo: commit your changes first.
 # Out: dist/r36games-os-<VERSION>-<DEVICE>.img.zst and its .sha256.
-#   VERSION=<x.y.z>    default: the repo's last tag (v0.3.16.1 -> 0.3.16.1), else 0.3.16.1
+#   VERSION=<x.y.z>    default: the repo's last tag (v0.3.18.2 -> 0.3.18.2), else 0.3.18.2
 #   WORK=<folder>      default: work/ in the repo (downloads and the kernel build are kept and reused; each card is new)
 #   MIRROR=<Debian>    default: one day's snapshot of the Debian archive, so the packages are the same whenever you build
 #   JOBS=<n>           at most this many compile jobs (default: what the computer has room for, build/jobs.sh: a processor and 2 GB of memory each)
@@ -23,7 +23,7 @@ die() { echo "card-from-source: $*" >&2; exit 1; }
 [ -f "$O/devices/$DEV/device.json" ] || die "no devices/$DEV/device.json (devices: $(cd "$O/devices" && ls -d */ | tr -d /| tr '\n' ' '))"
 for t in docker git curl python3; do command -v $t >/dev/null || die "needs $t"; done
 git -C "$O" rev-parse HEAD >/dev/null 2>&1 || die "run from a git clone (the player is taken from a commit)"
-V=${VERSION:-$(git -C "$O" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)}; V=${V:-0.3.16.1}
+V=${VERSION:-$(git -C "$O" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)}; V=${V:-0.3.18.2}
 W=${WORK:-$O/work}; mkdir -p "$W/cache" "$O/dist"; W=$(cd "$W" && pwd); J=$(bash "$O/build/jobs.sh" "${JOBS:-}")
 MIRROR=${MIRROR:-http://snapshot.debian.org/archive/debian/20261214T000000Z}; U=$(id -u):$(id -g)
 js() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print($2)" "$1"; }

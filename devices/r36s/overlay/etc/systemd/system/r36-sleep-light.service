@@ -1,0 +1,11 @@
+# Checked-against: devices/r36-ultra/overlay/etc/systemd/system/ultra-lights.service, build/patch-image.sh (a device's unit that says WantedBy=multi-user.target is enabled). 29 Dec 2026
+# ASLEEP, THE SMALL RED LIGHT FADES UP AND DOWN, with no charger in (sleep-light.py says how, and on which boards). It ends by itself, with 0, on a board whose light it does not know, and is then not started again
+[Unit]
+Description=Asleep the small red light fades up and down (only with no charger in)
+[Service]
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/r36/sleep-light.py
+Nice=5
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

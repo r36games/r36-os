@@ -111,7 +111,8 @@ test('the real link and the real menu (' + model + '): trust over Wi-Fi with one
   const srv = spawn(process.execPath, [LINK], {stdio: ['ignore', 'pipe', 'inherit'], env: {...process.env, R36_LINK_ADDR: '127.0.0.1', R36_LINK_UP: '0', R36_LINK_PORT: '0', R36_LINK_DIR: D('state'), R36_LINK_RUN: run,
     R36_LINK_WIFI_FILE: path.join(st, 'wifi'), R36_LINK_READY: ready, R36_MDNS_PORT: String(20000 + Math.floor(Math.random() * 20000)), R36_ETC: path.join(st, 'etc'), R36_DRIVE: D('drive'), R36_SITE: D('site'), R36_NAME_FILE: '/nonexistent'}});
   let out = ''; srv.stdout.on('data', d => out += d); const sleep = ms => new Promise(r => setTimeout(r, ms));
-  try { for (let i = 0; i < 200 && !existsSync(ready); i++) await sleep(50); const W = 'http://127.0.0.2:' + readFileSync(ready, 'utf8');
+  try { for (let i = 0; i < 200 && !existsSync(ready); i++) await sleep(50); const port = readFileSync(ready, 'utf8'), W = 'http://127.0.0.2:' + port;
+    /* the link says ready when its cable door is open; the Wi-Fi door opens a moment later, so it is waited for */ const {connect} = await import('node:net'), open = () => new Promise(r => { const s = connect(+port, '127.0.0.2', () => { s.destroy(); r(true); }); s.on('error', () => r(false)); }); let door = false; for (let i = 0; i < 200 && !(door = await open()); i++) await sleep(50); assert.ok(door, 'the Wi-Fi door opens');
     const {publicKey, privateKey} = crypto.generateKeyPairSync('ed25519'), PUB = publicKey.export({format: 'der', type: 'spki'}).subarray(12).toString('base64url');
     const sha = b => crypto.createHash('sha256').update(b).digest('hex'), info = () => { const t = Date.now(); return fetch(W + '/v1/info', {headers: {'X-R36-Key': PUB, 'X-R36-Time': String(t),
       'X-R36-Sig': crypto.sign(null, Buffer.from('r36-link-v1\nGET\n/v1/info\n' + t + '\n' + sha(Buffer.alloc(0))), privateKey).toString('base64url')}}); };

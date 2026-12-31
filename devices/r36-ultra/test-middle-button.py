@@ -25,7 +25,7 @@ DT, LED = '/proc/device-tree', '/sys/class/leds/joyled'
 w(DT + '/compatible', b'gameconsole,r36u\0rockchip,rk3326\0'); w(DT + '/model', b'Game Console R36Ultra\0'); w(DT + '/serial-number', b'c0ffee\0'); w('/sys/bus/i2c/devices/0-0020/name', 'rk817\n')
 w(DT + '/mmc@ff370000/cd-gpios'); w(DT + '/mmc@ff380000/supports-sdio'); w(DT + '/joyleds/compatible', b'r36ultra,led\0'); w('/boot/firmware/extlinux/extlinux.conf', 'LABEL a\n  FDT /dtb/rk3326-gameconsole-r36ultra.dtb\n')
 os.makedirs(T + LED + '/device/driver'); os.symlink('/dev/null', T + LED + '/brightness'); w(LED + '/pulse')
-for d in ('blue:status', 'green:status', 'red:charging'): w('/sys/class/leds/%s/brightness' % d, '0')
+for d in ('power:blue', 'blue:status', 'green:status', 'red:charging'): w('/sys/class/leds/%s/brightness' % d, '0')
 w('/etc/r36/version', 'R36 Games OS for r36-ultra test\n'); w('/etc/r36/device.json', '{"id": "r36-ultra", "clock_max_khz": 1008000, "thermal_c": [90, 95]}'); shutil.copy(BOARDS, T + '/etc/r36/boards.json')
 os.makedirs(T + '/opt'); shutil.copyfile(DEVF, T + '/opt/ultra-device.json'); w('/bat/status', 'Discharging'); w('/bat/capacity', '70'); w('/bl/panel/brightness', '120'); w('/run/r36-menu-up', '1')
 # 1. the start-up check, as setup.sh runs it

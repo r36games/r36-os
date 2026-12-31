@@ -28,6 +28,9 @@ const ACTIVE = ['receiving', 'checking', 'writing', 'ready', 'restarting'], WAIT
 const safeRel = rp => rp && !path.isAbsolute(rp) && !rp.split('/').includes('..') && /^(opt|etc|usr)(\/|$)/.test(rp);
 const newerV = (a, b) => !!a && a !== b && String(a).localeCompare(String(b || ''), 'en', {numeric: true}) > 0;
 const rd = f => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
+/** the last thing a program said, in one line, without how far it was and without the words that name nothing (the runtime's ultra_update.mjs has the same for updates over Wi-Fi) */
+function lastWords(text) { const l = String(text || '').split('\n').map(x => x.trimEnd()).filter(x => x && !/^pct \d|^\s*dmesg\(1\) may have more|^tar: (Exiting with failure status|Error is not recoverable)|^(e2fsck|mke2fs|tune2fs) \d/.test(x));
+  let i = l.length - 1; while (i > 0 && (/^\s/.test(l[i]) || /^mount (warning|error|info):$/.test(l[i]))) i--; return l.slice(Math.max(i, 0)).map(x => x.trim()).join(' ').slice(0, 400); }
 const gone = f => { try { unlinkSync(f); } catch {} }, GIVEN_KEYS = !!E.ULTRA_OS_TRUST_KEYS;   // (given: the tests' own)
 function battery() { let pct = null, chg = false;   // (slot.sh write's own rule: under 30 % only on the charger)
   try { for (const d of readdirSync(PS)) { if (rd(path.join(PS, d, 'scope')).trim() === 'Device') continue; /* a pad's own battery */ const t = rd(path.join(PS, d, 'type')).trim();
@@ -107,11 +110,13 @@ export function makeOta({RUN, log, check, send}) {
     try { execFileSync('tar', ['--zstd', '-xf', tz, '-C', dir, '--no-same-owner'], {timeout: 600e3}); gone(tz); } catch { failed('the bundle could not be unpacked'); return end('the bundle could not be unpacked'); }
     const used = p => { try { const s = statfsSync(p); return (s.blocks - s.bfree) * s.bsize; } catch { return 0; } }, total = used(ROOT);
     status({stage: 'writing', done: 0, total});
-    const tick = setInterval(() => { for (const n of ['a', 'b']) { const u = used('/run/r36-slot-' + n); if (u > 0) status({stage: 'writing', done: Math.min(u, total), total}); } }, 1000);
-    execFile(SLOT, ['write', dir], {timeout: 1800e3, maxBuffer: 4e6}, (e, out, err) => { clearInterval(tick); const said = String(out || err || '').trim().split('\n').filter(x => !/^pct \d/.test(x)).pop();
-      if (e) { failed(said || 'the spare slot could not be written'); return end(said || 'the spare slot could not be written'); }
+    // (29 Dec 2026: how far it is, and why it stopped, in slot.sh's own words. The new side is open to the writer alone, so its size cannot be read from here any more; and when it failed, the whole reason was dropped: the numbers it had said counted as its words)
+    const p = execFile(SLOT, ['write', dir], {timeout: 1800e3, maxBuffer: 4e6}, (e, out, err) => { const said = lastWords(out) || lastWords(err);
+      // (the app shows the reason to a person: slot.sh's plain words, without what stands in [ ] behind them; and never another program's own line, "cp: ...". The log has all of it)
+      if (e) { const why = /^\S+: /.test(said) ? '' : said.replace(/ \[.*/, ''), w = why || 'the spare slot could not be written'; if (said && said !== w) log('slot write stopped:', said); failed(w); return end(w); }
       tidy(); end('');
-      status({stage: 'ready', done: total, total}); log('update', j.man.version, 'on the spare slot, on trial: the menu counts down and restarts, or the next start takes it'); }); }
+      status({stage: 'ready', done: total, total}); log('update', j.man.version, 'on the spare slot, on trial: the menu counts down and restarts, or the next start takes it'); });
+    p.stdout.on('data', d => { for (const m of String(d).matchAll(/^pct (\d{1,3})\b/gm)) status({stage: 'writing', done: Math.round(total * Math.min(100, +m[1]) / 100), total}); }); }
   // ---- from the card's own R36GAMES drive ----
   const DONE = new Set(['installed', 'refused', 'wentback']);   // (said once; the app takes the files away or brings a newer one)
   let boxAt = 0, boxSaid = '';

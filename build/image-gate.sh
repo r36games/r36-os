@@ -146,8 +146,11 @@ if [ -f $W/p2 ]; then st() { debugfs -R "stat $1" $W/p2 2>/dev/null < /dev/null 
 if [ -f $W/p2 ]; then CU=$(debugfs -R "cat /etc/systemd/system/r36-charge.service" $W/p2 2>/dev/null < /dev/null)
   if [ -n "$CU" ]; then grep -qx "ConditionPathExists=!/run/r36-stage" <<< "$CU" && grep -qx "RemainAfterExit=yes" <<< "$CU" && echo "charging screen: never on a running console (!/run/r36-stage, once per boot)" || no "r36-charge.service can run on a running console (no !/run/r36-stage guard)"; fi; fi
 # THE LOG KEEPS A CRASH (0.3.7: the 0.3.6.2 Ultra's crash on a plug-in left no log): the journal persistent, capped at 32 MB
-if [ -f $W/p2 ]; then JC=$(debugfs -R "cat /etc/systemd/journald.conf.d/r36-persistent.conf" $W/p2 2>/dev/null < /dev/null)
-  grep -qx "Storage=persistent" <<< "$JC" && grep -qx "SystemMaxUse=32M" <<< "$JC" && echo "journal: persistent, at most 32 MB" || no "the journal is not persistent (journald.conf.d/r36-persistent.conf)"; fi
+# (30 Dec 2026) THE SETTING THAT WINS. This looked at our own file only. Beside it lay the card builder's r36.conf with Storage=volatile, read after ours: every card since 0.3.7 passed here and kept its journal in memory. journald reads the
+# files of that folder by name and the last word wins, so they are read here the same way (and Debian's own journald.conf before them)
+if [ -f $W/p2 ]; then JS=; JM=; for f in /etc/systemd/journald.conf $(debugfs -R "ls -p /etc/systemd/journald.conf.d" $W/p2 2>/dev/null < /dev/null | awk -F/ '$6 ~ /\.conf$/ {print "/etc/systemd/journald.conf.d/" $6}' | LC_ALL=C sort); do
+    JC=$(debugfs -R "cat $f" $W/p2 2>/dev/null < /dev/null); v=$(sed -n 's/^Storage=//p' <<< "$JC" | tail -1); [ -z "$v" ] || JS="$v (${f##*/})"; v=$(sed -n 's/^SystemMaxUse=//p' <<< "$JC" | tail -1); [ -z "$v" ] || JM=$v; done
+  [ "${JS%% *}" = persistent ] && [ "$JM" = 32M ] && echo "journal: persistent, at most 32 MB (the last word wins: $JS)" || no "the journal is not kept on the card: Storage=${JS:-not set}, SystemMaxUse=${JM:-not set} (journald.conf.d, the last word wins)"; fi
 # EVERY CONSOLE MAKES ITS OWN ID (23 Dec 2026): no id may be on the card, in either place systemd looks. The one the build's dbus left in gave every card the same USB serial
 for p in p2 p4; do [ -f $W/$p ] || continue
   for f in /etc/machine-id /var/lib/dbus/machine-id; do [ -z "$(debugfs -R "cat $f" $W/$p 2>/dev/null < /dev/null | tr -d '[:space:]')" ] || no "$p has an id of its own in $f: every console from this card would be the same one"; done
@@ -180,6 +183,8 @@ if [ -f $W/p2 ]; then HS=$(debugfs -R "cat /usr/local/lib/r36/home.sh" $W/p2 2>/
   grep -q "^export .*SDL_VIDEODRIVER=kmsdrm\b" <<< "$HS" && ! grep -q "SDL_VIDEODRIVER=\${SDL_VIDEODRIVER" <<< "$HS" && echo "menu start: SDL_VIDEODRIVER=kmsdrm" || no "home.sh does not set SDL_VIDEODRIVER=kmsdrm (the menu could run off screen)"; fi
 # THE IMPORT GATE (16 Dec: test7 shipped Python files whose modules were not on the card): build/import-gate.py
 if [ -f $W/p2 ]; then python3 -B "$(dirname "$0")/import-gate.py" $W/p2 || no "a Python file of ours imports a module the card does not have"; fi
+# THE PROGRAMS (29 Dec 2026: the Raspberry Pi's public card had no zstd, and every update is unpacked with tar --zstd): every program our system calls, and every package of the one list, is on this card: build/check-programs.py
+if [ -f $W/p2 ]; then python3 -I "$(dirname "$0")/check-programs.py" --image $W/p2 || no "a program our system calls, or a package every card has, is not on the card"; fi
 # OUR MESA on every RK3326 card, R36 Ultra and R36S (16 Dec: test7 ran Debian's stock Mesa and BLACKLINE at 11 fps): /usr/lib/ultra-mesa
 # with the whole set the menu loads (glvnd's libEGL dispatches to libEGL_mesa; libgallium holds Panfrost and the kmsro path the
 # rockchip display uses; SDL kmsdrm opens gbm through dri_gbm), and every one of them must load on this card: so-gate.py resolves

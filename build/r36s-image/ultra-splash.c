@@ -134,7 +134,7 @@ static void upDraw(uint8_t *scr, int stride, const uint8_t *pic, int w, int h, d
   for (int y = y0; y < y1 && y < h; y++) for (int x = x0; x < x1 && x < w; x++) { float a = (x + .5f - left) / k - 50, b = (y + .5f - top) / k - 60, u = 50 + a * ca + b * sa, v = 60 - a * sa + b * ca, c = edge(boxd(u, v, 51.5f, 37, 29.5f, 21, 3) * k); if (c <= 0) continue;
     const uint8_t *s = pic + ((size_t)y * w + x) * 4; float o[3] = {s[0], s[1], s[2]}, d = c * .74f * edge((v - ly) * k), g = pct > 0 && pct < 100 && v > ly - 1 && v < ly + 9 ? c * .75f * (1 - (v < ly ? 0 : v - ly) / 9) * edge((ly - v) * k) : 0; static const float D[3] = {30, 7, 12}, G[3] = {190, 240, 255};
     uint8_t *q = scr + (size_t)y * stride + x * 4; for (int i = 0; i < 3; i++) { o[i] += (D[i] - o[i]) * d; o[i] += (G[i] - o[i]) * g; q[i] = (uint8_t)(o[i] + .5f); } q[3] = 255; }
-  /* THE FIVE PILLS (28 Dec 2026: the ones of loader() above, same place, size and colours, drawn as brand/splash.mjs drawPillRow draws them (the glow: the
+  /* THE FIVE PILLS (28 Dec 2026): the ones of loader() above, same place, size and colours, drawn as brand/splash.mjs drawPillRow draws them (the glow: the
      lit part's shape, softened as a canvas softens a shadow of 6). They stand still: nothing here moves but the work */
   const int bw = w * 36 / 640, bh = h * 8 / 480 < 6 ? 6 : h * 8 / 480, gp = w * 10 / 640, bx = (w - 5 * bw - 4 * gp) / 2, by = h * 408 / 480, pad = 9; const float r = bh / 2.0f, q2 = 3 * (float)M_SQRT2;
   for (int y = by - pad; y < by + bh + pad && y < h; y++) for (int x = bx - pad; x < bx + 5 * bw + 4 * gp + pad && x < w; x++) { const uint8_t *s = pic + ((size_t)y * w + x) * 4; float o[3] = {s[0], s[1], s[2]}, X = x + .5f, Y = y + .5f;

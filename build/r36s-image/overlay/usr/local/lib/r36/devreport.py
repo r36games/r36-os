@@ -263,7 +263,7 @@ def usb(dmesg):
 
 
 STAGE_UNITS = ('systemd-journald.service', 'systemd-udevd.service', 'r36-splash.service', 'r36-setup.service', 'r36-firstboot.service',
-               'r36-setup-import.service', 'r36-home.service', 'r36-store.service', 'r36-ultra-wifi.service', 'r36-wifi@wlan0.service',
+               'r36-setup-import.service', 'r36-home.service', 'r36-store.service', 'r36-ultra-wifi.service', 'r36-wifi@wlan0.service', 'r36-dhcp@wlan0.service',
                'r36-link.service', 'r36-library.service', 'r36-usb-drive.service', 'multi-user.target')
 
 

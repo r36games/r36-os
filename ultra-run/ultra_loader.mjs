@@ -25,8 +25,8 @@ export function ownLoading(src) { const t = String(src); if (t.includes('globalT
 export const TAKEN_AT = 'return loaded.then(took => {', TAKEN_ONCE = ' if (took) { if (loaded.told) took = false; else loaded.told = true; }';
 /** a game's shell source as it runs here: its loading card is ours, and it hears of a taken save once. Any other text in it is as the game brought it */
 export function ownShell(src) { const t = ownLoading(src), i = t.indexOf(TAKEN_AT) + TAKEN_AT.length; return i < TAKEN_AT.length || t.indexOf(TAKEN_AT, i) >= 0 || t.startsWith(TAKEN_ONCE, i) ? t : t.slice(0, i) + TAKEN_ONCE + t.slice(i); }
-let site = '', real = '' /* (the game's own folder where the site only links to it) */, imports = {}, inline = {}, port = null; const asked = new Map();
-export function initialize(data) { site = data.site; real = data.real || ''; imports = data.imports || {}; inline = data.inline || {}; port = data.port || null;
+let own = '' /* (a newer menu brings its own shared parts, ultra_live_menu.mjs) */, site = '', real = '' /* (the game's own folder where the site only links to it) */, imports = {}, inline = {}, port = null; const asked = new Map();
+export function initialize(data) { site = data.site; own = data.own || ''; real = data.real || ''; imports = data.imports || {}; inline = data.inline || {}; port = data.port || null;
   if (port) port.on('message', ({u, text}) => { const f = asked.get(u); asked.delete(u); if (f) f(text); }); }
 export async function resolve(specifier, context, next) {
   if (imports[specifier]) return {url: imports[specifier], shortCircuit: true};
@@ -38,14 +38,14 @@ export async function resolve(specifier, context, next) {
     try { return {url: new URL(specifier.slice(key.length), base).href, shortCircuit: true}; }
     catch (e) { /* the prefix value was not a URL: let node try */ }
   }
-  if (context.parentURL && /^\.{1,2}\//.test(specifier)) { const u = new URL(specifier, context.parentURL).href; if (SHARED.test(u) && !u.startsWith(KIT.href)) return {url: u, shortCircuit: true}; }   // (a shared part the game's copy never had)
+  if (context.parentURL && /^\.{1,2}\//.test(specifier)) { const u = new URL(specifier, context.parentURL).href; if (SHARED.test(u) && !u.startsWith(KIT.href) && !(own && u.startsWith(own))) return {url: u, shortCircuit: true}; }   // (a shared part the game's copy never had)
   return next(specifier, context);
 }
 export async function load(url, context, next) {
   if (port && url.startsWith('file:')) port.postMessage({read: 1});   /* (the loading card counts real files: ultra_progress.mjs) */
   if (inline[url] !== undefined) return {format: 'module', source: inline[url], shortCircuit: true};
   if (port && url.startsWith('blob:')) { const text = await new Promise(res => { asked.set(url, res); port.postMessage(url); }); if (text === null) throw new Error('no such blob: ' + url); return {format: 'module', source: text, shortCircuit: true}; }   // i18n-ok
-  { const m = url.startsWith('file:') && !url.startsWith(KIT.href) && SHARED.exec(new URL(url).pathname); if (m) try { const {readFile} = await import('node:fs/promises'); return {format: 'module', source: await readFile(new URL(m[1], KIT)), shortCircuit: true}; } catch {} }
+  { const m = url.startsWith('file:') && !url.startsWith(KIT.href) && !(own && url.startsWith(own)) && SHARED.exec(new URL(url).pathname); if (m) try { const {readFile} = await import('node:fs/promises'); return {format: 'module', source: await readFile(new URL(m[1], KIT)), shortCircuit: true}; } catch {} }
   if (url.startsWith(site) || (real && url.startsWith(real))) { const {readFile} = await import('node:fs/promises'); const u = new URL(url); u.search = ''; const b = await readFile(u); return {format: 'module', source: SHELL.test(u.pathname) ? ownShell(b) : CARD.test(u.pathname) ? placed(b) : b, shortCircuit: true}; }
   return next(url, context);
 }
@@ -61,14 +61,14 @@ export function syncHooks(data, blobText, onRead) {
       let key = '', base = '';
       for (const k in map) if (k.endsWith('/') && specifier.startsWith(k) && k.length > key.length) { key = k; base = map[k]; }
       if (key) { try { return {url: new URL(specifier.slice(key.length), base).href, shortCircuit: true}; } catch (e) {} }
-      if (context.parentURL && /^\.{1,2}\//.test(specifier)) { const u = new URL(specifier, context.parentURL).href; if (SHARED.test(u) && !u.startsWith(kitHref)) return {url: u, shortCircuit: true}; }
+      if (context.parentURL && /^\.{1,2}\//.test(specifier)) { const u = new URL(specifier, context.parentURL).href; if (SHARED.test(u) && !u.startsWith(kitHref) && !(data.own && u.startsWith(data.own))) return {url: u, shortCircuit: true}; }
       return next(specifier, context);
     },
     load(url, context, next) {
       if (url.startsWith('file:') && onRead) onRead();
       if (inl[url] !== undefined) return {format: 'module', source: inl[url], shortCircuit: true};
       if (url.startsWith('blob:')) { const t = blobText.get(url); if (t == null) throw new Error('blob module not readable yet: ' + url); return {format: 'module', source: t, shortCircuit: true}; }
-      { const m = url.startsWith('file:') && !url.startsWith(kitHref) && SHARED.exec(new URL(url).pathname); if (m) try { return {format: 'module', source: readFileSync(new URL(m[1], KIT)), shortCircuit: true}; } catch {} }
+      { const m = url.startsWith('file:') && !url.startsWith(kitHref) && !(data.own && url.startsWith(data.own)) && SHARED.exec(new URL(url).pathname); if (m) try { return {format: 'module', source: readFileSync(new URL(m[1], KIT)), shortCircuit: true}; } catch {} }
       if (url.startsWith(siteHref) || (data.real && url.startsWith(data.real))) { const u = new URL(url); u.search = ''; const b = readFileSync(u); return {format: 'module', source: SHELL.test(u.pathname) ? ownShell(b) : CARD.test(u.pathname) ? placed(b) : b, shortCircuit: true}; }
       return next(url, context);
     }};

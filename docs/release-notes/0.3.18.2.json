@@ -1,0 +1,24 @@
+{
+ "version": "0.3.18.2",
+ "important": false,
+ "en": [
+  "Wi-Fi comes back by itself when it was lost, without a restart.",
+  "Fixed: a game or the menu could begin with a gray screen for up to three seconds.",
+  "If the menu ever falls over, the console now puts itself right, and the menu is back within seconds.",
+  "Asleep, an R36 Ultra's stick lights go out with the screen. Its blue light fades softly, and the battery lasts longer.",
+  "Games download faster, several files at once, and an update is put on in one go.",
+  "Every button is called what it is called on your controller, and a question always stands whole on top of the menu.",
+  "The clock sets itself on Wi-Fi: date, time and time zone. A time zone you choose yourself stays.",
+  "Raspberry Pi: the start film has its sound, the menu comes sooner, and it no longer switches itself off when left alone."
+ ],
+ "es": [
+  "Wi-Fi comes back by itself when it was lost, without a restart.",
+  "Fixed: a game or the menu could begin with a gray screen for up to three seconds.",
+  "If the menu ever falls over, the console now puts itself right, and the menu is back within seconds.",
+  "Asleep, an R36 Ultra's stick lights go out with the screen. Its blue light fades softly, and the battery lasts longer.",
+  "Games download faster, several files at once, and an update is put on in one go.",
+  "Every button is called what it is called on your controller, and a question always stands whole on top of the menu.",
+  "The clock sets itself on Wi-Fi: date, time and time zone. A time zone you choose yourself stays.",
+  "Raspberry Pi: the start film has its sound, the menu comes sooner, and it no longer switches itself off when left alone."
+ ]
+}

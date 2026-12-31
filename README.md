@@ -22,10 +22,10 @@ SD card. The console starts on a menu of games, and you add more games from ther
 
 | Console | Screen | What we have seen |
 |---|---|---|
-| R36 Ultra | 720 x 720 | 0.3.16.1 runs on our own three |
-| R36S, type 2 board with amplifier | 640 x 480 | 0.3.16.1 runs on a real one |
+| R36 Ultra | 720 x 720 | 0.3.18.2 runs on our own |
+| R36S, type 2 board with amplifier | 640 x 480 | 0.3.18.2 runs on a real one |
 | Other R36S boards | 640 x 480 | Files for many other kinds of board are on the card. Most of them have not been seen on a real console ([the list](devices/kinds.json)). If you try one, please [tell us how it went](https://github.com/r36games/r36-os/issues/new?template=device-report.yml) |
-| Raspberry Pi 4B | your television | Our first cards have started on one. A Pi 400 uses the same card, but we have not tried it |
+| Raspberry Pi 4B | your television | Our first cards have started on one. 0.3.18.2 has not been tried on one yet. A Pi 400 uses the same card, but we have not tried it |
 
 [Which R36S board do I have?](https://r36sgames.com/guides/which-r36s-board-do-i-have/)
 
@@ -62,15 +62,16 @@ All of our games play [in a browser](https://r36sgames.com/games/) too, so you c
 
 ## New versions
 
-- **R36 Ultra:** they come by themselves. When one is ready the menu counts down from ten and restarts into it, never during a game. **Later**
+- **R36 Ultra:** they come by themselves. When one is ready the menu counts down from ten and restarts into it, never during a game. **Dismiss**
   puts it off.
 - **R36S:** connect it to your computer with a USB cable while the R36 Games app is open. The app puts the newest version on, and then your games.
   This works from version 0.3.7 on. A card with an older version has to be made again: back up your saves in the app first.
 - **Raspberry Pi 4:** not by themselves yet. Today's card, 0.3.16.1, cannot put an update on; a new card that can is being made
   ([known problems](docs/BUILD.md#known-problems)).
 
-The code here is **0.3.16.1**. The cards you download are 0.3.16 for the R36 Ultra and the R36S, which then update to 0.3.16.1, and 0.3.16.1 for the
-Raspberry Pi 4. What changed in each one: [docs/release-notes](docs/release-notes).
+The code here is **0.3.18.2**. So are the cards you download for the R36 Ultra and the R36S; the card for the Raspberry Pi 4 is 0.3.16.1. Every R36 Ultra is
+offered 0.3.18.2 as an update. An R36S with an older card is still offered 0.3.16.1. What changed in each one: [docs/release-notes](docs/release-notes).
+0.3.17, 0.3.18 and 0.3.18.1 were soon replaced: what they brought is in 0.3.18.2.
 
 ## Make a game
 

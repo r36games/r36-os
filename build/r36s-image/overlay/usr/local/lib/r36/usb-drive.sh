@@ -112,6 +112,12 @@ mend() { gamebusy && return 0; [ -e "$LK" ] && return 0; [ ${LKN:-0} -lt 3 ] || 
   else say "games drive: in use, not mended yet"; fi; return 0; }   # (locked again after the third try: its next round puts the saves aside)
 # A LINK THAT DROPS IS NOT GIVEN THE DRIVE AGAIN AND AGAIN: each time is an unmount, a check and a mount of the drive people's saves are on. It must hold for NEED rounds first: 4, and four times as long after every
 # time the computer lost it within two minutes, up to about 5 minutes. A cable that stays out for 20 s starts afresh
+# AN UPDATE IS READY AND A COMPUTER HOLDS THE GAMES DRIVE (29 Dec 2026: an R36S on a computer's cable never went into its new system). The menu asks for the drive (the runtime's ultra_restart_count.mjs askDrive leaves the note ASKED). It comes back
+# only when the computer has neither read nor written on it for REST seconds, by the drive's own counters: longer than a computer keeps written things to itself (Linux 30 s), so nothing is cut off and nothing is lost. After that it stays here until the
+# cable has been out. A note that is older than a minute is over: the menu writes it again as long as it wants the drive
+ASKED=${R36_RUN_DIR:-/run}/r36-usb-drive-asked; REST=40
+still() { local a w; rd "${R36_SYS:-/sys}/class/block/$(basename "$(readlink -f "$P")")/stat"; read -r _ _ a _ _ _ w _ <<< "$RD"; [ -n "${w:-}" ] || return 1; [ "$a $w" = "${IO:-}" ] || { IO="$a $w"; IOAT=$NOW; }; [ $((NOW - ${IOAT:-$NOW})) -ge $REST ]; }
+wanted() { [ -e "$ASKED" ] || { IO=; return 1; }; [ -n "$(find "$ASKED" -mmin -1 2>/dev/null)" ] || { rm -f "$ASKED"; IO=; return 1; }; still || return 1; rm -f "$ASKED"; IO=; SINCE=; say "an update waits and the computer has left the games drive alone for $REST s: it comes back"; return 0; }
 take() { [ -n "${SINCE:-}" ] && [ $((NOW - SINCE)) -lt 120 ] && { NEED=$((${NEED:-4} * 4)); [ $NEED -le 300 ] || NEED=300; say "the computer let go after $((NOW - SINCE)) s: the drive waits for a link that holds $NEED s"; }; SINCE=; back; }
 # Wi-Fi from the desktop app (docs/wifi-over-usb.md): a request left on the drive is read, wiped, joined and answered in
 # GAMES/.r36/wifi-status.json before the drive can go back to the computer (up to about 45 s, only when there is a request)
@@ -197,11 +203,14 @@ while :; do
   if [ -n "$P" ]; then [ -e $F ] || { if mounted; then if locked; then mend; NOW=$(secs); fi; else back; NOW=$(secs); fi; }; rd $M/lun.0/file; L=$RD
     # a test card is always plugged into the test computer: it hands the drive over only while /run/r36-usb-drive-try exists
     T=1; [ -f /etc/r36/sshd_test ] && [ ! -e /run/r36-usb-drive-try ] && T=0; [ -e $C ] && T=0
+    # (29 Dec 2026) NEVER TO A COMPUTER THAT CANNOT SEE IT. With two configurations Windows shows the network and no drive: it was let go all the same, nobody had it, nothing there could eject it, and every game sent by the app
+    # only waited until the cable came out. A computer on the RNDIS link of this layout is such a computer: the drive stays here (and comes back, should the link be known only after it was given)
+    [ $PC = 1 ] && [ $LAY = two ] && T=0
     # (wait 4 s after the cable goes in before giving the drive away: long enough to learn it is a console)
     if [ ! -e $F ] && [ "$S" = configured ] && [ $T = 1 ] && [ "${GAVE:-0}" = 0 ]; then W=${W:-0}; W=$((W + 1)); [ $W = 1 ] && HELD=$NOW; [ $W -ge 4 ] && [ $((NOW - HELD)) -ge $((${NEED:-4} - 4)) ] && [ $NOW -ge ${ASK:-0} ] && { ASK=$((NOW + 30)); give && { W=0; GAVE=1; ASK=0; SINCE=$NOW; }; }   # (busy: asked again in half a minute, not every round)
     
     # a suspended link (the computer's USB autosuspend) or a bus reset shorter than GAP is still plugged in: the drive stays there
-    elif [ -e $F ] && { [ ${OFF:-0} -ge $GAP ] || [ -z "$L" ] || [ $T = 0 ]; }; then take; W=0
+    elif [ -e $F ] && { [ ${OFF:-0} -ge $GAP ] || [ -z "$L" ] || [ $T = 0 ] || wanted; }; then take; W=0
       # GAVE keeps an ejected drive here until unplug. Keep polling to retry a failed mount and service the app.
       if [ $T = 1 ] && [ ! -f /etc/r36/sshd_test ] && [ "$OFF" -lt "$GAP" ]; then GAVE=1; fi
     else [ "$S" = configured ] || W=0; fi; fi

@@ -43,6 +43,13 @@ def forget():
     if os.path.exists(TRUST): write(TRUST, '[]'); run('systemctl', 'try-restart', '--no-block', 'r36-link')
     try: os.unlink(V + '/setup-from-card.json')      # (27 Dec 2026: a card made with the desktop app: its answers went with the settings, so the first start asks again)
     except OSError: pass
+    # (30 Dec 2026) THE WI-FI LOG AND THE JOURNAL GO TOO. The log names every network this console joined, with the time (wifi-keep.sh, r36-wifi@.service); the journal is kept on the card since the same day and holds the starts of whoever had the
+    # console before. The log is emptied, not removed: wpa_supplicant may have it open and goes on writing into the same file. Of the journal everything but the lines of this very start goes (journalctl: rotate, then vacuum)
+    for f in (V + '/wifi-log.txt', V + '/wifi-log.txt.new'):
+        try:
+            if os.path.isfile(f) and not os.path.islink(f): open(f, 'w').close()
+        except OSError: pass
+    run('journalctl', '--rotate'); run('journalctl', '--vacuum-time=1s')
     os.unlink(NOTE); print('started again like new: networks and computers forgotten')
 
 def old(now):

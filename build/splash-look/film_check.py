@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checked-against: r36s-image/ultra-splash.c (the R36V film format and the pill row: x0, y0, pill width and height from the screen size),
 splash-fb-check.sh (calls this), ultra-run/kit/shell/brand/splash.mjs (draws the film). 18 Dec 2026.
-THE ENTRY LOADER LOOK, RENDERED (; the film drew a
+THE ENTRY LOADER LOOK, RENDERED (the film drew a
 gold line under the word as it landed, where the pills sit, and the 0.3.7 gate only grepped the binary for strings).
   film_check.py scan FILM            every picture of the power-on film from the word landing on: no gold in the pill row (only the pill loader may draw there)
   film_check.py look RAW W H STRIDE YOFF BASE.png [--write]   the loader frame the binary drew equals the approved pill look picture

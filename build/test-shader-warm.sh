@@ -7,8 +7,8 @@ set -u
 SW=$(cd "$(dirname "$0")" && pwd)/r36s-image/overlay/usr/local/lib/r36/shader-warm.sh
 T=$(mktemp -d "${TMPDIR:-/tmp}/shader-warm-test.XXXXXX"); F=0
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; F=1; fi; }
-mkdir -p $T/games/alpha $T/games/bravo $T/games/_home $T/ps/bat $T/ps/ac $T/mesa $T/rt/out/a64
-for g in alpha bravo _home; do echo '{"test":{"prekeys":"wait:1 ENTER:0.15"}}' > $T/games/$g/ultra-game.json; done
+mkdir -p $T/games/alpha $T/games/bravo $T/games/_home $T/games/_playcheck $T/ps/bat $T/ps/ac $T/mesa $T/rt/out/a64
+for g in alpha bravo _home _playcheck; do echo '{"test":{"prekeys":"wait:1 ENTER:0.15"}}' > $T/games/$g/ultra-game.json; done
 echo Battery > $T/ps/bat/type; echo Mains > $T/ps/ac/type; echo 0 > $T/ps/ac/online; echo 40 > $T/ps/bat/capacity
 : > $T/mesa/libgallium-26.0.4.so; : > $T/rt/ultra-run.mjs; echo a > $T/rt/ultra_webgl2.mjs; echo b > $T/rt/out/a64/ultra_native.node
 cat > $T/fakerun.sh <<'R'
@@ -21,7 +21,7 @@ export R36_BG_RUN=$T/run R36_SW_GAMES=$T/games R36_SW_STATE=$T/state R36_SW_PS=$
 timeout 2 bash $SW > /dev/null 2>&1
 ok 'battery 40 % off the charger: nothing runs' '[ ! -s $T/runs ]'
 echo 60 > $T/ps/bat/capacity; timeout 10 bash $SW > /dev/null 2>&1
-ok 'battery 60 %: both games warmed once, never the menu' '[ "$(sort $T/runs | tr "\n" " ")" = "alpha bravo " ]'
+ok 'battery 60 %: both games warmed once, never the menu nor the play check (a folder that begins with _ is no game)' '[ "$(sort $T/runs | tr "\n" " ")" = "alpha bravo " ]'
 : > $T/runs; timeout 10 bash $SW > /dev/null 2>&1
 ok 'second pass: nothing again' '[ ! -s $T/runs ]'
 ok 'status counts 2 of 2 warm' '[ "$(bash $SW status)" = "{\"games\":2,\"warm\":2}" ]'
@@ -42,6 +42,11 @@ echo z >> $T/mesa/libgallium-26.0.4.so; : > $T/runs; echo 30 > $T/ps/bat/capacit
 ( for i in $(seq 1 300); do [ -s $T/runs ] && break; sleep 0.1; done; touch $T/busy; sleep 1; rm -f $T/busy ) & T_RUNSECS=3 timeout 60 bash $SW > $T/out 2>&1
 ok 'Mesa changed, on the charger: a game started mid-run stopped it and it went on after' 'grep -q "stopped for a game" $T/out && grep -q "all warm" $T/out'
 ok 'after the stop both games still ended warm' '[ "$(bash $SW status)" = "{\"games\":2,\"warm\":2}" ]'
+# (29 Dec 2026) an update is being written: the writer has its lock (slot.sh write). No game is made ready beside it, one that is being made ready is ended for it, and afterwards it goes on
+export R36_OTHER_LOCK=$T/other.lock; : > $R36_OTHER_LOCK; echo "v$SECONDS" >> $T/mesa/libgallium-26.0.4.so; : > $T/runs; flock $R36_OTHER_LOCK sleep 5 & K=$!; sleep 0.3; timeout 60 bash $SW > $T/out 2>&1 & P=$!; sleep 3.5
+ok 'an update is being written: no game is made ready' '[ ! -s $T/runs ]'; wait $K $P; ok 'and once it is over both are' '[ "$(sort $T/runs | tr "\n" " ")" = "alpha bravo " ] && grep -q "all warm" $T/out'
+echo "u$SECONDS" >> $T/mesa/libgallium-26.0.4.so; : > $T/runs; ( for i in $(seq 1 300); do [ -s $T/runs ] && break; sleep 0.1; done; flock $R36_OTHER_LOCK bash -c "for i in {1..100}; do pgrep -f '/[f]akerun.sh' > $T/beside || break; sleep 0.1; done" ) & T_RUNSECS=3 timeout 60 bash $SW > $T/out 2>&1
+ok 'a write that begins in the middle ends the run, nothing runs beside it, and both games are ready afterwards' 'grep -q "stopped for a game, an update being written" $T/out && [ ! -s $T/beside ] && [ "$(bash $SW status)" = "{\"games\":2,\"warm\":2}" ]'
 # (26 Dec) a game that was not started at all (apart.sh: 97) is not noted as done; one that ran and failed is, as before
 again() { echo "w$SECONDS$1" >> $T/mesa/libgallium-26.0.4.so; : > $T/runs; T_BAD=alpha T_CODE=$1 timeout 10 bash $SW > $T/out 2>&1; }
 again 97; ok 'not started (97): not noted, the other game is still made ready, and it does not say all warm' '[ "$(bash $SW status)" = "{\"games\":2,\"warm\":1}" ] && [ "$(sort $T/runs | tr "\n" " ")" = "alpha bravo " ] && grep -q "1 left for the next start" $T/out && ! grep -q "all warm" $T/out'

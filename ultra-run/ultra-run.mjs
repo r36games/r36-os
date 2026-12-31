@@ -20,7 +20,7 @@
 //   --prof     adds up the frame's parts (the __P marks of a --prof build) and the time inside graphics calls
 import {placeOf, seenLayer, stayingLayers} from './ultra_over.mjs';
 import {startWords} from './ultra_startwords.mjs'; import {frameCalls} from './ultra_frames.mjs';
-import {performance, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate} from './ultra_realtime.mjs';
+import {performance, setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, resting} from './ultra_realtime.mjs';
 import {ownSound, soundEnv, soundWatch, trialsOf} from './ultra_sound_watch.mjs'; import {makeLooks, makeReporter} from './ultra_report.mjs';
 import {speaker} from './ultra_speaker.mjs'; import {makeGameClock} from './ultra_gameclock.mjs';
 import {createRequire, register, registerHooks, enableCompileCache} from 'node:module';
@@ -29,7 +29,7 @@ import {MessageChannel} from 'node:worker_threads';
 import {write as fsWrite, writeSync, fstatSync, statSync, readFileSync as fsReadFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, openSync, readSync, closeSync, renameSync, unlinkSync, realpathSync, constants as fsK} from 'node:fs';
 import {readFile as fsReadFile} from 'node:fs/promises';
 import {newsSource} from './ultra_progress.mjs';   // 15 Dec: the loading news reaches games through window.ultraNews, never node in game code
-import {padProfile, padReader} from './ultra_padkind.mjs'; import {pathToFileURL, fileURLToPath} from 'node:url';
+import {kindFirst, padProfile, padReader} from './ultra_padkind.mjs'; import {happened} from './ultra_press.mjs'; import {pathToFileURL, fileURLToPath} from 'node:url';
 import {resolveObjectURL} from 'node:buffer';
 import {PerformanceObserver, performance as nodeClock} from 'node:perf_hooks';
 import {execFileSync} from 'node:child_process';
@@ -66,13 +66,15 @@ const PIN = Object.prototype.hasOwnProperty.call((await import('./ultra_remote_a
 // BIG FILES ON THE GAMES DRIVE (ultra_bigfiles.mjs, 25 Dec 2026): checked by their sum at every read. Null for a game that has none, and for a pinned app, whose files are all beside it
 // Files that are not there before the start: it does not start, and the menu says why. One that goes away or is found changed while it is played: the game closes with its save kept, never a black screen or a hole
 const BIGM = PIN || GAME.startsWith('_') ? null : await import('./ultra_bigfiles.mjs'), bigLost = () => { const f = () => { try { log('a file on the games drive cannot be used: the game closes'); quit(BIGM.FILES_GONE); } catch { setTimeout(f, 100); } }; setTimeout(f, 0); };   // (again later: the first files are read before the end of the game can be called)
-const BIG = BIGM && BIGM.bigFiles(path.join(SITE, GAME), {log: (...a) => console.log('[ultra]', ...a), gone: bigLost});
-if (BIG) { const m = existsSync(path.join(SITE, GAME, '.coming.json')) ? [] : BIGM.missing(path.join(SITE, GAME), {list: BIG.list}); if (m.length) { console.log('[ultra-run] ' + m.length + ' files of ' + GAME + ' are not on the games drive, the first: ' + m[0].rel); process.exit(BIGM.FILES_GONE); }
+// A NEWER MENU (ultra_live_menu.mjs, 29 Dec 2026): the launcher laid it out in memory, checked, and says where. It is the menu's own folder only; the games stay where they are. AT: the folder the program that runs here lies in
+const LIVE_MENU = GAME === '_home' && process.env.ULTRA_MENU_ROOT && existsSync(path.join(process.env.ULTRA_MENU_ROOT, 'games/_home/ultra-game.json')) ? process.env.ULTRA_MENU_ROOT : '', AT = LIVE_MENU ? path.join(LIVE_MENU, 'games') : SITE;
+const BIG = BIGM && BIGM.bigFiles(path.join(AT, GAME), {log: (...a) => console.log('[ultra]', ...a), gone: bigLost});
+if (BIG) { const m = existsSync(path.join(AT, GAME, '.coming.json')) ? [] : BIGM.missing(path.join(AT, GAME), {list: BIG.list}); if (m.length) { console.log('[ultra-run] ' + m.length + ' files of ' + GAME + ' are not on the games drive, the first: ' + m[0].rel); process.exit(BIGM.FILES_GONE); }
   const c = new BroadcastChannel(BIGM.LOST); c.onmessage = bigLost; c.unref(); }   // (its workers read too)
 const readFileSync = PIN ? (f, e) => (PIN.covers(f) ? PIN.readFileSync(f, e) : fsReadFileSync(f, e)) : BIG ? (f, e) => (BIG.covers(f) ? BIG.readSync(f, e) : fsReadFileSync(f, e)) : fsReadFileSync;
 const readFile = PIN ? (f, e) => (PIN.covers(f) ? PIN.readFile(f, e) : fsReadFile(f, e)) : BIG ? (f, e) => (BIG.covers(f) ? BIG.read(f, e) : fsReadFile(f, e)) : fsReadFile;
 // the game's own settings: beside the game, else in games/<name>/ here
-const CFGDIR = [path.join(SITE, GAME), path.join(HERE, 'games', GAME)].find(d => existsSync(path.join(d, 'ultra-game.json'))) || path.join(SITE, GAME);
+const CFGDIR = [path.join(AT, GAME), path.join(HERE, 'games', GAME)].find(d => existsSync(path.join(d, 'ultra-game.json'))) || path.join(AT, GAME);
 const cfg = existsSync(path.join(CFGDIR, 'ultra-game.json')) ? JSON.parse(readFileSync(path.join(CFGDIR, 'ultra-game.json'), 'utf8')) : {};
 // (the next version of the person's AI's game, started by the link: the program before it goes on showing its last picture and its line until this one has read its own files and only wants the screen: ultra_ai.mjs stays())
 const AIDIR = path.join(process.env.R36_LINK_RUN || '/run/r36-link', 'ai'), aiNext = () => { try { const n = JSON.parse(readFileSync(path.join(AIDIR, 'now.json'), 'utf8')).next; return n && n.id === GAME && n.held !== null ? n : null; } catch { return null; } }, aiSays = w => { const n = !cfg.home && aiNext(); if (n) try { writeFileSync(path.join(AIDIR, 'next.' + w), String(n.run)); } catch {} };
@@ -197,12 +199,12 @@ let hz = +(ARG.hz || 0) || (scrHz > 20 ? scrHz : 60);
 log('screen', scrW + 'x' + scrH, hz + ' Hz', glRenderer, '|', glVersion);
 
 // ---- the page the game expects: its own index.html, parsed, with no scripts run ----
-const pageAt = f => readFileSync(path.join(SITE, GAME, f), 'utf8');
+const pageAt = f => readFileSync(path.join(AT, GAME, f), 'utf8');
 let PAGE = cfg.page || 'index.html', rawHtml = pageAt(PAGE); STEPS.push(nodeClock.now()); log('start by steps, ms: ' + ['first line', 'parts loaded', 'screen open', 'first game file'].map((n, i) => n + ' ' + Math.round(STEPS[i])).join(', '));   // i18n-ok
 // (a page that only sends the browser on, <meta http-equiv="refresh" content="0;url=game/index.html">: the page it names is the game's)
 for (let n = 0; n < 3; n++) { const m = /<meta\b(?=[^>]*http-equiv=["']?refresh)[^>]*content=["']?\s*0?\s*;\s*url=['"]?([^"'>?#]+)/i.exec(rawHtml.replace(/<noscript[\s\S]*?<\/noscript>/gi, '')); if (!m || /^([a-z]+:|\/)/i.test(m[1])) break;
-  const to = path.posix.join(path.posix.dirname(PAGE), decodeURIComponent(m[1].trim())); if (to.startsWith('..') || to === PAGE || !existsSync(path.join(SITE, GAME, to))) break; log('the page sends on to', to); PAGE = to; rawHtml = pageAt(PAGE); }
-const PAGEDIR = path.posix.dirname(PAGE) === '.' ? '' : path.posix.dirname(PAGE) + '/', BASE = 'http://ultra.local/' + GAME + '/' + PAGEDIR + QUERY, PAGEURL = pathToFileURL(path.join(SITE, GAME, PAGE)).href;
+  const to = path.posix.join(path.posix.dirname(PAGE), decodeURIComponent(m[1].trim())); if (to.startsWith('..') || to === PAGE || !existsSync(path.join(AT, GAME, to))) break; log('the page sends on to', to); PAGE = to; rawHtml = pageAt(PAGE); }
+const PAGEDIR = path.posix.dirname(PAGE) === '.' ? '' : path.posix.dirname(PAGE) + '/', BASE = 'http://ultra.local/' + GAME + '/' + PAGEDIR + QUERY, PAGEURL = pathToFileURL(path.join(AT, GAME, PAGE)).href;
 // the page's scripts, run as a browser runs them once the page is set up (runPage, at the end of this file): classic files
 // and classic inline scripts in page order, then deferred files and modules, module files and inline modules alike. The
 // import map is honoured. A data block (<script type="application/..">) stays in the page for the game to read; a script
@@ -294,7 +296,7 @@ const LEAVE_MS = 150; let away = false; const isGame = !cfg.home && !cfg.setting
 const bye = () => { if (away || !playAt || !isGame) return false; away = true; if (CLOCK) CLOCK.leave();   /* (before it is told: what it sets now is waited for, what ran before is not) */ const was = faults, tell = f => { try { f(); } catch (e) { log('while closing:', String(e && e.message || e)); } };
   tell(() => fire(new UEvent('beforeunload'))); tell(() => document.dispatchEvent(new UEvent('visibilitychange', {target: document}))); tell(() => fire(new UEvent('visibilitychange', {target: document}))); tell(() => fire(new UEvent('pagehide'))); faults = was; return true; };
 const stay = () => { if (!away || quitting) return; away = false; try { document.dispatchEvent(new UEvent('visibilitychange', {target: document})); fire(new UEvent('pageshow')); } catch (e) { fault(e); } };   /* (it did not close after all) */
-const quit = (code = 0) => { if (quitting) return; quitting = true; for (const st of stores) st.flush();   /* (the save first: what comes after takes time) */ if (bye()) { for (const st of stores) st.flush(); const t0 = performance.now(); let said = false; const go = () => { const w = performance.now() - t0; if (w < LEAVE_MS || w < SAVE_MS && stillSaving()) { if (w > 500 && !said) { said = true; log('leaving: it is still saving'); try { host.system.toast(globalThis.ultraT('sys.saving'), null, SAVE_MS); if (gl && gl.__hasCopy()) present(); } catch {} } return void setTimeout(go, 40); } if (said) log('leaving: saved after ' + Math.round(w) + ' ms'); leaveNow(code); }; go(); } else leaveNow(code); };
+const quit = (code = 0) => { if (quitting) return; quitting = true; for (const st of stores) st.flush();   /* (the save first: what comes after takes time) */ if (bye()) { for (const st of stores) st.flush(); const t0 = RNOW();   /* (the wall clock: in step mode the other one stands still from here on, and the run never ended. 29 Dec 2026) */ let said = false; const go = () => { const w = RNOW() - t0; if (w < LEAVE_MS || w < SAVE_MS && stillSaving()) { if (w > 500 && !said) { said = true; log('leaving: it is still saving'); try { host.system.toast(globalThis.ultraT('sys.saving'), null, SAVE_MS); if (gl && gl.__hasCopy()) present(); } catch {} } return void setTimeout(go, 40); } if (said) log('leaving: saved after ' + Math.round(w) + ' ms'); leaveNow(code); }; go(); } else leaveNow(code); };
 // WHAT IT IS STILL WRITING IS FINISHED (26 Dec 2026): Blackline packs ten minutes of driving when it is left. Its bites of work, a save that waits for a timer, the game's own database: Quit waits for them, ten seconds at most
 const SAVE_MS = 10000, stillSaving = () => { try { return !!(CLOCK && CLOCK.busy()) || !!(G.indexedDB && G.indexedDB.busy && G.indexedDB.busy()); } catch { return false; } };
 const leaveNow = code => { for (const st of stores) st.flush(); if (WD) WD.off(); if (saveMs.length) log('saves', JSON.stringify({writes: saveMs.length, longestMs: Math.max(...saveMs)})); log('pictures', JSON.stringify({...PICS.stats, ahead: PICS.ahead()}));   /* (how its pictures went: kept as files until sent, let go, read again, and bytes unpacked and never sent) */
@@ -348,7 +350,7 @@ const holdFirst = () => HOLD && performance.now() < 10000 && (loadsOut > 0 || pe
 let lastShownAt = 0;
 const holdScene = () => HOLD && (loadsOut > 0 || performance.now() - loadsEnd < 150) && performance.now() - lastShownAt < 4000;
 // (a new game is played while the rest of it is still arriving, ultra_coming.mjs; null for a game that is whole)
-const COMING = GAME.startsWith('_') ? null : (await import('./ultra_coming.mjs')).coming(path.join(SITE, GAME), GAME, {log, ...(BIG ? {there: f => BIG.covers(f) ? BIG.here(f) : existsSync(f)} : {})});
+const COMING = GAME.startsWith('_') ? null : (await import('./ultra_coming.mjs')).coming(path.join(AT, GAME), GAME, {log, ...(BIG ? {there: f => BIG.covers(f) ? BIG.here(f) : existsSync(f)} : {})});
 const bytesOf = u => { if (card && !card.done) card.file(); return tracked(bytesOf0(u), u); };
 const bytesOf0 = async u => { u = String(u); if (u.startsWith('data:')) { const i = u.indexOf(','); return /;base64/.test(u.slice(0, i)) ? Buffer.from(u.slice(i + 1), 'base64') : Buffer.from(decodeURIComponent(u.slice(i + 1))); }
   if (u.startsWith('blob:')) { const b = resolveObjectURL(u); if (!b) throw new Error('no such blob'); return Buffer.from(await b.arrayBuffer()); }
@@ -356,14 +358,14 @@ const bytesOf0 = async u => { u = String(u); if (u.startsWith('data:')) { const 
 // (a page in a subfolder reads its files from there, as a browser does; a game fitted to this runtime before 14 Dec 2026 asked
 // from the game's own folder, so a file that is not beside the page is looked for there too; and so
 // is one asked for from the top of the site, /ball.png, by a game written to have a site of its own)
-const atRoot = u => async e => { if ((!PAGEDIR && u[0] !== '/') || /^([a-z]+:|\/\/)/i.test(u)) throw e; return readFile(path.join(SITE, GAME, decodeURIComponent(u.split(/[?#]/)[0]))).catch(() => { throw e; }); };
+const atRoot = u => async e => { if ((!PAGEDIR && u[0] !== '/') || /^([a-z]+:|\/\/)/i.test(u)) throw e; return readFile(path.join(AT, GAME, decodeURIComponent(u.split(/[?#]/)[0]))).catch(() => { throw e; }); };
 // (20 Dec 2026, 0.3.10: the page's Image is ultra_pictures.mjs now. Only in games: the Store draws its covers on a 2D page, where a picture unpacked late is unpacked as it is first seen)
 const ISAPP = !cfg.home && !cfg.settingsApp && !cfg.storeApp, ISGAME = ISAPP && !GAME.startsWith('_') && !['connect', 'together', 'studio'].includes(GAME), LATEPICS = ISGAME && process.env.ULTRA_PICTURES_LATE === '1', LETGO = ISGAME && process.env.ULTRA_LETGO !== '0';
-const PICS = makePictures({NC, bytesOf, again: u => { if (/^(blob|data):/.test(u)) throw new Error('no bytes kept'); try { return readFileSync(fileOf(u)); } catch (e) { return readFileSync(path.join(SITE, GAME, decodeURIComponent(u.split(/[?#]/)[0]))); } }, log, fault, late: LATEPICS, letGo: LETGO}), UImage = PICS.Image;
+const PICS = makePictures({NC, bytesOf, again: u => { if (/^(blob|data):/.test(u)) throw new Error('no bytes kept'); try { return readFileSync(fileOf(u)); } catch (e) { return readFileSync(path.join(AT, GAME, decodeURIComponent(u.split(/[?#]/)[0]))); } }, log, fault, late: LATEPICS, letGo: LETGO}), UImage = PICS.Image;
 const backOf = PICS.back;
 // A GAME MADE BEFORE 28 DEC 2026 NAMES THE BUTTONS BY THEIR OLD LETTERS (ultra_oldwords.mjs): on its own canvases the words are changed as they are written. What this program draws over a game asks face() itself and is left alone.
 // ULTRA_OLDWORDS=0 switches the whole exchange off, the controls picture of an old game with it: every letter is drawn as the game wrote it.
-const OLD = await (async () => { if (!ISGAME || process.env.ULTRA_OLDWORDS === '0') return null; const M = await import('./ultra_oldwords.mjs'), dir = path.join(SITE, GAME); if (M.saysItself(f => readFileSync(path.join(dir, f), 'utf8'))) return null; let o = {}; try { o = JSON.parse(readFileSync(new URL('./oldwords.json', import.meta.url), 'utf8'))[GAME] || {}; } catch {}
+const OLD = await (async () => { if (!ISGAME || process.env.ULTRA_OLDWORDS === '0') return null; const M = await import('./ultra_oldwords.mjs'), dir = path.join(AT, GAME); if (M.saysItself(f => readFileSync(path.join(dir, f), 'utf8'))) return null; let o = {}; try { o = JSON.parse(readFileSync(new URL('./oldwords.json', import.meta.url), 'utf8'))[GAME] || {}; } catch {}
   const its = ['/' + GAME + '/']; try { its.push(realpathSync(dir).replace(/\\/g, '/') + '/'); } catch {}
   const drawnBy = () => { for (const l of String(new Error().stack).split('\n').slice(3)) if (its.some(d => l.includes(d)) && !/\/ultra-run\/(?:ultra[-_][\w-]+)\.mjs/.test(l)) return l; return ''; }; o = {...o, by: drawnBy};
   if (process.env.ULTRA_WORDS_LOG) { const had = new Set(), count = {texts: 0, shapes: 0}; setInterval(() => { log('words-count', count.texts + ' texts ' + count.shapes + ' shapes in 5 s'); count.texts = count.shapes = 0; }, 5000).unref?.(); o = {...o, count, seen: (t, n) => { const k = t + '\u0001' + n; if (had.has(k) || !/(^|[^\p{L}\p{N}])[ABXY]($|[^\p{L}\p{N}'’])/u.test(t)) return; had.add(k); log('words', JSON.stringify([t, n, (/\/([\w./-]+\.m?js)/.exec(drawnBy().split('/' + GAME).pop()) || [])[1] || ''])); }}; }   /* (for a check: every text that holds such a letter, before and after) */
@@ -455,7 +457,7 @@ const isLocalGet = (input, url, init) => (typeof input === 'string' || input ins
   && (!init || ((!init.method || /^get$/i.test(init.method)) && init.body == null));
 // A MODULE'S OWN ADDRESS (25 Dec 2026, Gulf had no sound on a console): fetch(new URL('assets/x.ogg', import.meta.url)) is a web address on the site and a file: address here, which no fetch opens. One that lies inside this game's own folder,
 // links and ".." followed, is that file of the game and is read as any other; every other file: address stays refused
-const GAMEDIRS = (() => { const g = path.join(SITE, GAME), l = [g]; try { const r = realpathSync(g); if (r !== g) l.push(r); } catch {} return l; })(), within = (d, f) => f.startsWith(d + path.sep);
+const GAMEDIRS = (() => { const g = path.join(AT, GAME), l = [g]; try { const r = realpathSync(g); if (r !== g) l.push(r); } catch {} return l; })(), within = (d, f) => f.startsWith(d + path.sep);
 const ownFile = u => { let f, real; try { f = path.resolve(fileURLToPath(new URL(u))); } catch { return null; } try { real = realpathSync(f); } catch { real = f; } const d = GAMEDIRS.find(d => within(d, f)); return d && GAMEDIRS.some(d => within(d, real)) ? '/' + GAME + '/' + path.relative(d, f).split(path.sep).map(encodeURIComponent).join('/') : null; };
 const ufetch = async (input, init) => {
   let u = typeof input === 'string' ? input : input && input.url ? input.url : String(input);
@@ -501,7 +503,7 @@ for (const [k, v] of Object.entries({
   history: {replaceState() {}, pushState() {}, back() {}, state: null, length: 1}, requestIdleCallback: f => G.setTimeout(() => f({timeRemaining: () => 5, didTimeout: false}), 1), cancelIdleCallback: t => G.clearTimeout(t),
 })) def(k, v);
 // (20 Dec 2026, ultra_worker.mjs: a game's own code on another core. Off unless the game asks for it)
-if (ISGAME && !PIN /* (a pinned remote control app has no Worker: a thread reads its files by itself, not from the reviewed bytes) */ && (cfg.workers === true || process.env.ULTRA_WORKERS === '1') && process.env.ULTRA_WORKERS !== '0') { const {makeWorker} = await import('./ultra_worker.mjs'), {roomsShut} = await import('./ultra_kidnet.mjs'); def('Worker', makeWorker({plain: process.env.ULTRA_PLAIN_GAME === '1', shut: () => roomsShut(host), fileOf, textOf: async u => String(await bytesOf0(u)), root: path.join(SITE, GAME), base: String(BASE), log, fault}).Worker); def('crossOriginIsolated', true); }   // i18n-ok
+if (ISGAME && !PIN /* (a pinned remote control app has no Worker: a thread reads its files by itself, not from the reviewed bytes) */ && (cfg.workers === true || process.env.ULTRA_WORKERS === '1') && process.env.ULTRA_WORKERS !== '0') { const {makeWorker} = await import('./ultra_worker.mjs'), {roomsShut} = await import('./ultra_kidnet.mjs'); def('Worker', makeWorker({plain: process.env.ULTRA_PLAIN_GAME === '1', shut: () => roomsShut(host), fileOf, textOf: async u => String(await bytesOf0(u)), root: path.join(AT, GAME), base: String(BASE), log, fault}).Worker); def('crossOriginIsolated', true); }   // i18n-ok
 for (const k of 'Input Button Select TextArea Div Span Image Script Style Anchor Body Form Label Template Dialog'.split(' ')) { const n = 'HTML' + k + 'Element'; if (!(n in G) && dom[n]) def(n, dom[n]); }   // (element classes a game tests with instanceof)   // i18n-ok
 for (const e of document.querySelectorAll('[id]')) { const id = e.id; if (id && !(id in G)) Object.defineProperty(G, id, {configurable: true, enumerable: false, get: () => document.getElementById(id) || undefined, set: v => def(id, v)}); }
 
@@ -805,16 +807,18 @@ const selHeld = () => holdStart.sel || !!(host.pad && host.pad.held && host.pad.
 const ring = f => { try { if (host.system && host.system.holdRing) host.system.holdRing(f); } catch (e) { fault(e); } };
 const goHome = () => { homeKeyAt = performance.now(); if (stillLoading()) { asked = true; return quit(0); } if (host.onHome && host.onHome()) return; asked = true; return quit(0); };
 const passKey = (down, key) => { holdStart.pass = true; try { sendKey(down, key); } finally { holdStart.pass = false; } };
+// (29 Dec 2026, ultra_press.mjs: a tap while the game stood still for seconds counted as held. The pad's own events say when START went down and up; no pad, a keyboard: when it is read)
+const startWhen = () => { const n = performance.now(), w = host.pad && host.pad.when && host.pad.when(0x13b); return w && n - w.down < 60e3 ? w : {down: n, up: 0}; };
 // true when the START key was taken here
 const startGate = (down, repeat) => { const H = holdStart;
-  if (down) { if (repeat) return H.pending || H.fired; if (!H.on() || selHeld()) return false; H.pending = true; H.fired = false; H.at = performance.now(); return true; }
+  if (down) { if (repeat) return H.pending || H.fired; if (!H.on() || selHeld()) return false; H.pending = true; H.fired = false; H.at = startWhen().down; return true; }
   if (H.fired) { H.fired = false; return true; }
   if (!H.pending) return false;
-  H.pending = false; ring(null); H.tapAt = performance.now(); for (const f of H.onTap) try { f(); } catch (e) { fault(e); } passKey(true, 'Escape'); setTimeout(() => passKey(false, 'Escape'), 60);   // i18n-ok
+  H.pending = false; ring(null); const w = startWhen(); if (w.up && w.up - w.down >= HOLD_MS) { log('hold START: home, held while the game stood'); goHome(); return true; } H.tapAt = performance.now(); for (const f of H.onTap) try { f(); } catch (e) { fault(e); } passKey(true, 'Escape'); setTimeout(() => passKey(false, 'Escape'), 60);   // i18n-ok
   return true; };
 setInterval(() => { const H = holdStart; if (!H.pending) return; const t = performance.now() - H.at;
   if (selHeld()) { H.pending = false; H.fired = true; ring(null); return; }   /* (SELECT + START: the combo's own way home) */
-  if (t >= HOLD_MS) { H.pending = false; H.fired = true; ring(null); log('hold START: home'); goHome(); return; }
+  if (t >= HOLD_MS) { pollKeys(); if (!H.pending) return;   /* (what waits to be read comes first: the button may have been let go long ago) */ H.pending = false; H.fired = true; ring(null); log('hold START: home'); goHome(); return; }
   if (t > 200) ring((t - 200) / (HOLD_MS - 200)); }, 30).unref();   /* (the ring shows after a fifth of a second: a tap never flashes it) */
 // (the menu says when a button was last pressed, at most once a second: background work holds still while somebody uses it, the OS's hold.sh)
 let pressAt = 0; const notePress = !cfg.home || ARG.offscreen && !process.env.R36_BG_RUN ? () => {} : () => { const n = performance.now(); if (pressAt && n - pressAt < 1000) return; pressAt = n; try { writeFileSync((process.env.R36_BG_RUN || '/run') + '/r36-last-press', readFileSync('/proc/uptime', 'utf8').split('.')[0] + '\n'); } catch {} };
@@ -828,7 +832,8 @@ const sendKey = (down, key, repeat = false) => { if (PRESSLOG && down) log('pres
   fire(e); };
 // (host.sdlDrop: while the player's own button layout is in use the runtime makes the pad's keys itself from the pad, so the
 // pad service's copies of those keys are dropped here; host.pad.pump reads the pad every tick for that)
-const pollKeys = () => { if (host.pad && host.pad.pump) host.pad.pump(); const ev = native.poll(); if (host.parked) return; for (let i = 0; i < ev.length;) { if (ev[i] === 'q') { i++; quit(0); } else { const name = ev[i + 2], k = KEYS[name] || (name.length === 1 ? name.toLowerCase() : name); i += 4; if (host.sdlDrop && k !== 'Home' && host.sdlDrop(k)) continue; sendKey(!!ev[i - 3], k, !!ev[i - 1]); } } };   // i18n-ok
+let polling = false; const pollKeys = () => { if (polling) return; polling = true; try { if (host.pad && host.pad.pump) host.pad.pump(); const ev = native.poll(); if (host.parked) return; for (let i = 0; i < ev.length;) { if (ev[i] === 'q') { i++; quit(0); } else { const name = ev[i + 2], k = KEYS[name] || (name.length === 1 ? name.toLowerCase() : name); i += 4; if (host.sdlDrop && k !== 'Home' && host.sdlDrop(k)) continue; sendKey(!!ev[i - 3], k, !!ev[i - 1]); } } } finally { polling = false; } };   /* (never inside itself: a press that asks for what waits may come from the pads' own reader) */
+def('ultraReadKeys', () => pollKeys());   // (for the menu's own long press: everything that waits is read before it says held)   // i18n-ok
 // STANDING STILL UNDER THE HOME CARD, SETTINGS AND A DARK SCREEN (26 Dec 2026: Blackline drove on at 29 pictures a second under the card, its lap clock counting). Until 0.3.14 only a game with a copy of its picture was held, and only its
 // pictures. Now every game is: one that draws straight to the screen draws one more picture, into a copy, and then stands (ultra_webgl2.mjs __keep); its clock and timers stop with it (ultra_gameclock.mjs), so nothing jumps afterwards.
 // A game that must go on says so: window.ultraGoesOn (true, or a function that answers). One with an open line to others keeps its clock and timers, for its room would drop it: there it is as before 0.3.14. The menu and Settings are no games: also as before.
@@ -843,11 +848,13 @@ const G0 = performance.now(); let nextAt = 0, paused = () => stopped, busyAt = 0
 // screen and no copy of it is kept, so a changed layer (the keyboard, a question, a notice) can only be shown with a new picture of the page. A page that moves makes one by itself; a still one is asked: window.ultraFrame
 // (the menu), else its ultraSystemRedraw, else it is told its size again, as a browser would after a change. Asked again after a quarter of a second if no picture came
 let askedAt = -1e9; const askPage = t => { if (t - askedAt < 250) return; askedAt = t; const f = G.ultraFrame || G.ultraSystemRedraw; try { if (typeof f === 'function') f(); else G.dispatchEvent(new Event('resize')); } catch (e) { fault(e); } };
+// (one wait at a time; host.tickNow, below: the next tick at once, for a button pressed in the dark, where the loop comes round once a second: ultra_dark_rest.mjs)
+let tickT = 0; const nextTick = ms => { clearTimeout(tickT); tickT = setTimeout(tick, ms); };
 function tick() {
   if (quitting) return;
   if (WD) WD.beat();
   const t = performance.now(), r0 = RNOW();
-  if (!STEP && t < nextAt - .25) { setTimeout(tick, Math.max(0, Math.ceil(nextAt - t - .9))); return; }   /* (a timer may fire a little early: one tick a refresh) */
+  if (!STEP && t < nextAt - .25) { nextTick(Math.max(0, Math.ceil(nextAt - t - .9))); return; }   /* (a timer may fire a little early: one tick a refresh) */
   if (devFrame) { const a = performance.now(); try { pollKeys(); } catch (e) { fault(e); } devCost.input += performance.now() - a; } else try { pollKeys(); } catch (e) { fault(e); }
   // (the runtime's own Settings sheet pauses the game: its frames wait, and the last picture is shown again with the sheet
   // over it, only when the sheet changed; a game whose canvas is the screen itself has no kept picture and is not paused)
@@ -868,7 +875,7 @@ function tick() {
   const slot = pace.slot(), now = performance.now(); if (go && ft === t) work += now - t;
   if (rafQ.length || go && ft === t) busyAt = now;
   const at = Math.max(now, nextAt + .01) - G0, wait = (Math.floor(at / slot) + 1) * slot - (now - G0) + (now - busyAt > 2000 ? slot : 0);   /* (18 Dec: the grid has its own fixed start G0, not the report's t0 that moved every 5 s; and the next line is never the one this tick was for: a wake just before its line ran twice in one refresh and was counted as a refresh, dev/pacing/tickbench.mjs) */
-  nextAt = now + wait; let rest = wait; if (dueAt && wait >= 5) { closeWindow(); rest = nextAt - performance.now(); } else if (REPORT.open || LOOKS.open) { turnAt = now; if (REPORT.turn(wait) || LOOKS.turn(wait)) rest = nextAt - performance.now(); } setTimeout(tick, Math.max(0, Math.floor(rest)));
+  nextAt = now + wait; let rest = wait; if (dueAt && wait >= 5) { closeWindow(); rest = nextAt - performance.now(); } else if (REPORT.open || LOOKS.open) { turnAt = now; if (REPORT.turn(wait) || LOOKS.turn(wait)) rest = nextAt - performance.now(); } nextTick(Math.max(resting(), 0, Math.floor(rest)));   /* (dark and at rest: once a second, a picture then only if something on it changed, so that the first thing seen on waking is right) */
 }
 // the report every 5 seconds, in the shim's own fields, to the console's game server log (and kept for --report)
 // (inPlay: how much of the time since play began the game said it was being played; its signal drops on a title, pause or menu)
@@ -1005,7 +1012,7 @@ process.on('SIGINT', () => quit(0)); process.on('SIGTERM', () => { asked = true;
 
 // ---- start: the game's own module files, untouched ----
 // (a module the page made itself, import(URL.createObjectURL(blob)): the loader runs beside this thread and asks it for the text)
-const hookData = {site: pathToFileURL(SITE).href + '/', real: (() => { try { return pathToFileURL(realpathSync(path.join(SITE, GAME))).href + '/'; } catch { return ''; } })(), inline: inlineModules, imports: Object.fromEntries(Object.entries(importMap).map(([k, v]) => [k, new URL(v, PAGEURL).href]))};
+const hookData = {site: pathToFileURL(SITE).href + '/', own: LIVE_MENU ? pathToFileURL(LIVE_MENU).href + '/' : '', real: (() => { try { return pathToFileURL(realpathSync(path.join(AT, GAME))).href + '/'; } catch { return ''; } })(), inline: inlineModules, imports: Object.fromEntries(Object.entries(importMap).map(([k, v]) => [k, new URL(v, PAGEURL).href]))};
 if (registerHooks && !process.env.ULTRA_ASYNC_HOOKS) {
   // in this thread, no round trips (ultra_loader.mjs syncHooks); a blob's text is read as its address is made, so a blob module can be loaded
   const blobText = new Map(), mk = URL.createObjectURL;
@@ -1034,10 +1041,10 @@ if (cfg.pointer) (await import('./ultra_pointer.mjs')).makePointer(host);
 // pad service sends no Home key. Found by what it has (a south button and START), never by name; absent on a desktop.
 // It also tells listeners (host.pad.on) every button and stick event, for the player's own button layout, and keeps the
 // sticks' raw travel (axes, -1 to 1) for the pad test screen. --padev="SECS:CODE:VALUE,..." feeds made-up events (tests).
-host.pad = (() => { const downAt = new Map(), held = new Set(), subs = [], axes = [0, 0, 0, 0, 0, 0]; let both = 0, span = 1800;   /* (span: the sticks' range; the Ultra's pad reports -1800 to 1800, another pad's larger range is learned from the travel seen) */
+host.pad = (() => { const downAt = new Map(), wentDown = new Map(), wentUp = new Map(), held = new Set(), subs = [], axes = [0, 0, 0, 0, 0, 0]; let both = 0, span = 1800;   /* (span: the sticks' range; the Ultra's pad reports -1800 to 1800, another pad's larger range is learned from the travel seen) */
   const norm = v => Math.max(-1, Math.min(1, v / span));
   const tell = (type, code, v) => { if (type === 3 && code < 6) { if (Math.abs(v) > span) span = Math.abs(v); axes[code] = norm(v); } for (const f of subs) try { f(type, code, v); } catch (e) { fault(e); } };
-  const extra = {on: f => subs.push(f), at: c => downAt.get(c) || 0, held: c => held.has(c), axes, norm, feed: (type, code, v) => { if (type === 1) { if (v) { downAt.set(code, performance.now()); held.add(code); } else held.delete(code); } tell(type, code, v); }};
+  const extra = {on: f => subs.push(f), at: c => downAt.get(c) || 0, held: c => held.has(c), /* when it really went down and up (ultra_press.mjs) */ when: c => wentDown.has(c) ? {down: wentDown.get(c), up: wentUp.get(c) || 0} : null, axes, norm, feed: (type, code, v) => { if (type === 1) { if (v) { downAt.set(code, performance.now()); held.add(code); } else held.delete(code); } tell(type, code, v); }};
   // THE LINK PAD (OS 0.3.8 devkit): input from a paired computer comes through a uinput twin of this pad (devkit-pad.py, named
   // LINKPAD). It is never taken for the pad itself or for a second player: its events are read here, beside the pad's, the same way.
   const LINKPAD = 'r36-link-joypad', nameOf = d => { try { return readFileSync('/sys/class/input/' + d + '/device/name', 'utf8').trim(); } catch { return ''; } };
@@ -1054,26 +1061,28 @@ host.pad = (() => { const downAt = new Map(), held = new Set(), subs = [], axes 
     return {name: nameOf(d), vendor: g('id/vendor'), keys, ...(g('id/bustype') === '0019' ? {kind: 'r36'} : {})}; };   /* (0019: soldered to the board, so it is the console's own) */
   // window.ultraPad: the pad in the hand, for the words on the screen (kit/controls/hand.mjs face): its kind, what is on each of the four, and a number that grows when another one is picked up
   const shows = {v: 1, kind: '', faces: {}, n: 0}, take = o => { const p = padProfile({...OURS, ...o}); if (p.kind !== shows.kind) { shows.kind = p.kind; shows.faces = p.faces; if (shows.n++ && typeof G.ultraSystemRedraw === 'function') try { G.ultraSystemRedraw(); } catch (e) { fault(e); } } return padReader(p); }, linkRead = padReader(padProfile({kind: 'r36'}));
-  let read = take({kind: process.env.ULTRA_PAD_KIND || 'r36'}); def('ultraPad', Object.freeze({v: 1, get kind() { return shows.kind; }, get faces() { return shows.faces; }, get n() { return shows.n; }}));   /* (to read only: the console's own question, host.systemFaces, goes by shows itself) */
+  // (a board without buttons, a Raspberry Pi: the menu keeps which pad it had last, state/_pad.json, so the first picture after a start names the pad that is about to be picked up)
+  const bare = !!boardOf(DEVICE), PADF = path.join(process.env.ULTRA_STATE_ROOT || path.join(HERE, 'state'), '_pad.json'), padWas = () => { try { return JSON.parse(readFileSync(PADF, 'utf8')).kind; } catch { return ''; } }, padIs = k => { if (!bare || !cfg.home || k === padWas()) return; try { mkdirSync(path.dirname(PADF), {recursive: true}); writeFileSync(PADF, JSON.stringify({kind: k})); } catch (e) { log('the pad was not noted:', e.message); } };
+  let read = take({kind: process.env.ULTRA_PAD_KIND || kindFirst(!bare, bare ? padWas() : '')}); def('ultraPad', Object.freeze({v: 1, get kind() { return shows.kind; }, get faces() { return shows.faces; }, get n() { return shows.n; }}));   /* (to read only: the console's own question, host.systemFaces, goes by shows itself) */
   const buf = Buffer.alloc(24 * 32), realSubs = []; let fd = -1, dev = null;
   const open = () => { if (ARG.offscreen || fd >= 0) return fd >= 0; dev = find(); if (!dev) return false;
     try { fd = openSync(dev, fsK.O_RDONLY | fsK.O_NONBLOCK); } catch { fd = -1; return false; }
-    { const id = idOf(path.basename(dev)); read = take({kind: process.env.ULTRA_PAD_KIND || '', ...id}); }
+    { const id = idOf(path.basename(dev)); read = take({kind: process.env.ULTRA_PAD_KIND || '', ...id}); padIs(shows.kind); }
     if (!api.real) { api.real = true; log('pad found ' + dev, shows.kind); for (const f of realSubs) try { f(); } catch (e) { fault(e); } } return true; };
   let lfd = -1; const openLink = () => { if (ARG.offscreen || lfd >= 0) return; const d = findLink(); if (!d) return; try { lfd = openSync(d, fsK.O_RDONLY | fsK.O_NONBLOCK); log('link pad ' + d); } catch { lfd = -1; } };
   const pump = () => { pumpOne(() => fd, () => { fd = -1; held.clear(); }); if (lfd >= 0) pumpOne(() => lfd, () => { lfd = -1; held.clear(); }, 'link'); };
   const pumpOne = (get, drop, from = 'console') => { const x = get(); if (x < 0) return; for (;;) { let n = 0; try { n = readSync(x, buf, 0, buf.length, null); } catch (e) { if (e && e.code !== 'EAGAIN') { try { closeSync(x); } catch {} drop(); } return; } if (n < 24) return;
     for (let i = 0; i + 24 <= n; i += 24) { const type = buf.readUInt16LE(i + 16); if (type !== 1 && type !== 3) continue;
       if (host.parked) continue;   /* (parked behind a game: the game's presses are not the menu's) */
-      (from === 'link' ? linkRead : read)(type, buf.readUInt16LE(i + 18), buf.readInt32LE(i + 20), (type, code, v) => heard(type, code, v, from)); } } };
-  const heard = (type, code, v, from) => {
-      if (type === 1) { if (v === 2) return; if (v) { globalThis.ultraPressedOn = from; downAt.set(code, performance.now()); held.add(code); } else held.delete(code); both = held.has(0x13a) && held.has(0x13b) ? both || performance.now() : 0; }
+      const at = happened(buf, i); (from === 'link' ? linkRead : read)(type, buf.readUInt16LE(i + 18), buf.readInt32LE(i + 20), (type, code, v) => heard(type, code, v, from, at)); } } };
+  const heard = (type, code, v, from, at = performance.now()) => {
+      if (type === 1) { if (v === 2) return; if (v) { wentDown.set(code, at); wentUp.delete(code); } else wentUp.set(code, at); if (v) { globalThis.ultraPressedOn = from; downAt.set(code, performance.now()); held.add(code); } else held.delete(code); both = held.has(0x13a) && held.has(0x13b) ? both || at : 0; }
       tell(type, code, v); };
-  const api = {live: () => api.real || marked, recent, mark, pump, reset: () => { held.clear(); downAt.clear(); both = 0; }, real: false, node: () => dev, onReal: f => realSubs.push(f), raw: (type, code, v) => read(type, code, v, (t, c, x) => heard(t, c, x, 'console')), kind: () => shows.kind, faces: () => shows.faces, ...extra};
+  const api = {live: () => api.real || marked, recent, mark, pump, reset: () => { held.clear(); downAt.clear(); wentDown.clear(); wentUp.clear(); both = 0; }, real: false, node: () => dev, onReal: f => realSubs.push(f), raw: (type, code, v) => read(type, code, v, (t, c, x) => heard(t, c, x, 'console')), kind: () => shows.kind, faces: () => shows.faces, ...extra};
   if (ARG.offscreen) return api;
   open(); openLink(); LOOKS.every('pad', () => { if (fd < 0) open(); openLink(); }, 1000);
   setInterval(pump, 20).unref();
-  setInterval(() => { if (both && performance.now() - both > 1600) { both = Infinity; if (performance.now() - homeKeyAt < 1500) return; if (stillLoading()) { asked = true; return quit(0); } if (host.onHome && host.onHome()) return; asked = true; quit(0); } }, 250).unref();   /* (a pad service that sends Home, as the R36 Ultra's does after 1 s, has ended the game before this) */
+  setInterval(() => { if (both && performance.now() - both > 1600) { pump(); if (!both) return; both = Infinity; if (performance.now() - homeKeyAt < 1500) return; if (stillLoading()) { asked = true; return quit(0); } if (host.onHome && host.onHome()) return; asked = true; quit(0); } }, 250).unref();   /* (a pad service that sends Home, as the R36 Ultra's does after 1 s, has ended the game before this) */
   return api; })();
 // ---- PARKED: the home menu waits behind a game instead of ending, so leaving the game shows it at once (ultra_run_launcher.py
 // with tools/bootspeed/launcher_keep_home_patch.py). SIGUSR2: let the sound card go, take no pad presses, say so in
@@ -1097,7 +1106,7 @@ let kept = null; host.keepScreen = (file, game) => { const words = () => STAGE ?
   if (cfg.home) { if (!kept) { kept = {}; stageOff = true; leave.keepNext(gl, native, scrW, scrH, game, file, words, p => { end(); if (kept) kept.p = p; }); if (typeof G.ultraFrame === 'function') G.ultraFrame(); } const p = kept.p; if (p) kept = null; return p || false; }   /* (the menu draws straight on the screen: from its next picture. No file: it is not wanted any more) */
   if (!stopped) return false; stageOff = true; try { return leave.keepLast(gl, native, scrW, scrH, game, file, words); } finally { end(); } };   /* (the picture without the line that stands on it, while the person goes on seeing the line; the watch gets its look at each picture back) */
 host.createCanvas = NC.createCanvas; host.stageOf = stageOf; host.HELD = HELD; host.HAND = HAND; host.gameLayers = () => layerList.filter(l => l.vis && l.top < 100 && l.el.__back).map(l => ({c: l.el.__back(), x: l.x, y: l.y, w: l.w * l.scale, h: l.h * l.scale}));
-host.streamOpen = () => pads.open; host.sound = sound; host.HERE = HERE; host.SITE = SITE; host.STATE = ARG.state ? STATE : null;   /* (16 Dec: a given --state holds every file the run writes, pad calibration too) */ host.shown = () => shownFrames; host.starting = () => stillLoading() || (!!cfg.home && !G.ultraMenuUp);   /* (still starting: helpers that fork wait. The menu sets ultraMenuUp at its first real picture, 0.3.6) */ host.wantsFrames = () => rafQ.length > 0; host.onFinish = [];
+host.streamOpen = () => pads.open; host.sound = sound; host.HERE = HERE; host.SITE = SITE; if (LIVE_MENU) { def('ultraSite', SITE); log('a newer menu:', path.basename(LIVE_MENU)); }   /* (the menu finds the games by this, not beside itself) */ host.STATE = ARG.state ? STATE : null;   /* (16 Dec: a given --state holds every file the run writes, pad calibration too) */ host.shown = () => shownFrames; host.starting = () => stillLoading() || (!!cfg.home && !G.ultraMenuUp);   /* (still starting: helpers that fork wait. The menu sets ultraMenuUp at its first real picture, 0.3.6) */ host.wantsFrames = () => rafQ.length > 0; host.onFinish = [];
 // a devkit run (OS 0.3.8: the console's link started this program for a paired computer in developer mode): ultra_devkit.mjs
 if (ARG.devrun && ARG.replay && !FULLPAD) { const {buttonTarget} = await import('./ultra_settings.mjs'); host.keyPad = {own: SHOULDER, line: padLine, stickKeys: cfg.pad === false, target: b => buttonTarget(host.settings ? host.settings.get('controls') : null, b)}; }
 if (ARG.devrun && !ARG.offscreen) devFrame = (await import('./ultra_devkit.mjs')).mountDevkit(host, {glNow: () => gl}).frame;
@@ -1123,7 +1132,7 @@ if (!ARG.nosettings) { const m = await import('./ultra_settings.mjs'); const s =
     try { const y = (await import('./ultra_system.mjs')).mountSystem(host); host.system = y; asksHold = () => s.paused() || y.paused() || held(); }
     catch (e) { log('system layer not mounted (the game runs without it):', String(e && e.message || e)); } } }
 host.later = LATER;   /* (the file threads, for what is written in the middle of play: ultra_later.mjs) */
-host.paused = () => paused(); host.faults = () => faultList;
+host.paused = () => paused(); host.tickNow = () => { if (!STEP) { nextAt = 0; nextTick(0); } }; host.faults = () => faultList;
 if (warmRumble && !cfg.home) warmRumble();   /* (the motor's thread starts while the game loads, if the player has Rumble on: ultra_rumble.mjs) */
 // the screen watch and recorder (ultra_watch.mjs): every run sees what the screen shows; --record=DIR@FPS@PX, --watch=fatal
 // 12 Dec: off unless a job asks (it reads back every frame: DUSTLINE 24 -> 17.6 fps on the Ultra, strike halved in the sim)
@@ -1137,7 +1146,8 @@ else if (!ARG.nowatch && (!ARG.offscreen || process.env.ULTRA_LINK_SCREEN || pro
 host.watchFor = () => { if (watch || ARG.nowatch || !mountW) return watch; watch = mountW(host, {native, scrW, scrH, asked: true}); if (gl && layersOn === gl && gl.__setProbe) gl.__setProbe(watch.probe); return watch; };   /* (a person's own AI is connected: ultra_ai.mjs) */
 if (ARG.padev) log('pad-script-start');   /* (tools that time pictures against --padev count from this line: the presses are set here, before the game loads) */
 if (ARG.padraw) for (const part of String(ARG.padraw).split(',')) { const [s, c, v] = part.split(':').map(Number); setTimeout(() => host.pad.raw(c >= 0x100 ? 1 : 3, c, v), s * 1000).unref(); }   /* (what a pad's driver sends, before it is read: ULTRA_PAD_KIND says which pad. --padev feeds jobs, as this program knows them) */
-if (ARG.padev) for (const part of String(ARG.padev).split(',')) { const [s, c, v] = part.split(':').map(Number); setTimeout(() => host.pad.feed(c >= 0x100 ? 1 : 3, c, v), s * 1000).unref(); }
+if (ARG.padev) for (const part of String(ARG.padev).split(',')) { const [s, c, v] = part.split(':').map(Number); setTimeout(() => { if (c === 116) { sendKey(!!v, 'Power'); if (host.powerKey) host.powerKey(!!v); return; }   /* (the power button, as a console sends it: once as a plain key and once to its own reader, ultra_system.mjs) */   // i18n-ok
+  host.pad.feed(c >= 0x100 ? 1 : 3, c, v); }, s * 1000).unref(); }
 // the sticks in menus (ultra_stickmenu.mjs): the console's own screens, and a game's menus, never play
 host.shoulderKeys = SHOULDER; host.asks = () => !!systemKey; { const m = await import('./ultra_stickmenu.mjs'); m.mountStickMenu(host); }
   // (not in a run whose keys are a script: they are meant for the game, whenever they come. --loadkeys: keys from now on, while it loads, to test this)
@@ -1204,7 +1214,7 @@ if (PIN) { host.PIN = PIN; host.systemLayer = systemLayer; host.systemKeys = sys
 // window.ULTRA_ACCOUNT (ultra_account.mjs): who is playing on this console, for the shell's online flow (PLATFORM.md)
 if (cfg.connect) { const m = await import('./ultra_account.mjs'); def('ultraConnect', m.connectApi()); }   // (the Connect screen: find, pair, choose who plays)
 // (only to a game that carries the shell's online flow or says it reads the account: DUSTLINE plays together and never asked who, 24 Dec 2026)
-if (cfg.multiplayer && (cfg.account || ['shell/online.mjs', 'kit/shell/online.mjs', 'ward-platform.mjs'].some(f => existsSync(path.join(SITE, GAME, f))))) { try { const m = await import('./ultra_account.mjs'); const a = globalThis.ultraWho.kid ? (await import('./ultra_kidnet.mjs')).cableAccount() : DOOR ? await DOOR.account() : m.forGame(); if (a) def('ULTRA_ACCOUNT', a); }   // (Kids on: play over the cable from the game's own menu, and nothing else)
+if (cfg.multiplayer && (cfg.account || ['shell/online.mjs', 'kit/shell/online.mjs', 'ward-platform.mjs'].some(f => existsSync(path.join(AT, GAME, f))))) { try { const m = await import('./ultra_account.mjs'); const a = globalThis.ultraWho.kid ? (await import('./ultra_kidnet.mjs')).cableAccount() : DOOR ? await DOOR.account() : m.forGame(); if (a) def('ULTRA_ACCOUNT', a); }   // (Kids on: play over the cable from the game's own menu, and nothing else)
   catch (e) { log('account:', e.message); } }
 // window.ultraProgress (ultra_account.mjs progressApi): achievements, scores and ghosts to the site, for every game
 if (!cfg.home && !cfg.settingsApp && !cfg.storeApp) { try { const m = await import('./ultra_account.mjs'); def('ultraProgress', DOOR ? DOOR.progress : m.progressApi()); } catch (e) { log('progress:', e.message); } }
@@ -1218,20 +1228,20 @@ if (HAND) try { let endAt = 0, soon = 0; if (STAGE && STAGE.stands) { card = (aw
   const p = JSON.parse(readFileSync(path.join(AIDIR, 'place.json'), 'utf8')); { const same = p.id === GAME; if (same && p.value != null) { def('ultraHere', p.value); log('starts where the last version was left', JSON.stringify(p.value).slice(0, 200)); }
     const {HANDS} = await import('./ultra_stage.mjs'); def('ultraArrive', {hands: HELD && HELD.from === 'game' && HELD.hands < HANDS.off ? 'on' : 'off', first: !same || !HELD || HELD.from === 'menu', before: same && p.seen || null, look: HAND.look || null}); } } catch (e) { if (e.code !== 'ENOENT') log('the last version:', e.message); }   // i18n-ok
 if (!card && !cfg.home && !cfg.settingsApp && !cfg.storeApp && (!ARG.offscreen || process.env.ULTRA_START_FILE)) try {
-  const {startWords, startPixels} = await import('./ultra_start.mjs'), m = await import('./ultra_progress.mjs'), {readPlayer} = await import('./kit/shell/player.mjs'), who = readPlayer({G}), left = startWords(GAME), words = left || m.cardWords({id: GAME, cfg, dir: path.join(SITE, GAME), kid: who.kid !== false, text: who.text || 1});
+  const {startWords, startPixels} = await import('./ultra_start.mjs'), m = await import('./ultra_progress.mjs'), {readPlayer} = await import('./kit/shell/player.mjs'), who = readPlayer({G}), left = startWords(GAME), words = left || m.cardWords({id: GAME, cfg, dir: path.join(AT, GAME), kid: who.kid !== false, text: who.text || 1});
   if (!LOADER || !startPixels(GAME, scrW, scrH)) card = await m.mountProgress({native, NC, W: scrW, H: scrH, words, stateDir: STATE, still: who.motion === false, log, getGl: () => gl});   /* (a page that starts the shared loader: the menu's card stands already, and is that loader's a moment later) */
   def('ultraCardOn', {words, get shown() { return card ? card.take() : 0; }, get t0() { return card ? card.t0 : performance.now(); }}); } catch (e) { log('loading card:', e.message); }
 // THE FRAME WATCHDOG (ultra_watchdog.mjs, 17 Dec 2026: Settings > Wi-Fi > Look again, hot and frozen): no frame tick for 5 s ends
 // the helpers the menu started (Wi-Fi scans) and starts the loop again; 12 s and the program exits non-zero, so the launcher starts the
 // menu again. The menu only (ULTRA_WATCHDOG=0 off).
-if (GAME === '_home' || cfg.home) { if (process.env.ULTRA_WATCHDOG !== '0') WD = (await import('./ultra_watchdog.mjs')).startWatchdog({name: GAME, stallMs: +process.env.ULTRA_WATCHDOG_MS || 5000, exitMs: +process.env.ULTRA_WATCHDOG_EXIT_MS || 12000, log, restart: () => setTimeout(tick, 0)}); }
+if (GAME === '_home' || cfg.home) { if (process.env.ULTRA_WATCHDOG !== '0') WD = (await import('./ultra_watchdog.mjs')).startWatchdog({name: GAME, stallMs: +process.env.ULTRA_WATCHDOG_MS || 5000, exitMs: +process.env.ULTRA_WATCHDOG_EXIT_MS || 12000, log, restart: () => nextTick(0)}); }
 // A GAME THAT HANGS IS ENDED AND THE MENU COMES BACK (ultra_hung.mjs, 26 Dec 2026): 10 s without a turn in play, 60 s while loading and until it has been played (playAt, the line "playing"). ULTRA_WATCHDOG=0 off, 1 in a run without a screen too (tests)
 else if (process.env.ULTRA_WATCHDOG !== '0' && (process.env.ULTRA_WATCHDOG === '1' || !ARG.offscreen && !STEP)) WD = (await import('./ultra_hung.mjs')).watchGame({id: GAME, version: String(cfg.version || ''), dir: STATE, logs: [process.env.ULTRA_LOG, path.join(HERE, 'log.txt'), '/root/ultra-run.log'].filter(Boolean),
   playMs: +process.env.ULTRA_HUNG_MS || undefined, loadMs: +process.env.ULTRA_HUNG_LOAD_MS || undefined, said: newStatus, state: () => ({loading: stillLoading() || !playAt, card: !!playAt && !playing(), played: playAt ? (performance.now() - playAt) / 1000 : 0, size: (sharpSteps.length ? sharpSteps.at(-1)[1] : 1) * 100, cuts: GOV.level(), fps: pace.fps()})});
 // (26 Dec 2026) A SIGN OF LIFE, once a second from the loop that also hears the buttons: which program, and the kernel's clock. A game that hangs hears none of its buttons, the power button neither, and nobody else knew.
 // r36-keys.py reads it: 5 s without one, and START held, power tapped and power held do there what they do here
 if (!ARG.offscreen) try { const fd = openSync(process.env.ULTRA_ALIVE_FILE || '/run/ultra-alive', 'w'), beat = () => { try { writeSync(fd, (process.pid + ' ' + (Number(process.hrtime.bigint() / 1000000n) / 1000).toFixed(3)).padEnd(31) + '\n', 0); } catch {} }; beat(); LOOKS.every('alive', beat, 1000); } catch {}
-setTimeout(tick, 0);
+nextTick(0);
 // (23 Dec 2026) a measured run may ask for the chip's own facts and trials: ?chip=read,order,pages (ultra_chip.mjs). Never for a player's own start
 const chipGo = ARG.counters !== undefined && Q.get('chip') ? (await import('./ultra_chip.mjs')).startChip(Q.get('chip'), {log}) : null;
 log('loading', GAME, 'from', SITE, QUERY, 'settings', existsSync(path.join(CFGDIR, 'ultra-game.json')) ? CFGDIR : 'none');
@@ -1249,7 +1259,7 @@ const runPage = async () => { if (ISGAME && !STEP) { CLOCK = makeGameClock(); fo
   readyState = 'interactive'; document.dispatchEvent(new UEvent('DOMContentLoaded', {target: document})); fire(new UEvent('DOMContentLoaded'));
   readyState = 'complete'; document.dispatchEvent(new UEvent('readystatechange', {target: document})); fire(new UEvent('load'));
   if (threw && !rafQ.length && !gl && !entries.some(sc => sc.kind === 'module')) throw new Error('no page script asked for a frame after the fault above'); };
-if (process.env.ULTRA_PLAIN_GAME === '1' && ISGAME) { (await import('./ultra_plain.mjs')).shutNode({here: HERE, dir: path.join(SITE, GAME), log}); }   /* (step 2 of the fence, off unless the launcher asks) */
+if (process.env.ULTRA_PLAIN_GAME === '1' && ISGAME) { (await import('./ultra_plain.mjs')).shutNode({here: HERE, dir: path.join(AT, GAME), log}); }   /* (step 2 of the fence, off unless the launcher asks) */
 try { await runPage(); }
 catch (e) { fault(e); log('the game could not start'); quit(1); }   /* (the console's launcher then shows the menu again with this fault's first line) */
 if (ISGAME && !STEP) keepCode({playing, parked: () => !!host.parked, played: () => playAt ? performance.now() - playAt : 0, flush: () => NODEMOD.flushCompileCache(), log});

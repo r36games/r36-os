@@ -18,15 +18,18 @@ log() { echo "$(date -Is) $*"; }
 # in the middle of play (measured on an R36 Ultra). Now it waits on the launcher's one note and starts no program for that; at the menu the note is gone and it goes on. First thing here too: a pass that a game stopped begins again from the top
 exec {NAP}<> <(:); aside() { while [ -e "${R36_BG_RUN:-/run}/r36-game" ]; do read -rt "${R36_SW_ASIDE:-2}" -u "$NAP"; [ $? -gt 128 ] || sleep 2; done; }; [ "${1:-}" = status ] || aside
 # the console is on the charger (a Mains or USB supply online) or its battery is at 50 % or more
-power_ok() { local d t; for d in "$PS"/*; do [ -d "$d" ] || continue; t=$(cat "$d/type" 2>/dev/null)
-    case "$t" in Mains|USB|USB_C|USB_PD) [ "$(cat "$d/online" 2>/dev/null)" = 1 ] && return 0;; esac; done
+power_ok() { local d t own=; for d in "$PS"/*; do [ -d "$d" ] || continue; t=$(cat "$d/type" 2>/dev/null); [ "$(cat "$d/scope" 2>/dev/null)" = Device ] || own=1
+    case "$t" in Mains|USB|USB_C|USB_PD) [ "$(cat "$d/online" 2>/dev/null)" = 1 ] && return 0;; esac; done; [ -n "$own" ] || return 0   # (29 Dec 2026: neither a battery nor a charger of its own, a Raspberry Pi: it runs from the wall. No game was ever made ready there)
   for d in "$PS"/*; do [ "$(cat "$d/type" 2>/dev/null)" = Battery ] && [ "$(cat "$d/scope" 2>/dev/null)" != Device ] && [ "$(cat "$d/capacity" 2>/dev/null || echo 0)" -ge 50 ] && return 0; done; return 1; }
 # (19 Dec) ONE BIG JOB AT A TIME, see bg.sh: a warm run is a whole game (BLACKLINE about 500 MB), so it waits two minutes after the menu,
 # needs NEED MB free, takes bg.sh's turn, and ends at once when a game starts (launcher.mjs kills what /run/r36-bg names) or memory runs low
 RUND=${R36_BG_RUN:-/run}; NEED=${R36_SW_NEED:-550}; LOW=${R36_SW_LOW:-120}; mkdir -p "$RUND/r36-bg"
 free_mb() { local k v _; while read -r k v _; do [ "$k" = MemAvailable: ] && { echo $((v / 1024)); return; }; done < "${R36_BG_MEMINFO:-/proc/meminfo}"; echo 0; }
+# (29 Dec 2026) AN UPDATE IS BEING WRITTEN: never beside it, and ended for it, as for a game. It took processor, memory and card from the write, and its view of the drives (apart.sh) kept the new side open after the writer had closed it: on an R36 Ultra the
+# write's last look at that side was refused. The writer's lock says that it is at work, and is gone with it, however it ends (slot.sh write)
+OTHER=${R36_OTHER_LOCK:-/run/r36-other-side.lock}; writing() { [ -e "$OTHER" ] && ! flock -n "$OTHER" true; }
 # a game is being played (not the menu, not a warm run of ours)
-busy() { [ -e "$RUND/r36-game" ] && return 0; if [ -n "${R36_SW_BUSY:-}" ]; then eval "$R36_SW_BUSY"; return; fi; [ -e /run/ultra-playing ] && return 0
+busy() { [ -e "$RUND/r36-game" ] && return 0; writing && return 0; if [ -n "${R36_SW_BUSY:-}" ]; then eval "$R36_SW_BUSY"; return; fi; [ -e /run/ultra-playing ] && return 0
   local p; for p in $(pgrep -f "ultra-run.mjs [a-z0-9]"); do tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q -- "--warmshaders" || return 0; done; return 1; }
 . "$(dirname "$(readlink -f "$0")")/hold.sh"   # (held)
 APART=$(dirname "$(readlink -f "$0")")/apart.sh
@@ -38,7 +41,8 @@ dates() { stat -c %Y.%s "$@" 2>/dev/null | tr '\n' ' '; }
 # (the driver is large: it is read again only when a date or a size changed)
 SEEN="$(dates "${FILES[@]}")"; if [ "$(head -1 "$STATE.sum" 2>/dev/null)" = "$SEEN" ]; then KEY=$(sed -n 2p "$STATE.sum"); else mkdir -p "$(dirname "$STATE")"
   KEY=c-$(for f in "${FILES[@]}"; do cat "$f" 2>/dev/null | sha256sum; done | sha256sum | cut -c1-24); printf '%s\n%s\n' "$SEEN" "$KEY" > "$STATE.sum"; fi
-games() { local g; for g in "$GAMES"/*/; do g=${g%/}; [ -f "$g/ultra-game.json" ] && [ "$(basename "$g")" != _home ] && echo "$g"; done; }
+# (29 Dec 2026: no folder that begins with _: the menu, the play check and the empty bench are no games. The last two stood first in the list, up to four minutes of a busy console each, and Blackline waited behind them)
+games() { local g; for g in "$GAMES"/*/; do g=${g%/}; case ${g##*/} in _*) continue;; esac; [ -f "$g/ultra-game.json" ] && echo "$g"; done; }
 done_has() { grep -qxF "$1" "$STATE" 2>/dev/null; }
 mkdir -p "$(dirname "$STATE")"
 # a changed driver, WebGL layer or addon starts the list again (the cache keeps what still matches)
@@ -73,6 +77,6 @@ for g in $(games); do id=$(basename "$g"); line="$id $(gkey "$g")"; done_has "$l
   nap=0; while :; do aside; if held; then [ $((nap % 15)) = 0 ] && { if power_ok; then tell held; else tell off; fi; }; nap=$((nap + 1)); sleep 1; continue; fi
     if power_ok; then tell on; else tell off; fi; nap=0; exec 9> "$RUND/r36-bg.lock"; flock 9; busy || ! power_ok || [ "$(free_mb)" -lt "$NEED" ] || held || break; exec 9>&-; sleep "$POLL"; done
   run_one "$g"; r=$?; rm -f "$RUND/r36-bg/shaders"; exec 9>&-
-  case $r in 0) echo "$line" >> "$STATE"; log "warm: $id";; 1) log "stopped for a game or power: $id (again later)"; exec "$0" "$@";; 3) echo "$line" >> "$STATE"; log "too little memory, left as it is: $id";; 4) LEFT=$((LEFT + 1)); log "not started, again at the next start: $id";; *) echo "$line" >> "$STATE"; log "failed, not retried until it changes: $id";; esac
+  case $r in 0) echo "$line" >> "$STATE"; log "warm: $id";; 1) log "stopped for a game, an update being written or power: $id (again later)"; exec "$0" "$@";; 3) echo "$line" >> "$STATE"; log "too little memory, left as it is: $id";; 4) LEFT=$((LEFT + 1)); log "not started, again at the next start: $id";; *) echo "$line" >> "$STATE"; log "failed, not retried until it changes: $id";; esac
 done
 tell off; if [ $LEFT = 0 ]; then log "all warm"; else log "$LEFT left for the next start"; fi

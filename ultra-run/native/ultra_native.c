@@ -436,7 +436,11 @@ FN(w_open) { ARGS(4); bool full = false, thr = false; napi_get_value_bool(env, a
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8); SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8); SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8); SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0); SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0); SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-  win = SDL_CreateWindow("ultra-run", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, ow, oh, SDL_WINDOW_OPENGL | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+  /* (30 Dec 2026, a gray screen on an R36 Ultra) THE FIRST PICTURE A PROGRAM DRAWS IS THE FIRST ONE ON THE GLASS. Asked for a full screen, SDL's kmsdrm (2.32.4: SetWindowFullscreen, DirtySurfaces) marks the new window's surface as old and makes
+   * it anew inside the first swap: what was drawn is thrown away, and an empty picture stands there, with the light on, until the second swap (read on the console: 2.2 to 2.8 s at the start of a game, 0.6 to 1.1 s at the menu's). With no
+   * desktop a window fills the screen whether it is asked to or not, so there it is not asked: and it is made larger than any mode, which leaves the screen in the mode that it has, the one a full desktop screen gets too */
+  int ww = ow, wh = oh; const char *drv = SDL_GetCurrentVideoDriver(); if (full && drv && !SDL_strcasecmp(drv, "KMSDRM")) { full = false; ww = wh = 16384; }
+  win = SDL_CreateWindow("ultra-run", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, ww, wh, SDL_WINDOW_OPENGL | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
   if (!win) { napi_throw_error(env, NULL, SDL_GetError()); return NULL; }
   ctx = SDL_GL_CreateContext(win); if (!ctx) { napi_throw_error(env, NULL, SDL_GetError()); return NULL; }
   SDL_GL_MakeCurrent(win, ctx); SDL_GL_SetSwapInterval(0); rttLoad();

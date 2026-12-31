@@ -51,6 +51,10 @@ def tree(t):
     wait = re.compile(r'(?m)^ExecStartPre=.*until \[ -e /run/r36-menu-up \]')
     for u in ('r36-store.service', 'r36-wifi@.service', 'r36-usb-drive.service', 'r36-link.service'):
         say(bool(wait.search(unit(t, u))), u + ' waits for the menu (/run/r36-menu-up)')
+    # (30 Dec 2026: the address and the listener for "joined" and "lost" are units of their own now. They start and stop with the Wi-Fi unit and behind it, so they wait for the menu with it)
+    for u in ('r36-dhcp@.service', 'r36-wifi-events@.service'):
+        x = unit(t, u)
+        if x: say('r36-wifi@%i.service' in after(x) and 'PartOf=r36-wifi@%i.service' in x, u + ' starts behind the Wi-Fi unit and stops with it')
     lib = unit(t, 'r36-library.service')   # (20 Dec 2026: it starts when somebody asks at its door, so no start waits for it; on by its own, it would have to wait for the menu as it did)
     say(bool(wait.search(lib)) or ('Requires=r36-library.socket' in lib and '[Install]' not in lib), 'r36-library.service starts only when asked, or waits for the menu')
     hp = os.path.join(t, 'usr/local/lib/r36/home.sh'); h = open(hp).read() if os.path.exists(hp) else ''

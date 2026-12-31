@@ -2,10 +2,16 @@
 Description=R36 Games: Wi-Fi on %i (the built-in radio or a USB dongle); networks are joined from Settings, Wi-Fi with the pad
 BindsTo=sys-subsystem-net-devices-%i.device
 After=sys-subsystem-net-devices-%i.device r36-bring.service
+# (30 Dec 2026: it joins again by itself. This unit's own program is wpa_supplicant now,
+# in the foreground, so systemd starts it again whenever it ends. Until today it ran with -B beside dhcpcd and nothing noticed its end: a
+# Raspberry Pi stood on its menu for three hours without a network. The address has its own unit, r36-dhcp@; the two signals "joined" and
+# "lost" have r36-wifi-events@; a radio that fell silent is found by r36-wifi-check@.timer. All three stop and start with this unit, so
+# Settings, playing nearby (net/nearby.sh stops this unit to take the radio) and the factory reset go on naming this one unit only.)
+Wants=r36-dhcp@%i.service r36-wifi-events@%i.service r36-wifi-check@%i.timer
 # (16 Dec 2026, test7 on the R36 Ultra: the RK915 firmware never came up, wlan0 stayed DOWN, wpa_supplicant failed and the unit
 # restarted 600 times, each restart a 3 s firmware reset in the driver during games. A radio that cannot come up now costs nothing:
 # the restarts back off from 5 s to 5 min, and after 12 failed starts in an hour it stops until the next start of the console;
-# Settings then says Wi-Fi is not responding.)
+# Settings then says Wi-Fi is not responding: it reads NRestarts and ActiveState of this unit.)
 StartLimitIntervalSec=3600
 StartLimitBurst=12
 [Service]
@@ -15,17 +21,16 @@ ExecStartPre=-/usr/bin/timeout 15 /bin/sh -c "until [ -e /run/r36-menu-up ]; do 
 # the radio must come up before anything else is started on it
 ExecStartPre=/usr/sbin/ip link set %i up
 ExecStartPre=/bin/sh -c "[ -s /var/lib/r36/wpa.conf ] || cp /etc/wpa_supplicant/wpa_supplicant-r36.conf /var/lib/r36/wpa.conf"
-ExecStartPre=/usr/sbin/wpa_supplicant -B -i %i -c /var/lib/r36/wpa.conf -P /run/wpa-%i.pid
-# (BOOT SPEED, 17 Dec 2026: no ARP probe of the offered address, --noarp: on the 0.3.5 Ultra the probe held the lease, and the Wi-Fi
-# icon, 4 to 5 s after the network had answered; a home network address clash is rare and dhcpcd still declines one it hears)
-ExecStart=/usr/sbin/dhcpcd -B -4 -q --noarp %i
+# (the log is cut here, never while wpa_supplicant has it open)
+ExecStartPre=-/usr/local/lib/r36/wifi-keep.sh %i trim
+# -t -f: every join, loss and its reason, with its time, line by line onto the card. It answers "why did it drop" after a restart too.
+ExecStart=/usr/sbin/wpa_supplicant -i %i -c /var/lib/r36/wpa.conf -t -f /var/lib/r36/wifi-log.txt
 # (W4, as on the 13 Dec card, the runtime 30e8e231: power save off)
 ExecStartPost=-/usr/sbin/iw dev %i set power_save off
 # (W3, the runtime 27ae7cb5, 13 Dec A/B under a game: ping loss 33.7 to 14.9 %, 0 pings over 200 ms): the RK915 tx/rx threads at
 # real-time priority 50 so a game cannot starve the link. Threads named rk915_tx_thr / rk915_rx_thr (strings in rk915.ko); none = no-op
 ExecStartPost=-/bin/sh -c "for p in $$(pgrep -x 'rk915_(tx|rx)_thr'); do chrt -f -p 50 $$p; done; true"
-ExecStopPost=/bin/sh -c "[ -s /run/wpa-%i.pid ] && kill $(cat /run/wpa-%i.pid) 2>/dev/null; true"
-Restart=on-failure
+Restart=always
 RestartSec=5
 RestartSteps=6
 RestartMaxDelaySec=300

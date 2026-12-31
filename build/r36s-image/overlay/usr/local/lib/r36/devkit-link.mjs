@@ -13,7 +13,7 @@
 //            a console whose own first heat point (device.json thermal_c) is lower ENDS the run there, on the console itself, so a cable
 //            that comes out or a computer that stops cannot let it run on (the R36S: ends at 70 C, starts under 55 C) (24 Dec 2026)
 //            no temperature to read: no run starts, and one that runs ends
-//   speaker: a test run (keys, replay, seconds, or mute: true) plays with the speaker off; the mixer is saved first and put back after
+//   speaker: a test run (keys, replay, seconds, or mute: true) plays with the speaker off, or it does not start (423): the card's own volume control is set to 0 and read back, and only that goes back afterwards
 //   lock:    one computer owns the console while its run lives and 60 s after; others get 409 busy (launch, stop, input, reload, params)
 //   screen:  every run is watched (ultra_watch.mjs): a black or frozen screen is a fault, and with watch: "fatal" ends the run
 //            watch: false (28 Dec 2026), for a run that is measured: nothing is read back from the chip by itself, a full picture still comes when asked for. With a full chip, slow pictures stood right after the looks, one every 2 s
@@ -94,11 +94,29 @@ export function makeDevkit(o) {
     if (b.length) { r.disturbed = {s: +(b.reduce((n, x) => n + x.to - x.from, 0) / 1e3).toFixed(1), most: Math.max(...b.map(x => x.busy)), calls: [...new Set(b.flatMap(x => x.calls))].slice(0, 12)}; log('devkit: run', r.rid, 'was disturbed for', r.disturbed.s, 's by', r.disturbed.calls.join(', ') || 'the link itself'); } r.asks = null; }
 
   // ---- the speaker rule ----
-  const mixer = {saved: null};
+  // (30 Dec 2026) A MUTED RUN IS SILENT OR IT DOES NOT START. This asked amixer for two names ('Internal Speakers', 'Speaker') that are on no R36 Ultra: nothing was switched, the log said "speaker off for the run", and at 01:33 at night a game started
+  // aloud. And at the end the WHOLE mixer was put back as it stood at the start, over whatever somebody had set meanwhile. Now it is the one control the volume keys move, named by the card itself (etc/r36/device.json, sound.controls: 'Master Playback
+  // Volume' on both consoles' rk817; r36-keys.py vol(): 0 is silent). It is read, set to 0 by its name and read back; not 0, and the run does not start. At the end only that control goes back, and only while it still stands at 0: whoever turned the
+  // volume up meanwhile keeps it. What it was is noted in memory (LIVE/muted.json), so a link that was started again in the middle of a muted run puts it back first. A console with no volume control at all (the Raspberry Pi's HDMI): the game is
+  // started without sound (--nosound), and the run says how it was made silent (muted: 'mixer' or 'nosound').
+  const MUTED = path.join(LIVE, 'muted.json');
   const run_ = (cmd, args) => new Promise(r => execFile(cmd, args, {timeout: 8000}, (e, out) => r(e ? null : String(out))));
-  async function speakerOff(dir) { const f = path.join(dir, 'mixer.state'); if (await run_(E.R36_ALSACTL || 'alsactl', ['-f', f, 'store']) !== null) mixer.saved = f;
-    for (const n of ['Internal Speakers', 'Speaker']) await run_(E.R36_AMIXER || 'amixer', ['-q', 'sset', n, 'off']); log('devkit: speaker off for the run'); }
-  async function speakerBack() { if (!mixer.saved) return; await run_(E.R36_ALSACTL || 'alsactl', ['-f', mixer.saved, 'restore']); mixer.saved = null; log('devkit: mixer put back'); }
+  const soundOf = () => { const s = rj(path.join(ETC, 'device.json'), {})?.sound || {}; return {card: String(s.card ?? 0), ctl: (Array.isArray(s.controls) ? s.controls : []).map(String).find(n => /Playback Volume$/.test(n)) || null}; };
+  const amx = (card, ...a) => run_(E.R36_AMIXER || 'amixer', ['-c', card, ...a]);
+  const volNow = async (card, ctl) => { const m = /: values=([\d,]+)/.exec(await amx(card, 'cget', 'name=' + ctl) || ''); return m ? m[1].split(',').map(Number) : null; };
+  const volSet = (card, ctl, v) => amx(card, '-q', 'cset', 'name=' + ctl, v.join(','));
+  async function speakerBack() { const n = rj(MUTED); if (!n || !n.ctl || !Array.isArray(n.was)) return; const now = await volNow(n.card, n.ctl);
+    if (!now) log('devkit: the volume cannot be read: left as it is');
+    else if (now.some(v => v !== 0)) log('devkit: the volume was set to', now.join(','), 'meanwhile: left as it is');
+    else if (n.was.some(v => v > 0)) { await volSet(n.card, n.ctl, n.was); const back = await volNow(n.card, n.ctl); log('devkit: the volume is back at', (back || ['nothing readable']).join(',') + (back && back.join() === n.was.join() ? '' : ', asked for ' + n.was.join(','))); }
+    try { unlinkSync(MUTED); } catch {} }
+  /** 'mixer': the speaker is off, read back. 'nosound': no volume control on this console, the game is to be started without sound. null: it could not be made silent, and nothing is left changed */
+  async function speakerOff() { await speakerBack(); const {card, ctl} = soundOf(); if (!ctl) { log('devkit: no volume control on this console: the run starts without sound'); return 'nosound'; }
+    const was = await volNow(card, ctl); if (!was) { log('devkit: the volume cannot be read (' + ctl + '): no muted run'); return null; }
+    wj(MUTED, {card, ctl, was, at: Date.now()}); await volSet(card, ctl, [0]); const now = await volNow(card, ctl);
+    if (!now || now.some(v => v !== 0)) { log('devkit: the speaker is NOT off (' + ctl + ' reads ' + (now ? now.join(',') : 'nothing') + ' after it was set to 0): no muted run'); await volSet(card, ctl, was); try { unlinkSync(MUTED); } catch {} return null; }
+    log('devkit: speaker off for the run (' + ctl + ' ' + was.join(',') + ' to 0, read back)'); return 'mixer'; }
+  speakerBack();   // (a note left by a link that ended in the middle of a muted run)
 
   // ---- the link pad (devkit-pad.py, the uinput twin) ----
   let pad = null;
@@ -126,7 +144,10 @@ export function makeDevkit(o) {
     while (left > 0) { const n = readSync(fd, b, 0, Math.min(b.length, left), at); if (n <= 0) break; at += n; left -= n; const p = b.subarray(0, n); if (raw) raw(p); let i = 0; for (let j; (j = p.indexOf(10, i)) >= 0; i = j + 1) say(p.subarray(i, j)); if (i < n) rest.push(Buffer.from(p.subarray(i))); }
     say(Buffer.alloc(0)); } finally { closeSync(fd); } }
   const unlinkTree = d => { let l = []; try { l = readdirSync(d, {withFileTypes: true}); } catch { return; } for (const e of l) { const p = path.join(d, e.name); if (e.isDirectory()) unlinkTree(p); else try { unlinkSync(p); } catch {} } try { rmdirSync(d); } catch {} };
-  const prune = () => { const l = readdirSync(RUNS).sort(); for (const d of l.slice(0, Math.max(0, l.length - KEEP))) if (!live(runs.get(d))) { unlinkTree(path.join(RUNS, d)); runs.delete(d); } };
+  // (30 Dec 2026) RUNS IN THE ORDER THEY BEGAN, not by their folders' names: a name is its second and three random bytes, so two runs begun in the same second stood in the order of chance. The older one could be the one that was kept, and the
+  // newer one thrown away with its files while somebody still read them (the link's own test failed every second time). A folder that never became a run is the oldest of all
+  const began = d => { const r = runs.get(d); return r ? r.started : +(rj(path.join(RUNS, d, 'run.json'), {})?.at) || 0; }, inOrder = () => readdirSync(RUNS).map(d => [began(d), d]).sort((x, y) => x[0] - y[0] || (x[1] < y[1] ? -1 : 1)).map(x => x[1]);
+  const prune = () => { const l = inOrder(); for (const d of l.slice(0, Math.max(0, l.length - KEEP))) if (!live(runs.get(d))) { unlinkTree(path.join(RUNS, d)); runs.delete(d); } };
 
   // a run's frame summary (summary.json, A/B and feel): percentiles of the per-frame record (the runtime's ultra_devkit.mjs)
   const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p / 100 * s.length))].toFixed(2); };
@@ -139,7 +160,7 @@ export function makeDevkit(o) {
     Object.assign(out, {budget_ms: budget || null, hitches, gc_ms: +gc.toFixed(1), shader_builds: sh, texture_uploads: tex}); return out; }
 
   const view = r => r && {run: r.rid, id: r.id, state: r.state, why: r.why || null, code: r.code ?? null, signal: r.signal || null, started: r.started, ended: r.ended || null,
-    faults: r.faults, disturbed: r.disturbed || null, cpu_max_khz: r.cpuMax || null, net: rj(path.join(r.dir, 'net.json')), report: rj(path.join(r.dir, 'report.json')), summary: rj(path.join(r.dir, 'summary.json')),
+    faults: r.faults, disturbed: r.disturbed || null, cpu_max_khz: r.cpuMax || null, muted: r.muted || null, net: rj(path.join(r.dir, 'net.json')), report: rj(path.join(r.dir, 'report.json')), summary: rj(path.join(r.dir, 'summary.json')),
     files: (() => { try { return readdirSync(r.dir).filter(n => !/^(state|pid|params-in\.json|mixer\.state|settings\.json|replay\.json)$/.test(n)); } catch { return []; } })()};
 
   // the folder a game saves in, only read: whoever plays, and an added newer version on the built-in game's save (the runtime's own rules, settings/profiles.mjs savesRoot and the marks of ultra_onetile.mjs)
@@ -157,11 +178,13 @@ export function makeDevkit(o) {
     if (j.watch === false && j.clip) return [400, {error: 'a clip needs the watch'}];
     const test = j.runtime == null ? '' : TD.ready(String(j.runtime)); if (j.runtime != null && !test) return [404, {error: 'no such test runtime'}]; if (test && id.startsWith('_')) return [400, {error: 'a test runtime starts a game, never the menu'}];
     if (live(cur)) await finish(cur, 'replaced by a new launch', true);
-    const r = {rid: rid(), id, key, opts: j, state: 'starting', started: Date.now(), faults: [], seen: false, endC, blind: 0, logFrom: fileSize(MENULOG), cpuMax: 0};
+    // (the speaker rule, before anything of the run is made: a run that is to be silent and cannot be is not started)
+    const mute = j.mute ?? !!(j.keys || replay || +j.seconds > 0), muted = mute ? await speakerOff() : null; if (mute && !muted) return [423, {error: 'guard', why: 'the speaker could not be switched off: a muted run does not start aloud'}];
+    const r = {rid: rid(), id, key, opts: j, state: 'starting', started: Date.now(), faults: [], seen: false, endC, blind: 0, logFrom: fileSize(MENULOG), cpuMax: 0, mute, muted};
     r.dir = path.join(RUNS, r.rid); mkdirSync(r.dir, {recursive: true});
     const fps = Math.min(10, Math.max(1, +(j.screen?.fps ?? 10))), px = Math.min(360, Math.max(80, +(j.screen?.px ?? 320)));
     const q = [j.query || '', j.uqa ? 'qa&uqa=1' + (typeof j.uqa === 'string' ? '&bot=' + encodeURIComponent(j.uqa) : '') : ''].filter(Boolean).join('&');
-    const args = ['--devrun=' + r.dir, '--report=' + path.join(r.dir, 'report.json')];
+    const args = ['--devrun=' + r.dir, '--report=' + path.join(r.dir, 'report.json')]; if (muted === 'nosound') args.push('--nosound');
     if (j.screen !== false && j.watch !== false) args.push('--live=' + path.join(LIVE, 'screen') + '@' + fps + '@' + px);
     if (j.clip) args.push('--record=' + path.join(r.dir, 'clip') + '@10@360');
     args.push('--watch=' + (j.watch === 'fatal' ? 'fatal' : j.watch === false ? 'asked' : 'on'));
@@ -203,11 +226,10 @@ export function makeDevkit(o) {
     if (r.copied) { const st = path.join(r.dir, 'state'), set = path.join(r.dir, 'settings.json'); mkdirSync(st, {recursive: true}); const from = await saveOf(id); if (id === '_home') { const S = path.join(RT, 'state'); let l = []; try { l = readdirSync(S, {withFileTypes: true}); } catch {} for (const x of l) if (x.isFile() && !/^_account|\.(new|tmp|prev)$/.test(x.name)) try { if (statSync(path.join(S, x.name)).size < 2e6) copyFileSync(path.join(S, x.name), path.join(st, x.name)); } catch {} }
       if (from && existsSync(from)) cpSync(from, st, {recursive: true}); try { copyFileSync(E.ULTRA_SETTINGS || path.join(RT, 'state', 'settings.json'), set); } catch {}
       args.push('--state=' + st); env.ULTRA_SETTINGS = set; }
-    r.mute = j.mute ?? !!(j.keys || replay || +j.seconds > 0); if (r.mute) await speakerOff(r.dir);
     wj(path.join(LIVE, 'launch.json'), {id, rid: r.rid, args, env, nonet: !!j.nonet, ...(test ? {runtime: test} : {}), at: Date.now()});
     try { unlinkSync(SHOT); } catch {}
     runs.set(r.rid, r); cur = r; listen(r); lock = {key, name: nameOf(key), until: Date.now() + 60e3};
-    wj(path.join(r.dir, 'run.json'), {run: r.rid, id, opts: {...j, replay: replay ? (typeof j.replay === 'string' ? j.replay : 'inline') : undefined}, args, at: r.started, device_id: DEVICE_ID});
+    wj(path.join(r.dir, 'run.json'), {run: r.rid, id, opts: {...j, replay: replay ? (typeof j.replay === 'string' ? j.replay : 'inline') : undefined}, args, at: r.started, device_id: DEVICE_ID, ...(muted ? {muted} : {})});
     const ok = await ask('/start?game=' + encodeURIComponent(id) + '&dev=' + r.rid);
     if (!ok) { await finish(r, 'the launcher did not answer', false); return [503, {error: 'launcher', run: r.rid}]; }
     if (ok.ok === false) { await finish(r, 'not started: ' + ok.why, false); return [403, {error: 'not started', run: r.rid}]; }
@@ -357,7 +379,7 @@ export function makeDevkit(o) {
     req.resume(); const why = check(req, sha(Buffer.alloc(0))); if (why) return send(res, 401, {error: why});
     if (P === '/v1/dev/status') { const s = sys(); return send(res, 200, {proto: 'devkit-1', dev: true, code: !!codeHere, device_id: DEVICE_ID, transport: transport(req), run: view(cur),
       lock: lockedFor(key) ? {holder: lock.name} : null, guard: {...s, paused: cur?.state === 'paused', why: live(cur) ? cur.why || null : null, rules: {...GUARD, hot_c: HOT, cool_c: COOL, end_c: endAt()}}, limits: LIMITS}); }
-    if (P === '/v1/dev/runs') return send(res, 200, {runs: readdirSync(RUNS).sort().reverse().slice(0, KEEP).map(d => runs.get(d) ? view(runs.get(d)) : rj(path.join(RUNS, d, 'end.json')) || {run: d})});
+    if (P === '/v1/dev/runs') return send(res, 200, {runs: inOrder().reverse().slice(0, KEEP).map(d => runs.get(d) ? view(runs.get(d)) : rj(path.join(RUNS, d, 'end.json')) || {run: d})});
     let m = /^\/v1\/dev\/runs\/([\w-]+)(?:\/(.+))?$/.exec(P);
     if (m) { const r = runs.get(m[1]), dir = path.join(RUNS, m[1]); if (!existsSync(dir)) return send(res, 404, {error: 'no run'});
       if (!m[2]) return send(res, 200, r ? view(r) : rj(path.join(dir, 'end.json')) || {run: m[1]});
@@ -376,7 +398,8 @@ export function makeDevkit(o) {
       const compare = {}; for (const k of ['js', 'draw', 'present', 'dt']) compare[k + '_p95'] = {a: pick(ab.order[0], k), b: pick(ab.order[1], k)};
       return send(res, 200, {ab: ab.ab, state: ab.state, why: ab.why || null, order: ab.order, runs: rs, compare}); }
     if (P === '/v1/dev/params') { const r = cur; if (!live(r)) return send(res, 409, {error: 'no run'}); return send(res, 200, rj(path.join(r.dir, 'params-out.json')) || {values: {}}); }
-    if (P === '/v1/dev/crashes') { const list = readdirSync(RUNS).sort().reverse().map(d => rj(path.join(RUNS, d, 'crash.json'))).filter(Boolean).map(({log: _, ...c}) => c);
+    // (30 Dec 2026: the newest first by when each run ENDED, for the same reason as inOrder above)
+    if (P === '/v1/dev/crashes') { const list = readdirSync(RUNS).map(d => rj(path.join(RUNS, d, 'crash.json'))).filter(Boolean).sort((x, y) => (y.at || 0) - (x.at || 0) || String(y.run).localeCompare(String(x.run))).map(({log: _, ...c}) => c);
       const prev = await new Promise(r => execFile(JOURNALCTL, ['-b', '-1', '-u', 'r36-*', '-n', '200', '-o', 'short-iso', '--no-pager'], {maxBuffer: 4e6, timeout: 20e3}, (e, out) => r(String(out || ''))));
       return send(res, 200, {crashes: list, previous_boot: prev.slice(-200e3)}); }
     if (P === '/v1/dev/screenshot') {

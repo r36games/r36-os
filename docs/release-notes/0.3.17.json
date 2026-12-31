@@ -1,0 +1,24 @@
+{
+ "version": "0.3.17",
+ "important": false,
+ "en": [
+  "An update goes on by itself while the screen is dark, also off the charger, as long as the battery has more than 30 %.",
+  "From the next update on, only what has changed is written, so it takes much less time.",
+  "A console on a computer's cable stays on, also when that cable does not charge it.",
+  "An update no longer waits for the computer to give the games drive back. Files being copied are never cut off.",
+  "Asleep, an R36 Ultra shows the small blue light beside the charge light.",
+  "Fixed: a short press on START could count as a long one while a game was busy, and leave the game.",
+  "Fixed: the same on the power button, which could have switched the console off.",
+  "Fixed: a tap of the power button wakes a sleeping R36 Ultra, and the screen stays on."
+ ],
+ "es": [
+  "An update goes on by itself while the screen is dark, also off the charger, as long as the battery has more than 30 %.",
+  "From the next update on, only what has changed is written, so it takes much less time.",
+  "A console on a computer's cable stays on, also when that cable does not charge it.",
+  "An update no longer waits for the computer to give the games drive back. Files being copied are never cut off.",
+  "Asleep, an R36 Ultra shows the small blue light beside the charge light.",
+  "Fixed: a short press on START could count as a long one while a game was busy, and leave the game.",
+  "Fixed: the same on the power button, which could have switched the console off.",
+  "Fixed: a tap of the power button wakes a sleeping R36 Ultra, and the screen stays on."
+ ]
+}

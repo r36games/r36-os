@@ -80,7 +80,7 @@ export const PILLS = ['#ff5fa2', '#ff9a3c', '#ffd23f', '#39c6ff', '#a78bfa'];
 export function pillsAt(w, h) { const bw = Math.floor(w * 36 / 640), bh = Math.max(6, Math.floor(h * 8 / 480)), gap = Math.floor(w * 10 / 640), tot = 5 * bw + 4 * gap;
   return {x0: Math.floor((w - tot) / 2), y0: Math.floor(h * 408 / 480), bw, bh, gap, tot, pad: 6}; }
 export function drawPills(x, w, h, p, {ox = 0, oy = 0} = {}) { const P = pillsAt(w, h); drawPillRow(x, P.x0 - ox, P.y0 - oy, P.bw, P.bh, P.gap, p); }
-/** THE ONE LOADER (18 Dec 2026: five pills, bars lit 0..5 from
+/** THE ONE LOADER (18 Dec 2026): five pills, bars lit 0..5 from
  * the left, a partly lit pill filled from its left edge. Every loader and progress in the runtime and its kit draws through here. */
 export function drawPillRow(x, x0, y0, bw, bh, gap, p, {sweep = -1} = {}) { const r = bh / 2;
   for (let k = 0; k < 5; k++) { const sx = x0 + k * (bw + gap), y = y0, lit = Math.max(0, Math.min(1, p - k));

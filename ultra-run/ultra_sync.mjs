@@ -7,8 +7,8 @@
 // the look, the account, My games, the library, the status and the live line all listen to it. The moments: the console starts, Wi-Fi connects, the main menu is entered or returned to (a game is left, the screen is lit again), a computer
 // connects, a press. A look at most once in 5 minutes, so hopping in and out costs nothing; a moment that falls inside them is served when they are over, if somebody is still at the menu. Nothing with the screen off and nothing in a game. Nobody answers: the next moment tries again, not a timer. An update is found when the
 // console is used, and goes on that night if nobody pressed. What a person asked for is loaded to its end.
-// THE ONE CLOCK: asleep, the screen off, AND on the charger AND on Wi-Fi that costs nothing: a look every 15 minutes, as often as a console in use (it was 30 minutes and then every 6 hours; 29 Dec 2026), and one at once when somebody takes it up again. What it finds is
-// loaded, installed and started by itself, so the console is ready when it is picked up. The charger is pulled: it stops. Asleep on battery, or with a game left open: nothing, ever. ultra_moments.test.mjs counts the requests of an hour with the screen off and of an hour in a game: none
+// THE ONE CLOCK: asleep, the screen off, AND on the charger or a computer's cable AND on Wi-Fi that costs nothing: a look every 15 minutes, as often as a console in use (it was 30 minutes and then every 6 hours; 29 Dec 2026), and one at once when somebody takes it up again. What it finds is
+// loaded, installed and started by itself, so the console is ready when it is picked up. The charger is pulled: no more looks; what was begun is finished and a system that is ready is started while the battery has enough for it (29 Dec 2026). Asleep on battery no look, with a game left open nothing, ever. ultra_moments.test.mjs counts the requests of an hour with the screen off and of an hour in a game: none
 //   the live line says "sync" (a WebSocket to the relay, ULTRA_LIVE_URL, else wss://net.r36sgames.com/live; the long poll on the site is the fallback): held only while somebody is at the menu with the screen on.
 //   Pokes while a sync runs make one more sync after it, never two at once.
 // One sync (5.1):
@@ -92,7 +92,7 @@ export function makeSync(d) {
     const up = () => { const n = d.network ? d.network() : {}; return !!(n.up ?? n.ok); }, dark = () => !!(d.dark && d.dark()), linkF = path.join(d.linkRun || '/run/r36-link', 'state.json');
     let wifi = false, cable = false, comp = false, game = !!(d.playing && d.playing()), off = dark(), at = null, want = 'start', on = false, lv = null, who = null, n0 = 0, sleptDue = now() + asleep1;   // at: the last look that was answered; by the time since power-on, for the clock jumps when Wi-Fi sets it
     async function go(w) { on = true; try { wj(path.join(d.L.state, '_moment.json'), {n: ++n0, why: w, at: Date.now()}); const t = now(), r = await poke(w); if (!r || r.queued || r.looked !== false) at = t; } finally { on = false; } }
-    async function step1() { const n = up(), g = !!(d.playing && d.playing()), k = dark(), c = !!(rj(linkF, {}) || {}).trusted, here = n && !g && !k, rest = k && !g && !!d.rest && !!d.rest();   // (rest: asleep on the charger, on Wi-Fi that costs nothing)
+    async function step1() { const n = up(), g = !!(d.playing && d.playing()), k = dark(), c = !!(rj(linkF, {}) || {}).trusted, here = n && !g && !k, rest = k && !g && !!d.rest && !!d.rest(), may = rest || k && !g && !!d.enough && !!d.enough();   // (rest: asleep on the charger, on Wi-Fi that costs nothing. may: asleep with enough in the battery)
       if (k && !off) sleptDue = now() + asleep1; if (!k && off && d.mygames && d.mygames.woke) d.mygames.woke();   // (a change of the account's list that got no answer may go once more)
       const y = !!(d.carried && d.carried()); if (y && !cable) { at = null; want = 'wifi'; } cable = y;   // (a computer carries the internet from now on: a console that has none of its own has something to ask at last, and at once)
       if (n && !wifi && want !== 'start') want = 'wifi'; if (!g && game || !k && off) want = 'menu'; if (!k && off && !g && at !== null && now() - at >= awake) at = null;   /* (somebody takes it up again: it looks at once, the five minutes are for one that is in use) */ wifi = n; game = g; off = k;
@@ -100,8 +100,8 @@ export function makeSync(d) {
       if (live && here && (w1 || d.system) && !lv) lv = live(w2 => poke(w2 || 'live')); else if (lv && !here) { lv.stop && lv.stop(); lv = null; }
       if (c && !comp && here) poke('computer'); comp = c;
      
-      if (rest && !on && d.asleep && await d.asleep()) return;   // (a new system is ready: into it, nobody is using the console)
-      if (!on && !g && (!k || rest) && d.over && await d.over()) return void await go('goes on');   // (what an update waited for is over: it finishes what it began)
+      if (may && !on && d.asleep && await d.asleep()) return;   // (a new system is ready: into it, nobody is using the console)
+      if (!on && !g && (!k || may) && d.over && await d.over()) return void await go('goes on');   // (what an update waited for is over: it finishes what it began)
       if (rest && !on && now() >= sleptDue) { sleptDue = now() + asleep; return void await go('asleep'); }
       // (a moment inside the 5 minutes is kept and served when they are over, still at the menu. It was thrown away: on 25 Dec one of ours stood 16 minutes in the menu, and could have stood 34, before it was offered the version that was out)
       if (!want || !here || on || at !== null && now() - at < floor) return; const w = want; want = ''; await go(w); }

@@ -7,10 +7,10 @@
 set -u; OV=$(readlink -f "${1:?the overlay}"); shift; FROM=${FROM:+$(readlink -f "$FROM")}
 if [ -z "${T1D_IN:-}" ]; then T1D_IN=1 FROM=$FROM exec unshare -m --propagation private bash "$(readlink -f "$0")" "$OV" "$@"; fi
 W=$(mktemp -d /dev/shm/one-drive.XXXXXX); I=$W/card.img; M=$W/m; D=; H=; bad=0; mkdir $M $W/ov $W/up; mount -t tmpfs tmpfs $W/ov; mkdir -p $W/ov/u/local/bin $W/ov/u/bin $W/ov/u/sbin $W/ov/w
-# ONLY THE PROGRAMS THE CONSOLES HAVE (console-programs.txt). 28 Dec 2026: the first 0.3.15.1 called resizepart, this test passed because its server has it, and no console does. Whatever is not on the list is gone in there (a
+# ONLY THE PROGRAMS THE DEVICES HAVE, every one of them (devices/<device>/programs.txt). 28 Dec 2026: the first 0.3.15.1 called resizepart, this test passed because its server has it, and no console does. Whatever is not on the list is gone in there (a
 # program behind a listed name, as mawk behind awk, stays, and node, which a console keeps in /opt/r36). ALLPROGRAMS=1: as it was
-LISTED=$(dirname "$(readlink -f "$0")")/console-programs.txt; [ -s "$LISTED" ] || { echo "no console-programs.txt beside this test"; exit 2; }
-if [ -z "${ALLPROGRAMS:-}" ]; then { grep -v '^#' "$LISTED"; echo node; for x in $(grep -v '^#' "$LISTED"); do for d in bin sbin; do [ ! -L /usr/$d/$x ] || basename "$(readlink -f /usr/$d/$x)"; done; done; } | sort -u > $W/listed
+LISTED=$W/names; python3 -I "$(dirname "$(readlink -f "$0")")/../check-programs.py" --names r36s r36-ultra rpi4 > $LISTED && [ -s $LISTED ] || { echo "no lists of the devices' programs (devices/<device>/programs.txt)"; exit 2; }
+if [ -z "${ALLPROGRAMS:-}" ]; then { cat $LISTED; echo node; for x in $(cat $LISTED); do for d in bin sbin; do [ ! -L /usr/$d/$x ] || basename "$(readlink -f /usr/$d/$x)"; done; done; } | sort -u > $W/listed
   n=0; for d in bin sbin; do for x in /usr/$d/*; do [ ! -L /usr/$d ] || continue; y=${x##*/}; grep -qxF -- "$y" $W/listed || { mknod "$W/ov/u/$d/$y" c 0 0 && n=$((n + 1)); }; done; done; echo "$n programs of this machine that no console has are out of sight"; fi
 # (a machine whose kernel has no utf8 table for FAT drives: the names here are plain, so the option is left out for our own mounts)
 modprobe nls_utf8 2>/dev/null || { printf '#!/bin/bash\na=(); for x in "$@"; do a+=("${x/,iocharset=utf8/}"); done; exec /usr/bin/mount "${a[@]}"\n' > $W/ov/u/local/bin/mount; chmod 755 $W/ov/u/local/bin/mount; }

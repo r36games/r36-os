@@ -72,7 +72,7 @@ export function connectVisual(host = {}, o = {}) {
   const G = globalThis, doc = host.document || G.document, W = host.w || G.innerWidth || 720, H = host.h || G.innerHeight || 480, clock = () => (G.performance || Date).now();
   const tr = host.t || G.ultraT || null, words = (id, v = {}) => { let w = tr ? tr(id, v) : id; if (!w || w === id) w = EN[id] || id; return String(w).replace(/\{(\w+)\}/g, (m, k) => v[k] != null ? v[k] : m); };
   const s = connectState(o.kind || 'link'); s.name = o.name || o.title || '';
-  let cv = doc.createElement('canvas'); cv.width = W; cv.height = H; cv.setAttribute('data-ultra-layer', 'ultra-connect'); cv.setAttribute('data-ultra-top', '1');
+  let cv = doc.createElement('canvas'); cv.width = W; cv.height = H; cv.setAttribute('data-ultra-layer', 'ultra-connect'); cv.setAttribute('data-ultra-top', '1.9');   /* (over the page it covers and that page's chosen row and button names, which are small layers of their own at 1.1: they lay on this picture until 29 Dec 2026; under the keyboard, 2) */
   cv.setAttribute('style', `position:fixed;left:0px;top:0px;width:${W}px;height:${H}px;pointer-events:none;z-index:60;`); doc.body.appendChild(cv);
   const x = cv.getContext('2d'), keep = {}, t0 = clock(); let timer = 0, away = 0, over = false;
   const draw = () => { if (s.state === 'trust' && !over) { cv.hidden = true; return; } cv.hidden = false; drawConnect(x, W, H, s, (clock() - t0) / 1000, words, keep); cv.__dirty = true; };

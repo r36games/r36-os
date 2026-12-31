@@ -21,7 +21,7 @@ import {makeSwap, walk, ino} from './ultra_update_swap.mjs';
 import {updatesOff} from './ultra_updates_off.mjs';
 import {networkInterfaces} from './ultra_netcards.mjs';
 import {readWifi} from './ultra_wifi_state.mjs';
-import {pace} from './kit/shell/progress-look.mjs'; import {leaveAsleep, cameAsleep} from './ultra_restart_count.mjs';
+import {pace} from './kit/shell/progress-look.mjs'; import {leaveAsleep, cameAsleep, MIN_BATTERY} from './ultra_restart_count.mjs';
 import {shownPct, liveSay, leftSay, onSay, makeStatus, card, line, dot, pressed, counts as countsOf, WAITS, lines} from './ultra_update_state.mjs';
 import {follow} from './ultra_carry.mjs';
 
@@ -32,9 +32,13 @@ export const CTX = {release: 'r36games-release-v1\0', package: 'r36games-package
 // the R36 Games OS update key (build/sign-update.sh in the build repo; the private half kept off the console)
 export const OS_KEYS = ['07db9b3aaf3f0a87131b35135d1c3cf242b9e6a8b2a7f4b09ba63745ba649da1'];
 export const osKeys = () => process.env.ULTRA_OS_TRUST_KEYS ? process.env.ULTRA_OS_TRUST_KEYS.split(',').map(k => k.trim().toLowerCase()).filter(Boolean) : OS_KEYS;
-export const MIN_BATTERY = 30, IDLE_MS = 5 * 60e3, POWER_ON_S = 180;
+export {MIN_BATTERY}; export const IDLE_MS = 5 * 60e3, POWER_ON_S = 180;
 const rj = (p, d = null) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return d; } };
 const wj = (p, v) => { fs.writeFileSync(p + '.tmp', JSON.stringify(v, null, 1)); fs.renameSync(p + '.tmp', p); };
+/** what a program of ours said last, in one line: the line that names the place and the reason, with what belongs to it. Left out: how far it was, and the words that name nothing. (29 Dec 2026, a write that stopped on an R36 Ultra: mount names the drive and the reason first
+ *  and ends with "dmesg(1) may have more information after failed mount system call", and that was all the log had) */
+export function lastWords(text) { const l = String(text || '').split('\n').map(x => x.trimEnd()).filter(x => x && !/^pct \d|^\s*dmesg\(1\) may have more|^tar: (Exiting with failure status|Error is not recoverable)|^(e2fsck|mke2fs|tune2fs) \d/.test(x));
+  let i = l.length - 1; while (i > 0 && (/^\s/.test(l[i]) || /^mount (warning|error|info):$/.test(l[i]))) i--; return l.slice(Math.max(i, 0)).map(x => x.trim()).join(' ').slice(0, 400); }
 export const trustedKeys = () => process.env.ULTRA_TRUST_KEYS ? process.env.ULTRA_TRUST_KEYS.split(',').map(k => k.trim().toLowerCase()).filter(Boolean) : TRUSTED_KEYS;
 
 // Send to my R36 (r36sgames.com /api/account/inbox.json): each item's manifest is signed by the website's store key
@@ -82,14 +86,15 @@ export function network() {
   return hotspot(w.iface) ? no('upd.metered') : {ok: true, up: true, metered: false}; }
 /** A DOWNLOAD THAT PUTS UP WITH BAD WI-FI, for the system and for games alike (25 Dec 2026). d: {download(url, dst, size, want, onBytes, signal), network(), nap?}. What has landed stays and it goes on from there by itself.
  *  o: at(bytes so far), ask(n) -> '' or why to end now (asked each second; n counts them, so a heavy look can be taken every fourth), waiting(): the Wi-Fi is away. -> 'ok', or what ask said. Half an hour without Wi-Fi, or 8 tries with nothing received, ends it with an error (net: true) */
+const NO = /^download 4(?!08|25|29)/;   // (29 Dec 2026: a no is a no. 408, 425 and 429 only mean "not now": asked again after the time they name, a minute at most; and the waits differ by a random part, or every console of a house comes back in the same second)
 export function steady(d) { const nap = d.nap || (ms => new Promise(r => { const x = setTimeout(r, ms); x.unref && x.unref(); })), sizeOf = p => { try { return fs.statSync(p).size; } catch { return 0; } };
   return async (url, dst, size, want, {at = () => {}, ask = async () => '', waiting = () => {}} = {}) => { let empty = 0;
-    for (;;) { const ac = new AbortController(), had = Math.max(sizeOf(dst), sizeOf(dst + '.part')); let got = had, why = '', net = false, seen = got, last = Date.now(), n = 0, mine = false; at(Math.min(got, size));
+    for (;;) { const ac = new AbortController(), had = Math.max(sizeOf(dst), sizeOf(dst + '.part')); let got = had, why = '', net = false, wait = 0, seen = got, last = Date.now(), n = 0, mine = false; at(Math.min(got, size));
       const w = setInterval(async () => { if (mine) return; mine = true; try { if (got !== seen) { seen = got; last = Date.now(); } why = why || await ask(++n); if (!why && (!d.network().up || Date.now() - last > 20e3)) net = true; if (why || net) ac.abort(); } catch {} finally { mine = false; } }, 1000);   // (a radio that drops says nothing to the download: it would hang for minutes)
       try { await d.download(url, dst, size, want, b => { got += b; at(Math.min(got, size)); }, ac.signal); return 'ok'; }
-      catch (e) { if (why) return why; if (!net && (/ENOSPC/.test(e.message) || e.checksum || /^download 4/.test(e.message))) throw Object.assign(e, {net: /^download 4/.test(e.message)}); } finally { clearInterval(w); }
+      catch (e) { if (why) return why; if (!net && (/ENOSPC/.test(e.message) || e.checksum || NO.test(e.message))) throw Object.assign(e, {net: NO.test(e.message)}); wait = Math.min(60, e.after || 0); } finally { clearInterval(w); }
       empty = got > had ? 1 : empty + 1; if (empty > 8) throw Object.assign(new Error('no answer from the network'), {net: true}); waiting();   // i18n-ok
-      for (let i = 0; ; i++) { if (i > 900) throw Object.assign(new Error('no Wi-Fi'), {net: true}); await nap(i ? 2000 : Math.min(20, empty * empty) * 1000); const a = await ask(0); if (a) return a; if (d.network().up) break; } } }; }   // i18n-ok
+      for (let i = 0; ; i++) { if (i > 900) throw Object.assign(new Error('no Wi-Fi'), {net: true}); await nap((i ? 2000 : Math.max(wait, Math.min(20, empty * empty)) * 1000) * (1 + Math.random() / 4)); const a = await ask(0); if (a) return a; if (d.network().up) break; } } }; }   // i18n-ok
 
 /** does the network that gave this address say it counts data? dhcpcd keeps the whole answer beside the network's name; the newest is the one in use */
 export function hotspot(iface, {dir = process.env.R36_LEASES || '/var/lib/dhcpcd', addrs = () => (networkInterfaces()[iface] || []).filter(a => a.family === 'IPv4').map(a => a.address)} = {}) {
@@ -291,7 +296,7 @@ export function makeBundleUpdater(c) {
       const sig = s => { try { process.kill(nix ? -p.pid : p.pid, s); } catch {} }; p.stdout.on('data', d => { out += d; if (pct) for (const m of String(d).matchAll(/^pct (\d{1,3})(?: (\w+))?$/gm)) pct(Math.min(100, +m[1]), m[2]); });   // (a line "pct 40 copy": how far the program says it is)
       p.stderr.on('data', d => err = (err + d).slice(-4000));
       const w = setInterval(async () => { const b = !!(await c.busy()); if (b !== held_ && nix) { held_ = b; sig(b ? 'SIGSTOP' : 'SIGCONT'); } if (!b && (ran += 2000) > timeout) { sig('SIGCONT'); sig('SIGKILL'); } }, 2000); w.unref && w.unref();   // (the time it stands still is not counted)
-      p.on('error', e => { clearInterval(w); rej(e); }); p.on('close', code => { clearInterval(w); code === 0 ? res(out) : rej(Object.assign(new Error(String(err || out || cmd + ' ' + code).trim().split('\n').filter(x => !/^pct \d/.test(x)).pop() || cmd + ' ' + code), {code})); }); }); }
+      p.on('error', e => { clearInterval(w); rej(e); }); p.on('close', code => { clearInterval(w); code === 0 ? res(out) : rej(Object.assign(new Error(lastWords(err) || lastWords(out) || cmd + ' ' + code), {code})); }); }); }
 
   // ONLY WHAT CHANGED (25 Dec 2026, build/bundle-parts.py): an update is made in pieces, each one or more whole files, and its signed manifest names a list of them inside the same file. What this console has already, byte for byte, it
   // takes from its own drive; the rest it fetches. The list is used only with the checksum the signed manifest gives, a piece only with the list's, a file of our own only with the list's: so what is put on is what was signed.
@@ -324,7 +329,7 @@ export function makeBundleUpdater(c) {
     let free = null; try { const st = fs.statfsSync(U); free = st.bavail * st.bsize; } catch {}
     const need = roomOf(man) - part; if (free != null && free < need) throw Object.assign(new Error(t('store.err.space', {need: Math.round(need / 1e6), free: Math.round(free / 1e6)})), {room: need - free, free});
     ST.set('loading', {...offer(), pct: 0}); job = {phase: 'downloading', version: v, pct: 0, bytes: part, total: man.size}; stopAsked = false; live = man.parts && !part ? null : {step: 'loading', got: part, size: man.size};   // (how much it is, is not known before the list was read: no number until then)
-    const base = path.join(U, 'stage', v + '.' + feed.hash.slice(0, 12)), some = base + '.some', ask = async n => stopAsked ? 'stop' : n % 4 === 0 && (await c.busy() || !ST.get().go && c.halted && c.halted()) ? 'play' : '';   // (halted: asleep, and the charger was pulled. It goes on when somebody is there, or on the charger again)
+    const base = path.join(U, 'stage', v + '.' + feed.hash.slice(0, 12)), some = base + '.some', ask = async n => stopAsked ? 'stop' : n % 4 === 0 && (await c.busy() || !ST.get().go && c.halted && c.halted()) ? 'play' : '';   // (halted: asleep, and the battery came under what an update needs. It goes on when somebody is there, or on the charger)
     const on = size => ({at: got => { live = {step: 'loading', got, size}; job.bytes = got; job.total = size; job.pct = Math.min(99, Math.floor(got * 100 / Math.max(1, size))); ST.set('loading', {pct: job.pct}); }, waiting: () => { held('net', {pct: job.pct, go: ST.get().go}, false); live = {step: 'loading', got: 0, size: 0, ...live, wait: 'net'}; }});
     const stopped = end => { live = null; if (end === 'stop') { job = {phase: 'idle'}; ST.set('available', {...offer(), stop: feed.hash}); return {ok: false, stopped: true}; } job = {phase: 'paused', version: v, pct: job.pct, why: t('upd.paused')}; held('play', {go: ST.get().go}); return {ok: false, paused: true}; };
     const fresh = () => { discard(dir, v); fs.rmSync(listOf(v), {force: true}); fs.mkdirSync(dir, {recursive: true}); };
@@ -456,7 +461,7 @@ export function makeBundleUpdater(c) {
   async function applySlot(v, why) {
     const dir = path.join(U, 'stage', v), from = have(), hash = hashFor(v), trial = {version: v, hash, from, phase: 'writing', at: Date.now()}; keep('TRIAL.json', trial);
     job = {phase: 'installing', version: v, pct: 100}; log(v, 'going into the other system drive (' + why + ')');
-    ST.set('writing'); const alone = !(live && live.step === 'checking'); live = {step: 'writing', pct: 0, alone}; await still('bash', [SLOT, 'write', dir], 1800e3, pct => { live = {step: 'writing', pct, alone}; ST.set('writing', {pct}); }).catch(e => { try { fs.unlinkSync(path.join(U, 'TRIAL.json')); } catch {} throw e; });
+    ST.set('writing'); const alone = !(live && live.step === 'checking'); live = {step: 'writing', pct: 0, alone}; let at = '0 %'; await still('bash', [SLOT, 'write', dir], 1800e3, (pct, what) => { at = pct + ' %' + (what ? ' ' + what : ''); live = {step: 'writing', pct, alone}; ST.set('writing', {pct}); }).catch(e => { e.at = at; try { fs.unlinkSync(path.join(U, 'TRIAL.json')); } catch {} throw e; });
     keep('TRIAL.json', {...trial, phase: 'written'}); open = true; ST.set('ready'); fs.rmSync(path.join(U, 'TRIES.json'), {force: true});
     discard(dir, v); for (const f of ['.manifest.json', '.manifest.json.sig', '.files.json']) fs.rmSync(path.join(U, 'stage', v + f), {force: true});
     job = {phase: 'done', version: v, pct: 100}; log(v, 'written to the other system drive: on trial at the next power-on');
@@ -464,7 +469,7 @@ export function makeBundleUpdater(c) {
 
   async function apply(v, why) {
     const b = await c.busy(); if (b) return {ok: false, why: b};
-    if (twoSlots()) { try { return await applySlot(v, why); } catch (e) { log(v, 'slot write stopped:', e.message); job = {phase: 'failed', version: v, msg: e.message}; throw e; } }
+    if (twoSlots()) { try { return await applySlot(v, why); } catch (e) { log(v, 'slot write stopped at', (e.at || '0 %') + ':', e.message); job = {phase: 'failed', version: v, msg: e.message}; throw e; } }
     job = {phase: 'installing', version: v, pct: 100}; log(v, 'going on now (' + why + ')');
     try { swap(v); } catch (e) { log(v, 'swap stopped:', e.message); const pv = note_('PREVIOUS.json'); if (pv.to === v && pv.ino === ino(LIVE) && !pv.done) try { rollback('the swap stopped: ' + e.message); } catch (x) { log('putting back failed:', x.message); } throw e; }   // i18n-ok
     job = {phase: 'done', version: v, pct: 100, msg: t('store.updatedTo', {v})}; log('now on', v);
@@ -521,6 +526,6 @@ export function makeBundleUpdater(c) {
     const free = () => { try { const f = fs.statfsSync(U); return f.bavail * f.bsize; } catch { return 0; } }, gone = {start: tryDue, play: async () => !(await c.busy()) && !(c.halted && c.halted()), battery: () => power().ok, net: () => (c.network || network)().up, room: () => s.need > 0 && s.free != null && free() - s.free >= s.need}[s.why];
     if (!gone || !await gone()) return false; wentOn = {why: s.why, at, n: wentOn.why === s.why && at - wentOn.at < 3600e3 ? wentOn.n + 1 : 1}; return true; }
   const counts = () => countsOf(ST.get(), {auto: autoUpdateOn(c.L.state), power: power()});
-  /** asleep on the charger and a new system is ready: into it now, no press (25 Dec 2026). Not with automatic updates off: then it waits for the player's word. It did not go: not tried again until the next look. quiet: no song in the dark, no computer that writes (29 Dec 2026) */
-  let slept1 = ''; async function whileAsleep() { const s = ST.get(); if (running || s.state !== 'ready' || !autoUpdateOn(c.L.state) || !power().charging || slept1 === s.version || c.quiet && !c.quiet()) return false; slept1 = s.version; leaveAsleep(c.L.state); const r = await press('restart'); if (!r || !r.ok) cameAsleep(c.L.state); if (r && r.ok) log('asleep on the charger: restarting into', s.version); return !!(r && r.ok); }   // i18n-ok
+  /** the screen is dark and a new system is ready: into it now, no press (25 Dec 2026), on the charger or with enough in the battery (29 Dec 2026). Not with automatic updates off: then it waits for the player's word. It did not go: not tried again until the next look. quiet: no song in the dark, no computer that writes (29 Dec 2026) */
+  let slept1 = ''; async function whileAsleep() { const s = ST.get(); if (running || s.state !== 'ready' || !autoUpdateOn(c.L.state) || !power().ok || slept1 === s.version || c.quiet && !c.quiet()) return false; slept1 = s.version; leaveAsleep(c.L.state); const r = await press('restart'); if (!r || !r.ok) cameAsleep(c.L.state); if (r && r.ok) log('nobody is there: restarting into', s.version); return !!(r && r.ok); }   // i18n-ok
   return {room: () => feed ? roomOf(feed.man) : 0, whileAsleep, counts, state, note, tick, stage, apply, rollback, press, over, live: () => { if (!live) { PACE.clear(); PACE2.clear(); return null; } if (live.step === 'loading' && !live.wait) PACE.add(live.got, Date.now()); else PACE.clear(); if (live.step === 'writing') PACE2.add(shownPct(live), Date.now()); else PACE2.clear(); return {...live, version: ST.get().version, pct: shownPct(live), say: liveSay(live, t), ...(live.step === 'restarting' ? {sub: t('up.s.dark')} : live.step === 'loading' && !live.wait ? {sub: leftSay(t, PACE.left(live.size))} : live.step === 'checking' || live.step === 'writing' ? {sub: onSay(t, PACE2.left(100))} : {})}; }, card: cardNow, tell: () => { const k = cardNow(); return k ? [k.id, ST.get().version || ''].join(' ') : ''; }, status: ST.get, busy: () => running, ask: async () => { if (running) return null; const m = await check(); if (m) forgive(m.version); return m; }, able: () => true}; }   // (ask: only the question, for a press in Settings)

@@ -8,7 +8,8 @@
 //                      postMessage({r36pad: {w, h, spots: [{b: 'A', x, y, w, h}, ...]}}, '*') : w and h are the size of the game's box as the page measured it. An empty list: they are hidden.
 //                      Before the page says anything there are none: every page of ours with buttons over the game says so (25 Dec 2026: the guess squeezed the title of a game opened by itself into a corner)
 //   clear(W, H, spots) the largest box that no button stands on, where words may go: {x, y, w, h}
-const win = typeof window === 'undefined' ? null : window, onPad = () => !!(win && win.ULTRA), S = globalThis.__r36hand || (globalThis.__r36hand = {now: '', spots: undefined, box: null, on: false, n: 0});
+// (29 Dec 2026: the console's own cards, Settings and the menu read this file before the runtime has made its window. It was asked for once, was not there, and with a PlayStation pad in the hand every one of them said B and A. So it is looked for until it is there)
+let win = typeof window === 'undefined' ? null : window; const here = () => win || (win = typeof window === 'undefined' ? null : window), onPad = () => !!(here() && win.ULTRA), S = globalThis.__r36hand || (globalThis.__r36hand = {now: '', spots: undefined, box: null, on: false, n: 0});
 const coarse = () => { try { return !!(win && win.matchMedia && win.matchMedia('(pointer: coarse)').matches); } catch (e) { return false; } };
 function listen() { if (S.on || !win || !win.addEventListener || onPad()) return; S.on = true; S.now = coarse() ? 'touch' : 'keys';
   win.addEventListener('keydown', e => { if (e.__r36 || e.isTrusted === false) { if (S.spots && S.spots.length || coarse()) handIs('touch'); return; } if (!/^(Audio|Media|Volume|Meta|Alt|F\d)/.test(e.key || '')) handIs('keys'); }, true);
@@ -61,7 +62,7 @@ const kindOfId = id => /retrogame|r36s|r36-link|r36 ?ultra|^ultra /i.test(id) ? 
 let used = 'pad', usedAt = -1e9; const lastPad = () => { const n = Date.now(); if (n - usedAt < 250) return used; usedAt = n; try { const l = [...(navigator.getGamepads() || [])].filter(p => p && p.connected !== false && !/R36 Games pad/.test(p.id)).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)); if (l[0]) used = kindOfId(l[0].id || ''); } catch (e) {} return used; };
 /** what is in the hand: 'r36', 'playstation', 'xbox', 'nintendo', 'pad' (some other pad), 'keys', 'touch', or 'older' (one of our consoles before its system went by place) */
 export function padKind(pad) { if (typeof pad === 'string') return SHOWN[pad] ? pad : kindOfId(pad); if (pad && pad.id && !/^ultra /i.test(pad.id)) return /R36 Games pad/.test(pad.id) ? 'touch' : kindOfId(pad.id);
-  const P = win ? win.ultraPad : {kind: 'r36'}; if (P && P.kind) return P.kind; if (onPad()) return 'older'; const h = hand(); return h === 'pad' ? lastPad() : h; }   // (window.ultraPad: the console's runtime says it, and the computer's app for the console it draws. No window: a service of the console)
+  const P = here() ? win.ultraPad : {kind: 'r36'}; if (P && P.kind) return P.kind; if (onPad()) return 'older'; const h = hand(); return h === 'pad' ? lastPad() : h; }   // (window.ultraPad: the console's runtime says it, and the computer's app for the console it draws. No window: a service of the console)
 /** a game's own keys at a computer: setFaceKeys({A: 'W'}) (card.mjs setCaps does it too) */
 export const setFaceKeys = m => { for (const k in m) if (SPOT[k]) SHOWN.keys[k] = m[k]; };
 export function face(b, pad) { const j = jobOf(b); if (!j) return b; const k = padKind(pad); if (k === 'touch') { const q = glassWord(j) || (S.spots || []).find(s => s.b === j); return (q && (q.word || q.face)) || j; }

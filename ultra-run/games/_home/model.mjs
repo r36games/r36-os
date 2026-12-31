@@ -75,7 +75,7 @@ export const GETIT = 'Install';
 export const WORDS = {play: 'Play', add: GETIT, mine: GETIT, room: 'Make room', retry: 'Try again', wait: ''};
 /** a game on the account's list that is not here, in English, where its page says why: only what the picture and the button do not say already. off and sync: the cloud and Install say it */
 export const NOTHERE = {off: '', wifi: 'Waiting for Wi-Fi', sync: '', other: 'Not available yet'};
-/** THE SIGN ON A TILE, one or none (28 Dec 2026. ring: it is coming; wait: its turn comes; cloud: not on this console yet. A game that is here has none, also while a newer version of it comes by itself: it can be played */
+/** THE SIGN ON A TILE, one or none (28 Dec 2026). ring: it is coming; wait: its turn comes; cloud: not on this console yet. A game that is here has none, also while a newer version of it comes by itself: it can be played */
 export const sign = g => g.removing ? '' : g.sync === 'syncing' ? 'ring' : g.sync === 'waiting' ? 'wait' : g.nothere === 'other' ? '' : g.sync || g.storeOnly || g.nothere || g.noplay && g.mine ? 'cloud' : '';
 /** how a game stands, in English, when that is not simply "here". pct: how far; mb(bytes): the size in words */
 export function stands(g, {online = true, wifi = false, mb = String} = {}) {

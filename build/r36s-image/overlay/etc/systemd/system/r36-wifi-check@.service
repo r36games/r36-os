@@ -1,0 +1,5 @@
+[Unit]
+Description=R36 Games: does the Wi-Fi on %i still reach the router (started by its timer)
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/r36/wifi-keep.sh %i check

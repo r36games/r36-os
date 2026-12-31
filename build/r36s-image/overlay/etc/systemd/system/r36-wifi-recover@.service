@@ -1,0 +1,10 @@
+[Unit]
+Description=R36 Games: bringing the Wi-Fi on %i back; it runs only while the network is lost
+# (30 Dec 2026. Started by "lost" from r36-wifi-events@, by a lost address from /etc/dhcpcd.exit-hook, or by r36-wifi-check@.timer; stopped by
+# "joined", and it ends by itself when the network answers again. Not PartOf r36-wifi@: its third step starts that unit again and must
+# outlive it. It looks at r36-wifi@ before every step and ends when that unit is stopped: Wi-Fi switched off, or the radio taken for nearby.)
+After=r36-wifi@%i.service
+[Service]
+Type=exec
+ExecStart=/usr/local/lib/r36/wifi-keep.sh %i recover
+TimeoutStopSec=5

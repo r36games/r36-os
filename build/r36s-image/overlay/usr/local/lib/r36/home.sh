@@ -2,6 +2,9 @@
 # Checked-against: pack/R36 Games OS.sh (the same player on other systems), pack/launcher.mjs. The menu, started again if it ever ends.
 # (28 Dec 2026) and a menu that ends again and again before it is up gets help: menu-mend.sh. After its first help the menu starts without the two things made here to start faster (PLAIN)
 bash /usr/local/lib/r36/menu-mend.sh count; PLAIN=; [ ! -e /run/r36-menu-plain ] || PLAIN=1
+# (29 Dec 2026) THE STARTUP SNAPSHOT CARRIES ITS OWN SUM (below). Node checks none: with one wrong page in it a start ends with SIGSEGV or goes on wrongly. The sum is taken of what memory gives, which is what node reads a moment later, beside the next steps:
+# 65 ms on an R36 Ultra, and the menu does not wait for it
+SNAP=/var/cache/r36/ultra-run.blob; sha256sum 2>/dev/null < $SNAP > /run/r36-snapshot.sum & SUMS=$!
 # SAVES ON THE GAMES DRIVE, once (settings/profiles.mjs SAVES_ROOT: /games/Saves/main for the first profile, /games/Saves/<id> for the
 # others). Each game's save folder in /opt/r36/state is copied there and checked with diff -rq; the marker is written only when every
 # copy matches, so a failed copy tries again next start. The old folders stay where they were. settings.json, profiles.json,
@@ -38,7 +41,7 @@ if ls /usr/lib/ultra-mesa/lib/libEGL_mesa.so* /usr/lib/ultra-mesa/lib/libGLESv2.
 # THE SHADER CACHE (0.3.8): Mesa keeps compiled shader programs on the system drive (ext4), not under HOME: slot.sh write copies it to
 # the new slot so an update keeps it; a new card starts empty and shader-warm.sh fills it in the background (idle, on the charger
 # or above 50 %), after first boot, an update or a Mesa change, so a game's first minute does not compile them
-mkdir -p /var/cache/r36-mesa 2>/dev/null; export MESA_SHADER_CACHE_DIR=/var/cache/r36-mesa MESA_SHADER_CACHE_MAX_SIZE=192M
+mkdir -p /var/cache/r36-mesa 2>/dev/null; export MESA_SHADER_CACHE_DIR=/var/cache/r36-mesa MESA_SHADER_CACHE_MAX_SIZE=192M; [ ! -e /run/r36-menu-noshaders ] || export MESA_SHADER_CACHE_DISABLE=true   # (menu-mend.sh)
 [ -x /usr/local/lib/r36/shader-warm.sh ] && ! pgrep -f shader-warm.sh >/dev/null && { setsid /usr/local/lib/r36/shader-warm.sh > /run/r36-shader-warm.txt 2>&1 & }
 # V8 compile cache on the card (FAST START): the second start reuses the compiled runtime; ultra-run.mjs writes it once the menu plays
 mkdir -p /var/cache/r36/node-compile 2>/dev/null; [ -n "$PLAIN" ] || export NODE_COMPILE_CACHE=/var/cache/r36/node-compile
@@ -53,15 +56,17 @@ if [ -e warm_compile_cache.mjs ] && [ "$(cat /var/cache/r36/node-compile.warm 2>
 export HOME=/root XDG_RUNTIME_DIR=/run/user/0 ULTRA_AUDIO_RATE=48000 ULTRA_PAD_SWAP_AB=0 ULTRA_PAD_RANGE=1800 SDL_VIDEODRIVER=kmsdrm; [ -s /run/r36-trial-device.json ] && export ULTRA_DEVICE_JSON=/run/r36-trial-device.json   # (the second only in a graphics trial on a test card, r36-trial) (16 Dec: always the panel, never an inherited or off-screen driver; ultra-run logs SCREEN MISMATCH if the screen is not the panel)
 # NODE STARTUP SNAPSHOT (FAST START, 16 Dec 2026): linkedom already in memory when node starts (ultra-run's vendor/snapshot-entry.cjs). A
 # blob only fits the node binary that made it, so it is made here, on this console, once the menu is up, and used from the next start
-# on, only while the binary and the entry are the ones it was made and checked with (.ok). Any doubt: no blob, node starts as before.
-SNAP=/var/cache/r36/ultra-run.blob SE=/opt/r36/vendor/snapshot-entry.cjs
+# on, only while the binary and the entry are the ones it was made and checked with (.ok, whose second line is its sum). Any doubt: no blob, node starts as before, and a new one is made.
+# It is written whole: onto the card first, then under its name, then the .ok
+SE=/opt/r36/vendor/snapshot-entry.cjs
 SK="$(stat -c %Y.%s node/bin/node "$SE" 2>/dev/null | tr '\n' ' ')"
-if [ -n "$PLAIN" ]; then :; elif [ -s "$SNAP" ] && [ "$(cat "$SNAP.ok" 2>/dev/null)" = "$SK" ]; then export NODE_OPTIONS="--snapshot-blob=$SNAP${NODE_OPTIONS:+ $NODE_OPTIONS}"
+wait $SUMS; SUM=$(cut -c1-64 /run/r36-snapshot.sum 2>/dev/null)
+if [ -n "$PLAIN" ]; then :; elif [ -s "$SNAP" ] && [ "$(cat "$SNAP.ok" 2>/dev/null)" = "$SK"$'\n'"$SUM" ]; then export NODE_OPTIONS="--snapshot-blob=$SNAP${NODE_OPTIONS:+ $NODE_OPTIONS}"
 elif [ -e "$SE" ] && [ "$(cat "$SNAP.fail" 2>/dev/null)" != "$SK" ]; then ( for i in $(seq 1 600); do [ -e /run/r36-menu-up ] && break; sleep 0.5; done; sleep 20
   while pgrep -f "ultra-run.mjs [a-z0-9]" >/dev/null; do sleep 30; done   # (never while a game plays: only the menu, _home, may run)
   bash /usr/local/lib/r36/bg.sh snapshot 300 nice -n 15 ionice -c 3 node/bin/node --snapshot-blob "$SNAP.new" --build-snapshot "$SE" >/dev/null 2>&1 &&
   [ "$(NODE_OPTIONS=--snapshot-blob=$SNAP.new node/bin/node -e 'process.stdout.write(String(!!globalThis.__r36linkedom))' 2>/dev/null)" = true ] &&
-  mv -f "$SNAP.new" "$SNAP" && echo "$SK" > "$SNAP.ok" || { rm -f "$SNAP.new"; echo "$SK" > "$SNAP.fail"; } ) > /dev/null 2>&1 & fi   # (a blob that failed is not tried again with the same binary and entry)
+  H=$(sha256sum < "$SNAP.new" | cut -c1-64) && sync "$SNAP.new" && mv -f "$SNAP.new" "$SNAP" && printf '%s\n%s\n' "$SK" "$H" > "$SNAP.ok.new" && sync "$SNAP.ok.new" && mv -f "$SNAP.ok.new" "$SNAP.ok" || { rm -f "$SNAP.new"; echo "$SK" > "$SNAP.fail"; } ) > /dev/null 2>&1 & fi   # (a blob that failed is not tried again with the same binary and entry)
 # THE MENU'S FILES READ AHEAD (18 Dec 2026, boot speed): once the menu is up, readahead.py records which parts of node, skia, Mesa and
 # the runtime its start read; r36-readahead.service reads exactly those at the next power-on, beside udev and the film. Learned again
 # when node, the runtime or the startup snapshot change (RK). A Pi 5, cold page cache: home.mjs ready 2.10 s -> 1.59 s after node starts.

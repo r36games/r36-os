@@ -3,19 +3,19 @@
 // THE EARLY START TEST: the real launcher with a fake ultra-run.mjs. The fake menu asks for a game, then takes 800 ms to close; the
 // fake game notes when it started and, as ultra-run.mjs does, takes "the screen" only once ULTRA_AFTER_PID has gone.
 //   node build/r36s-image/test-early-start.mjs        exit 1 on any failure
-import {mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, lstatSync, symlinkSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, lstatSync, symlinkSync} from 'node:fs'; import {createHash} from 'node:crypto';
 import {spawn, spawnSync} from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import net from 'node:net';
 const HERE = path.dirname(new URL(import.meta.url).pathname), L = process.env.LAUNCHER || path.join(HERE, 'overlay/opt/r36/pack/launcher.mjs'), PART = path.join(HERE, 'overlay/opt/r36/pack/catalogue.mjs');   // (LAUNCHER: another one, such as an older version's, beside today's other files)
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
-const FAKE = `import {appendFileSync} from 'node:fs'; const ev = process.env.EV, id = process.argv[2], t = () => Date.now();
+const FAKE = `import {appendFileSync, readFileSync} from 'node:fs'; const ev = process.env.EV, id = process.argv[2], t = () => Date.now();
 const note = m => appendFileSync(ev, JSON.stringify({id, m, at: t(), pid: process.pid}) + '\\n');
 note('snap ' + /--snapshot-blob/.test(process.env.NODE_OPTIONS || '') + ' ' + !!globalThis.__snap); note('flags ' + JSON.stringify(process.execArgv)); note('libc ' + JSON.stringify(['MALLOC_ARENA_MAX', 'MALLOC_TRIM_THRESHOLD_', 'MALLOC_MMAP_THRESHOLD_'].map(k => process.env[k] || null)));
-if (id === '_home') { note('menu up'); let asked = 0;
+if (id === '_home') { note('menu up'); let asked = 0; const nth = readFileSync(ev, 'utf8').split('\\n').filter(l => /"menu up"/.test(l)).length; if (nth <= (+process.env.HOME_FALLS || 0)) { setTimeout(() => process.kill(process.pid, process.env.HOME_FALL || 'SIGSEGV'), 150); await new Promise(() => {}); }
   if (!process.env.NO_ASK) setTimeout(() => { asked = 1; fetch('http://127.0.0.1:' + process.env.ULTRA_LAUNCHER_PORT + '/start?game=g1').catch(() => {}); }, +process.env.ASK_MS || 300);
   process.on('SIGTERM', () => { note('menu closing'); setTimeout(() => { note('menu gone'); process.exit(0); }, 800); });
   setInterval(() => {}, 1000); }
 else if (process.env.DEVTEST) { note('dev game ' + JSON.stringify({args: process.argv.slice(3).filter(a => !/^--(site|server)=/.test(a)), zed: process.env.ZED || null})); setInterval(() => {}, 1000); }
-else if (process.env.DIES) process.kill(process.pid, 'SIGUSR2');
+else if (process.env.DIES) { process.kill(process.pid, process.env.DIES === '1' ? 'SIGUSR2' : process.env.DIES); await new Promise(() => {}); }
 else { note('game node started' + (process.env.ULTRA_AFTER_PID ? ' early' : ''));
   const pid = +process.env.ULTRA_AFTER_PID || 0; const gone = () => { try { process.kill(pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; } };
   const t0 = t(); while (pid > 1 && !gone() && t() - t0 < 15e3) await new Promise(r => setTimeout(r, 4));
@@ -30,20 +30,24 @@ if (process.env.READY_DIES) process.exit(3); let s = ''; process.stdin.on('data'
 const SNAPDIR = mkdtempSync(path.join(os.tmpdir(), 'snap-')); { const e = path.join(SNAPDIR, 'entry.cjs'); writeFileSync(e, 'globalThis.__snap = 1;\n'); spawnSync(process.execPath, ['--snapshot-blob', path.join(SNAPDIR, 'blob'), '--build-snapshot', e]); }
 const lateSnap = (R, how) => { const c = path.join(R, 'osr/var/cache/r36'), of = f => { const s = lstatSync(f); return Math.floor(s.mtimeMs / 1000) + '.' + s.size; }; for (const d of [c, path.join(R, 'osr/run'), path.join(R, 'node/bin'), path.join(R, 'vendor')]) mkdirSync(d, {recursive: true});
   symlinkSync(process.execPath, path.join(R, 'node/bin/node')); copyFileSync(path.join(SNAPDIR, 'entry.cjs'), path.join(R, 'vendor/snapshot-entry.cjs')); copyFileSync(path.join(SNAPDIR, 'blob'), path.join(c, 'ultra-run.blob')); if (how === 'plain') writeFileSync(path.join(R, 'osr/run/r36-menu-plain'), '');
-  writeFileSync(path.join(c, 'ultra-run.blob.ok'), how === 'other' ? '1.1 2.2 \n' : of(path.join(R, 'node/bin/node')) + ' ' + of(path.join(R, 'vendor/snapshot-entry.cjs')) + ' \n'); };
+  const blob = readFileSync(path.join(c, 'ultra-run.blob')), sum = how === 'nosum' ? '' : createHash('sha256').update(blob).digest('hex') + '\n'; if (how === 'damaged') { blob.fill(0, blob.length >> 1, (blob.length >> 1) + 4096); writeFileSync(path.join(c, 'ultra-run.blob'), blob); }   // (one page of it is nothing but zeros)
+  writeFileSync(path.join(c, 'ultra-run.blob.ok'), (how === 'other' ? '1.1 2.2 ' : of(path.join(R, 'node/bin/node')) + ' ' + of(path.join(R, 'vendor/snapshot-entry.cjs')) + ' ') + '\n' + sum); };
+// (29 Dec 2026) stands for menu-mend.sh: notes how it was called. HELP=none: a system without it, HELP=stuck: it never comes back
+const MENDS = 'echo "$*" >> "$MENDED"; echo "menu-mend: looked"; [ "${HELP:-}" != stuck ] || sleep 60\n';
 async function trial(early) {
   const R = mkdtempSync(path.join(os.tmpdir(), 'early-')), EV = path.join(R, 'ev.jsonl'); mkdirSync(path.join(R, 'pack')); writeFileSync(EV, '');
   copyFileSync(L, path.join(R, 'pack/launcher.mjs')); copyFileSync(PART, path.join(R, 'pack/catalogue.mjs'));
   writeFileSync(path.join(R, 'ultra-run.mjs'), FAKE); if (process.env.WITH_READY) writeFileSync(path.join(R, 'ultra_ready.mjs'), FAKEREADY); for (const g of ['_home', 'g1']) { mkdirSync(path.join(R, 'games', g), {recursive: true}); writeFileSync(path.join(R, 'games', g, 'ultra-game.json'), '{}'); }
   const port = await freePort(), env = {...process.env, EV, ULTRA_LAUNCHER_PORT: String(port), ULTRA_EARLY_START: early ? '1' : '0', ...(process.env.LATE_SNAP ? {R36_OS_ROOT: path.join(R, 'osr')} : {})};
+  const FALLT = process.env.HOME_FALLS || process.env.DIES > 'S'; if (FALLT) { Object.assign(env, {R36_OS_ROOT: path.join(R, 'osr'), MENDED: path.join(R, 'mended'), R36_MM_DROP: path.join(R, 'drop')}); for (const d of ['osr/run', 'osr/usr/local/lib/r36']) mkdirSync(path.join(R, d), {recursive: true}); if (process.env.HELP !== 'none') writeFileSync(path.join(R, 'osr/usr/local/lib/r36/menu-mend.sh'), MENDS); }
   const p = spawn(process.execPath, [path.join(R, 'pack/launcher.mjs')], {cwd: R, env, stdio: 'inherit'});
   if (process.env.LATE_SNAP) setTimeout(() => lateSnap(R, process.env.LATE_SNAP), 700);
   const evs = () => readFileSync(EV, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
-  for (const t0 = Date.now(); Date.now() - t0 < 8000 && evs().filter(e => e.m === 'menu up').length < 2;) await new Promise(r => setTimeout(r, 50));
+  for (const t0 = Date.now(); Date.now() - t0 < +(process.env.TRIAL_MS || 8000) && p.exitCode === null && evs().filter(e => e.m === 'menu up').length < +(process.env.UPS || 2);) await new Promise(r => setTimeout(r, 50));
   const doors = await Promise.all([port, 8084].map(n => new Promise(r => { const s = net.connect(n, '127.0.0.1', () => { s.destroy(); r(true); }); s.on('error', () => r(false)); })));
-  p.kill('SIGTERM'); await new Promise(r => p.on('exit', r));
+  const ended = p.exitCode !== null; if (!ended) { p.kill('SIGTERM'); await new Promise(r => p.on('exit', r)); }
   const E = evs(), at = m => (E.find(e => e.m.startsWith(m)) || {}).at, log = existsSync(path.join(R, 'log.txt')) ? readFileSync(path.join(R, 'log.txt'), 'utf8') : '';
-  return {doors, E, at, log, start: at('game node started'), screen: at('game screen'), gone: at('menu gone'), closing: at('menu closing'), back: E.filter(e => e.m === 'menu up').length, early: (E.find(e => e.m.startsWith('game node started')) || {}).m || ''};
+  const read = f => existsSync(path.join(R, f)) ? readFileSync(path.join(R, f), 'utf8').trim() : null; return {ended, mended: read('mended'), drop: read('drop'), note: read('osr/run/r36-menu-fell'), doors, E, at, log, start: at('game node started'), screen: at('game screen'), gone: at('menu gone'), closing: at('menu closing'), back: E.filter(e => e.m === 'menu up').length, early: (E.find(e => e.m.startsWith('game node started')) || {}).m || ''};
 }
 const a = await trial(false), b = await trial(true);
 ok([a, b].every(d => d.doors[0] && !d.doors[1]), 'the launcher answers on its own port, and nothing listens on 8084'); if (!process.env.LAUNCHER) ok(!/catalogue/.test(readFileSync(L, 'utf8')) && !/\bimport\b/.test(readFileSync(PART, 'utf8')), 'the launcher does not load the unused part, and that part loads nothing');
@@ -60,8 +64,17 @@ ok([a, b].every(d => d.doors[0] && !d.doors[1]), 'the launcher answers on its ow
 { Object.assign(process.env, {ASK_MS: '2200', LATE_SNAP: 'good', R36_READY_MS: '50', R36_READY_LOOK_MS: '100'}); const snap = d => (d.E.filter(e => e.id === 'g1' && e.m.startsWith('snap'))[0] || {}).m;
   { const d = await trial(true); ok(snap(d) === 'snap true true' && d.back === 2 && /ended g1 0/.test(d.log), 'a snapshot made while the menu runs: the next game starts from it (' + snap(d) + ')'); }
   process.env.WITH_READY = '1'; { const d = await trial(true); ok(snap(d) === 'snap true true' && d.E.filter(e => e.m === 'ready made').length >= 2 && /ready program taken for g1/.test(d.log), '  and the ready program is made anew with it, and taken'); } delete process.env.WITH_READY;
-  for (const [how, m] of [['other', 'one made for another node'], ['plain', 'after the menu got help']]) { process.env.LATE_SNAP = how; const d = await trial(true); ok(snap(d) === 'snap false false' && d.back === 2, '  ' + m + ': not used'); }
+  for (const [how, m] of [['other', 'one made for another node'], ['plain', 'after the menu got help'], ['damaged', 'one with a wrong page in it'], ['nosum', 'one without a sum of its own (as until 0.3.17)']]) { process.env.LATE_SNAP = how; const d = await trial(true); ok(snap(d) === 'snap false false' && d.back === 2, '  ' + m + ': not used'); }
   for (const k of ['ASK_MS', 'LATE_SNAP', 'R36_READY_MS', 'R36_READY_LOOK_MS']) delete process.env[k]; }
+// (29 Dec 2026) A PROGRAM THAT FALLS: something it loads is wrong in memory (menu-mend.sh). Help comes at the first fall, before the next start, and that start goes without the snapshot
+{ const fl = d => (d.E.find(e => e.id === '_home' && e.m.startsWith('flags')) || {}).m || '', snaps = d => d.E.filter(e => e.id === '_home' && e.m.startsWith('snap')).map(e => e.m).join(', '), first = d => (d.E.find(e => e.m === 'menu up') || {}).pid;
+  Object.assign(process.env, {HOME_FALLS: '1', NO_ASK: '1', ASK_MS: '99999'}); { const d = await trial(true); ok(d.back === 2 && !d.ended && d.mended === 'fell _home SIGSEGV ' + first(d), 'the menu falls once: help is asked for, with its name, how and its number (' + d.mended + '), and it comes back'); ok(d.note === null && /menu-mend: looked/.test(d.log) && /memory let go after _home SIGSEGV/.test(d.log), '  what was found is in the log, and no note is left'); }
+  process.env.HOME_FALLS = '2'; process.env.UPS = '3'; { const d = await trial(true); delete process.env.UPS; ok(d.back === 2 && d.ended && d.note === 'the menu fell twice in a row, SIGSEGV', 'it falls twice: the launcher ends and leaves the note for the next start (' + d.note + ')'); ok(d.mended.split('\n').length === 1 && d.drop === '3', '  memory is looked at once a minute at most, and let go each time'); }
+  process.env.HOME_FALLS = '1'; for (const [h, m] of [['none', 'a system without that help'], ['stuck', 'help that never comes back']]) { process.env.HELP = h; process.env.TRIAL_MS = '14000'; const t0 = Date.now(), d = await trial(true); ok(d.back === 2 && d.drop === '3' && !d.ended, m + ': the launcher lets memory go itself, and the menu comes back (' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)'); } delete process.env.HELP; delete process.env.TRIAL_MS;
+  for (const k of ['HOME_FALLS', 'NO_ASK']) delete process.env[k]; process.env.ASK_MS = '300';
+  process.env.DIES = 'SIGSEGV'; { const d = await trial(true); ok(d.back === 2 && !d.ended && /^fell g1 SIGSEGV \d+$/.test(d.mended || '') && /ended g1 SIGSEGV/.test(d.log), 'a game that falls: the same help, and the menu comes back (' + d.mended + ')'); }
+  process.env.DIES = 'SIGTERM'; { const d = await trial(true); ok(d.back === 2 && d.mended === null && d.drop === null, 'a game that is told to end is no fall: no help'); } delete process.env.DIES; delete process.env.ASK_MS;
+  ok(/--disable-wasm-trap-handler/.test(fl(b)) && !/--disable-wasm-trap-handler/.test((b.E.find(e => e.id === 'g1' && e.m.startsWith('flags')) || {}).m), 'the menu runs so that the kernel can name the place where it falls, a game as ever'); }
 process.env.DIES = '1'; for (const [e, how] of [[false, 'started after the menu'], [true, 'started beside the menu']]) { const d = await trial(e); ok(/ended g1 SIGUSR2/.test(d.log) && d.back === 2, 'a game ended by a signal, ' + how + ': the log names the signal and the menu comes back'); } delete process.env.DIES;
 ok(a.start >= a.gone && a.early === 'game node started', 'old order (ULTRA_EARLY_START=0): the game node starts after the menu has gone (' + (a.start - a.gone) + ' ms after)');
 ok(b.early === 'game node started early' && b.start < b.gone, 'early start: the game node starts while the menu closes (' + (b.gone - b.start) + ' ms before it had gone)');

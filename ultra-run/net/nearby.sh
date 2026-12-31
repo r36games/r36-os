@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checked-against: ultra_net.mjs (api.nearby calls this; NEARBY 192.168.77.1 and the room server's port 47800), ultra_net_server.mjs (the room server the starting console runs), the system's r36-wifi@.service (wpa_supplicant on
-# /var/lib/r36/wpa.conf and dhcpcd; ExecStopPost ends its wpa_supplicant), build/r36s-image/console-programs.txt (hostapd, dnsmasq, iw, dhcpcd, wpa_cli, systemd-run are there; nmcli, dhclient and udhcpc are not). 29 Dec 2026.
+# /var/lib/r36/wpa.conf and dhcpcd; ExecStopPost ends its wpa_supplicant), devices/<console>/programs.txt (hostapd, dnsmasq, iw, dhcpcd, wpa_cli, systemd-run are there; nmcli, dhclient and udhcpc are not). 29 Dec 2026.
 # Nearby play with no router: one console becomes a small Wi-Fi network (R36-WORD, WPA2, 2.4 GHz channel 6, DHCP on
 # 192.168.77.0/24); the others join it with its 4-digit code. The room server is the console runtime's own (ultra_net.mjs).
 #   nearby.sh start [WORD] [CODE]  make the network, prints "SSID CODE PASSWORD"     nearby.sh stop   back to normal Wi-Fi

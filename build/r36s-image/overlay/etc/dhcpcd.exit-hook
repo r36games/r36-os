@@ -1,0 +1,6 @@
+# R36 Games, 30 Dec 2026 (Checked-against: dhcpcd-run-hooks(8): this file is read after the hooks with $interface and $reason set;
+# usr/local/lib/r36/wifi-keep.sh). A Wi-Fi radio whose link or address is lost, refused or run out starts the job that brings the network back.
+# The job itself looks first and does nothing for 30 s: most losses mend themselves.
+case "$interface" in wlan*)
+  case "$reason" in NOCARRIER|EXPIRE|FAIL|NAK|IPV4LL) systemctl --no-block start "r36-wifi-recover@$interface.service" > /dev/null 2>&1 ;; esac ;;
+esac
